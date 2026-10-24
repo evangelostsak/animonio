@@ -1,0 +1,120 @@
+SHELL := /bin/bash
+.SHELLFLAGS := -euo pipefail -c
+.DEFAULT_GOAL := help
+MAKEFLAGS += --no-builtin-rules
+
+RUN := uv run --frozen
+REPORTS := build/test-reports
+FILES := git ls-files -z --cached --others --exclude-standard --
+TEST_PATTERN_ARGS := $(if $(ANIMONIO_TEST_PATTERN),-o python_files='$(ANIMONIO_TEST_PATTERN)')
+
+define require_tool
+	@test -x .venv/bin/$(1) || { echo "$(1) is missing from .venv: run 'make install'" >&2; exit 1; }
+endef
+
+define run_suite
+	$(call require_tool,pytest)
+	@mkdir -p $(REPORTS)
+	$(RUN) pytest tests/$(1) --junitxml=$(REPORTS)/$(1).xml $(TEST_PATTERN_ARGS) $(2)
+endef
+
+.PHONY: help
+help: ## List every target with its description
+	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
+
+.PHONY: install
+install: ## Create .venv from uv.lock and install the pre-commit hook
+	uv sync --frozen
+	$(RUN) pre-commit install
+
+.PHONY: lock
+lock: ## Re-resolve dependencies into uv.lock
+	uv lock
+
+.PHONY: format
+format: ## Apply ruff formatting and safe fixes
+	$(call require_tool,ruff)
+	$(RUN) ruff format .
+	$(RUN) ruff check --fix .
+
+.PHONY: lint
+lint: lint-python lint-types lint-shell lint-docker lint-yaml lint-ansible lint-markdown lint-actions ## Run every linter
+
+.PHONY: lint-python
+lint-python: ## Lint and format-check Python with ruff
+	$(call require_tool,ruff)
+	$(RUN) ruff check .
+	$(RUN) ruff format --check .
+
+.PHONY: lint-types
+lint-types: ## Type-check sources and tests with mypy in strict mode
+	$(call require_tool,mypy)
+	$(RUN) mypy
+
+.PHONY: lint-shell
+lint-shell: ## Lint tracked shell scripts with shellcheck
+	$(call require_tool,shellcheck)
+	$(FILES) '*.sh' | xargs -0 -r $(RUN) shellcheck
+
+.PHONY: lint-docker
+lint-docker: ## Lint tracked Dockerfiles with hadolint
+	$(call require_tool,hadolint)
+	$(FILES) 'Dockerfile' '*/Dockerfile' '*.Dockerfile' | xargs -0 -r $(RUN) hadolint
+
+.PHONY: lint-yaml
+lint-yaml: ## Lint tracked YAML with yamllint
+	$(call require_tool,yamllint)
+	$(FILES) '*.yml' '*.yaml' | xargs -0 -r $(RUN) yamllint --strict
+
+.PHONY: lint-ansible
+lint-ansible: ## Lint Ansible content with ansible-lint
+	$(call require_tool,ansible-lint)
+	ANSIBLE_HOME=$(CURDIR)/build/ansible $(RUN) ansible-lint
+
+.PHONY: lint-markdown
+lint-markdown: ## Lint tracked Markdown with PyMarkdown
+	$(call require_tool,pymarkdown)
+	$(FILES) '*.md' | xargs -0 -r $(RUN) pymarkdown scan
+
+.PHONY: lint-actions
+lint-actions: ## Lint GitHub Actions workflows with actionlint
+	$(call require_tool,actionlint)
+	$(RUN) actionlint
+
+.PHONY: test
+test: test-lint test-unit test-integration ## Run the hermetic suites: lint, unit, integration
+
+.PHONY: test-unit
+test-unit: ## Run unit tests with the 100 % line and branch coverage gate
+	$(call run_suite,unit,--cov=animonio --cov-report=term-missing --cov-report=xml:$(REPORTS)/coverage.xml)
+
+.PHONY: test-integration
+test-integration: ## Run integration tests against real tools
+	$(call run_suite,integration)
+
+.PHONY: test-lint
+test-lint: ## Run repository rule tests
+	$(call run_suite,lint)
+
+.PHONY: test-e2e
+test-e2e: ## Run end-to-end tests
+	$(call run_suite,e2e)
+
+.PHONY: test-external
+test-external: ## Run tests against live third-party systems
+	$(call run_suite,external)
+
+.PHONY: test-performance
+test-performance: ## Run performance budget tests on this host
+	$(call run_suite,performance)
+
+.PHONY: test-mutation
+test-mutation: ## Fail when any mutant of the sources survives the unit tests
+	$(call require_tool,mutmut)
+	rm -rf mutants
+	$(RUN) mutmut run
+	survivors="$$($(RUN) mutmut results)"; if [ -n "$$survivors" ]; then echo "$$survivors" >&2; exit 1; fi
+
+.PHONY: clean
+clean: ## Remove build output, caches, and mutation results
+	rm -rf build dist mutants .coverage .hypothesis .mypy_cache .ruff_cache .pytest_cache

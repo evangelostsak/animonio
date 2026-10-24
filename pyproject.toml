@@ -1,0 +1,98 @@
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "animonio"
+version = "0.1.0"
+description = "Render animated videos with text-to-speech narration from a project file."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { file = "LICENSE" }
+authors = [{ name = "Evangelos Tsakoudis" }]
+dependencies = []
+
+[project.scripts]
+animonio = "animonio.cli:main"
+
+[dependency-groups]
+dev = [
+  "actionlint-py==1.7.12.25",
+  "ansible-lint==26.10.1",
+  "hadolint-py==2.15.1.2",
+  "hypothesis==6.170.9",
+  "mutmut==3.8.0",
+  "mypy==2.4.0",
+  "pre-commit==4.7.0",
+  "pymarkdownlnt==0.9.41",
+  "pytest==9.1.1",
+  "pytest-cov==7.1.0",
+  "pyyaml==6.0.3",
+  "ruff==0.17.2",
+  "shellcheck-py==0.11.0.1",
+  "types-pyyaml==6.0.12.20260906",
+  "yamllint==1.38.0",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "A", "ARG", "B", "BLE", "C4", "DTZ", "E", "ERA", "EXE", "F", "FA", "FBT", "FLY", "FURB",
+  "G", "I", "ICN", "ISC", "LOG", "N", "PERF", "PGH", "PIE", "PL", "PTH", "PYI", "RET",
+  "RSE", "RUF", "S", "SIM", "SLOT", "T10", "T20", "TC", "TID", "TRY", "UP", "W", "YTT",
+]
+ignore = [
+  # Exception: subprocess calls use list-form argv for `make`, `git`, and console scripts on PATH; S602 still rejects shell=True.
+  "S603", "S607",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Exception: unittest test methods compare literal expected values and exit codes by design.
+"tests/**" = ["PLR2004"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+addopts = [
+  "-ra",
+  "--strict-config",
+  "--strict-markers",
+  "--import-mode=importlib",
+  "-p", "no:cacheprovider",
+]
+pythonpath = ["."]
+python_files = ["test_*.py"]
+python_functions = []
+filterwarnings = ["error"]
+xfail_strict = true
+
+[tool.coverage.run]
+branch = true
+source = ["animonio"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true
+
+[tool.mutmut]
+source_paths = ["src/animonio"]
+pytest_add_cli_args = ["--hypothesis-profile=mutation"]
+pytest_add_cli_args_test_selection = ["tests/unit"]
+
+[tool.pymarkdown]
+# Exception: documentation puts one sentence per line, so long lines are intended.
+plugins.md013.enabled = false
+# Exception: documentation.md permits `here` as link text where the sentence reads naturally.
+plugins.md059.enabled = false
