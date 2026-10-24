@@ -1,0 +1,32 @@
+import unittest
+
+from tests.repository import ROOT, relative
+
+TESTS = ROOT / "tests"
+SUITES = {"e2e", "external", "integration", "lint", "performance", "unit"}
+
+
+class TestsLayoutTest(unittest.TestCase):
+    def test_suite_directories_are_exactly_the_known_suites(self) -> None:
+        directories = {
+            path.name for path in TESTS.iterdir() if path.is_dir() and path.name != "__pycache__"
+        }
+        self.assertEqual(directories, SUITES)
+
+    def test_every_suite_has_a_readme_and_package_marker(self) -> None:
+        for suite in sorted(SUITES):
+            with self.subTest(suite=suite):
+                self.assertTrue((TESTS / suite / "README.md").is_file())
+                self.assertTrue((TESTS / suite / "__init__.py").is_file())
+
+    def test_every_test_package_directory_has_a_package_marker(self) -> None:
+        missing = sorted(
+            relative(path.parent)
+            for path in TESTS.rglob("test_*.py")
+            if not (path.parent / "__init__.py").is_file()
+        )
+        self.assertEqual(missing, [])
+
+    def test_test_modules_live_inside_a_suite(self) -> None:
+        stray = sorted(relative(path) for path in TESTS.glob("test_*.py"))
+        self.assertEqual(stray, [])
