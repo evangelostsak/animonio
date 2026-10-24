@@ -27,6 +27,6 @@ class TestsLayoutTest(unittest.TestCase):
         )
         self.assertEqual(missing, [])
 
-    def test_test_modules_live_inside_a_suite(self) -> None:
-        stray = sorted(relative(path) for path in TESTS.glob("test_*.py"))
-        self.assertEqual(stray, [])
+    def test_tests_root_holds_only_the_shared_modules(self) -> None:
+        files = {path.name for path in TESTS.iterdir() if path.is_file()}
+        self.assertEqual(files, {"__init__.py", "conftest.py", "repository.py"})
