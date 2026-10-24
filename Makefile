@@ -6,6 +6,7 @@ MAKEFLAGS += --no-builtin-rules
 RUN := uv run --frozen
 REPORTS := build/test-reports
 FILES := git ls-files -z --cached --others --exclude-standard --
+EXISTING := xargs -0 -r -n1 sh -c 'test -e "$$0" && printf "%s\0" "$$0" || true'
 TEST_PATTERN_ARGS := $(if $(ANIMONIO_TEST_PATTERN),-o python_files='$(ANIMONIO_TEST_PATTERN)')
 
 define require_tool
@@ -54,17 +55,17 @@ lint-types: ## Type-check sources and tests with mypy in strict mode
 .PHONY: lint-shell
 lint-shell: ## Lint tracked shell scripts with shellcheck
 	$(call require_tool,shellcheck)
-	$(FILES) '*.sh' | xargs -0 -r $(RUN) shellcheck
+	$(FILES) '*.sh' | $(EXISTING) | xargs -0 -r $(RUN) shellcheck
 
 .PHONY: lint-docker
 lint-docker: ## Lint tracked Dockerfiles with hadolint
 	$(call require_tool,hadolint)
-	$(FILES) 'Dockerfile' '*/Dockerfile' '*.Dockerfile' | xargs -0 -r $(RUN) hadolint
+	$(FILES) 'Dockerfile' '*/Dockerfile' '*.Dockerfile' | $(EXISTING) | xargs -0 -r $(RUN) hadolint
 
 .PHONY: lint-yaml
 lint-yaml: ## Lint tracked YAML with yamllint
 	$(call require_tool,yamllint)
-	$(FILES) '*.yml' '*.yaml' | xargs -0 -r $(RUN) yamllint --strict
+	$(FILES) '*.yml' '*.yaml' | $(EXISTING) | xargs -0 -r $(RUN) yamllint --strict
 
 .PHONY: lint-ansible
 lint-ansible: ## Lint Ansible content with ansible-lint
@@ -74,7 +75,7 @@ lint-ansible: ## Lint Ansible content with ansible-lint
 .PHONY: lint-markdown
 lint-markdown: ## Lint tracked Markdown with PyMarkdown
 	$(call require_tool,pymarkdown)
-	$(FILES) '*.md' | xargs -0 -r $(RUN) pymarkdown scan
+	$(FILES) '*.md' | $(EXISTING) | xargs -0 -r $(RUN) pymarkdown scan
 
 .PHONY: lint-actions
 lint-actions: ## Lint GitHub Actions workflows with actionlint
