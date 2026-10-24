@@ -1,0 +1,30 @@
+import re
+import unittest
+
+from tests.repository import ROOT
+
+MAKEFILE = (ROOT / "Makefile").read_text(encoding="utf-8")
+TARGET = re.compile(r"^(?P<name>[a-z][a-z0-9-]*):(?!=)(?P<rest>.*)$", re.MULTILINE)
+PHONY = re.compile(r"^\.PHONY:\s*(?P<names>.+)$", re.MULTILINE)
+
+
+def targets() -> dict[str, str]:
+    return {match.group("name"): match.group("rest") for match in TARGET.finditer(MAKEFILE)}
+
+
+class MakefileTest(unittest.TestCase):
+    def test_help_is_the_default_goal(self) -> None:
+        self.assertRegex(MAKEFILE, r"(?m)^\.DEFAULT_GOAL := help$")
+
+    def test_every_target_has_a_help_description(self) -> None:
+        undocumented = sorted(name for name, rest in targets().items() if "## " not in rest)
+        self.assertEqual(undocumented, [])
+
+    def test_every_target_is_phony(self) -> None:
+        phony = {
+            name for match in PHONY.finditer(MAKEFILE) for name in match.group("names").split()
+        }
+        self.assertEqual(sorted(set(targets()) - phony), [])
+
+    def test_shell_fails_on_errors_and_pipe_failures(self) -> None:
+        self.assertRegex(MAKEFILE, r"(?m)^\.SHELLFLAGS := -euo pipefail -c$")
