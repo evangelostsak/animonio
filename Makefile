@@ -9,6 +9,10 @@ FILES := git ls-files -z --cached --others --exclude-standard --
 EXISTING := xargs -0 -r -n1 sh -c 'test -e "$$0" && printf "%s\0" "$$0" || true'
 TEST_PATTERN_ARGS := $(if $(ANIMONIO_TEST_PATTERN),-o python_files='$(ANIMONIO_TEST_PATTERN)')
 
+define require_var
+	$(if $($(1)),,$(error $(1) is required: run 'make $@ $(1)=<value>'))
+endef
+
 define require_tool
 	@test -x .venv/bin/$(1) || { echo "$(1) is missing from .venv: run 'make install'" >&2; exit 1; }
 endef
