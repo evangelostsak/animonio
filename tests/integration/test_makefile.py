@@ -42,6 +42,21 @@ class MakefileBehaviourTest(unittest.TestCase):
         result = make("--dry-run", "test-unit", "ANIMONIO_TEST_PATTERN=test_cli.py")
         self.assertIn("-o python_files='test_cli.py'", result.stdout)
 
+    def test_missing_required_variable_fails_naming_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            probe = Path(directory) / "Makefile"
+            probe.write_text(
+                f"include {ROOT / 'Makefile'}\nprobe:\n\t$(call require_var,TARGET_PATH)\n",
+                encoding="utf-8",
+            )
+            missing = make("-f", str(probe), "probe", directory=Path(directory))
+            supplied = make("-f", str(probe), "probe", "TARGET_PATH=x", directory=Path(directory))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn(
+            "TARGET_PATH is required: run 'make probe TARGET_PATH=<value>'", missing.stderr
+        )
+        self.assertEqual(supplied.returncode, 0)
+
     def test_missing_tool_fails_with_an_install_hint(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             shutil.copy(ROOT / "Makefile", directory)

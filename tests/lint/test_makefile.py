@@ -26,5 +26,8 @@ class MakefileTest(unittest.TestCase):
         }
         self.assertEqual(sorted(set(targets()) - phony), [])
 
+    def test_no_variable_has_a_conditional_default(self) -> None:
+        self.assertNotRegex(MAKEFILE, r"(?m)^\s*[A-Za-z_][A-Za-z0-9_]*\s*\?=")
+
     def test_shell_fails_on_errors_and_pipe_failures(self) -> None:
         self.assertRegex(MAKEFILE, r"(?m)^\.SHELLFLAGS := -euo pipefail -c$")
