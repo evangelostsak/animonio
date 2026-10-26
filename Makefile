@@ -8,6 +8,10 @@ REPORTS := build/test-reports
 FILES := git ls-files -z --cached --others --exclude-standard --
 EXISTING := xargs -0 -r -n1 sh -c 'test -e "$$0" && printf "%s\0" "$$0" || true'
 TEST_PATTERN_ARGS := $(if $(ANIMONIO_TEST_PATTERN),-o python_files='$(ANIMONIO_TEST_PATTERN)')
+IMAGE_TAG = $(shell uv version --short --frozen)-$(shell git rev-parse --short=12 HEAD)
+APP_IMAGE = animonio/app:$(IMAGE_TAG)
+CONTROLLER_IMAGE = animonio/controller:$(IMAGE_TAG)
+TRIVY_IMAGE := aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
 
 define require_var
 	$(if $($(1)),,$(error $(1) is required: run 'make $@ $(1)=<value>'))
@@ -74,7 +78,7 @@ lint-yaml: ## Lint tracked YAML with yamllint
 .PHONY: lint-ansible
 lint-ansible: ## Lint Ansible content with ansible-lint
 	$(call require_tool,ansible-lint)
-	ANSIBLE_HOME=$(CURDIR)/build/ansible $(RUN) ansible-lint
+	ANSIBLE_HOME=$(CURDIR)/build/ansible $(RUN) ansible-lint --offline
 
 .PHONY: lint-markdown
 lint-markdown: ## Lint tracked Markdown with PyMarkdown
@@ -112,6 +116,24 @@ test-external: ## Run tests against live third-party systems
 .PHONY: test-performance
 test-performance: ## Run performance budget tests on this host
 	$(call run_suite,performance)
+
+.PHONY: build
+build: ## Build the app and controller images from the Dockerfile
+	docker build --target app --tag $(APP_IMAGE) .
+	docker build --target controller --tag $(CONTROLLER_IMAGE) .
+
+.PHONY: test-image
+test-image: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
+test-image: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
+test-image: ## Check the tools inside the images built by make build
+	$(call run_suite,image)
+
+.PHONY: image-scan
+image-scan: ## Fail on fixable critical vulnerabilities in both images
+	docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume animonio-trivy-cache:/root/.cache \
+		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(APP_IMAGE)
+	docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume animonio-trivy-cache:/root/.cache \
+		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(CONTROLLER_IMAGE)
 
 .PHONY: test-mutation
 test-mutation: ## Fail when any mutant of the sources survives the unit tests
