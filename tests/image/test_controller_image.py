@@ -1,0 +1,54 @@
+import unittest
+
+from tests.image.containers import image, run
+
+TOOLS = {
+    "actionlint": ("-version",),
+    "ansible": ("--version",),
+    "ansible-lint": ("--version",),
+    "docker": ("--version",),
+    "git": ("--version",),
+    "hadolint": ("--version",),
+    "make": ("--version",),
+    "mypy": ("--version",),
+    "pymarkdown": ("version",),
+    "pytest": ("--version",),
+    "ruff": ("--version",),
+    "shellcheck": ("--version",),
+    "uv": ("--version",),
+    "yamllint": ("--version",),
+}
+
+
+class ControllerImageTest(unittest.TestCase):
+    image_name: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.image_name = image("ANIMONIO_CONTROLLER_IMAGE")
+
+    def test_every_tool_runs(self) -> None:
+        for tool, arguments in TOOLS.items():
+            with self.subTest(tool=tool):
+                result = run(self.image_name, tool, *arguments)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_init_is_systemd(self) -> None:
+        init = run(self.image_name, "readlink", "--canonicalize", "/sbin/init")
+        self.assertEqual(init.stdout, "/usr/lib/systemd/systemd\n")
+        version = run(self.image_name, "systemctl", "--version")
+        self.assertTrue(version.stdout.startswith("systemd "))
+
+    def test_docker_compose_plugin_is_installed(self) -> None:
+        result = run(self.image_name, "docker", "compose", "version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith("Docker Compose version "))
+
+    def test_pinned_ansible_collection_is_installed(self) -> None:
+        result = run(self.image_name, "ansible-galaxy", "collection", "list", "community.docker")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^community\.docker\s+5\.4\.0\s*$")
+
+    def test_python_is_the_pinned_release(self) -> None:
+        result = run(self.image_name, "python", "--version")
+        self.assertEqual(result.stdout, "Python 3.12.15\n")
