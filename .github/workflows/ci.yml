@@ -106,10 +106,41 @@ jobs:
       - name: Require every mutant to be killed
         run: make test-mutation
 
+  images:
+    name: Images
+    needs: [lint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install the locked environment
+        run: make install
+      - name: Build the app and controller images
+        run: make build
+      - name: Check the tools inside both images
+        run: make test-image
+      - name: Scan both images for fixable critical vulnerabilities
+        run: make image-scan
+      - name: Upload image test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-reports
+          path: build/test-reports/
+          if-no-files-found: error
+
   gate:
     name: CI passed
     if: always()
-    needs: [lint, test, e2e, mutation]
+    needs: [lint, test, e2e, mutation, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -119,4 +150,4 @@ jobs:
           || contains(needs.*.result, 'skipped')
         run: exit 1
       - name: Confirm every required job succeeded
-        run: echo "lint, test, e2e, and mutation succeeded"
+        run: echo "lint, test, e2e, mutation, and images succeeded"
