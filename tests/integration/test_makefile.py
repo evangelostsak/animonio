@@ -42,6 +42,46 @@ class MakefileBehaviourTest(unittest.TestCase):
         result = make("--dry-run", "test-unit", "ANIMONIO_TEST_PATTERN=test_cli.py")
         self.assertIn("-o python_files='test_cli.py'", result.stdout)
 
+    def test_deploy_without_inventory_fails_naming_it(self) -> None:
+        result = make("deploy")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("INVENTORY is required: run 'make deploy INVENTORY=<value>'", result.stderr)
+
+    def test_deploy_checks_the_inventory_then_runs_the_playbook_in_the_controller(self) -> None:
+        result = make(
+            "--dry-run",
+            "deploy",
+            "INVENTORY=inventories/production",
+            "VAULT_PASSWORD_FILE=/run/vault-password",
+            "SSH_AUTH_SOCK=/run/agent.sock",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = [line for line in result.stdout.splitlines() if line.startswith("docker run")]
+        self.assertEqual(len(commands), 2)
+        check, playbook = commands
+        self.assertIn("--entrypoint ansible-inventory", check)
+        self.assertIn("--entrypoint ansible-playbook", playbook)
+        self.assertTrue(playbook.endswith("--inventory inventories/production  playbook.yml"))
+        for command in commands:
+            self.assertIn(f"--volume {ROOT}:/workspace:ro", command)
+            self.assertIn("--volume /run/vault-password:/run/secrets/vault-password:ro", command)
+        self.assertIn("--volume /run/agent.sock:/run/ssh-agent.sock", playbook)
+        self.assertNotIn("ssh-agent", check)
+
+    def test_deploy_check_runs_in_check_and_diff_mode(self) -> None:
+        result = make(
+            "--dry-run",
+            "deploy-check",
+            "INVENTORY=inventories/production",
+            "VAULT_PASSWORD_FILE=/run/vault-password",
+            "SSH_AUTH_SOCK=/run/agent.sock",
+        )
+        self.assertTrue(
+            result.stdout.rstrip().endswith(
+                "--inventory inventories/production --check --diff playbook.yml"
+            )
+        )
+
     def test_missing_required_variable_fails_naming_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             probe = Path(directory) / "Makefile"
