@@ -1,0 +1,41 @@
+import unittest
+
+from animonio import __version__
+from tests.image.containers import image, run
+
+
+class AppImageTest(unittest.TestCase):
+    image_name: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.image_name = image("ANIMONIO_APP_IMAGE")
+
+    def test_entry_point_is_the_animonio_cli(self) -> None:
+        result = run(self.image_name, "animonio", "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"animonio {__version__}\n")
+
+    def test_python_is_the_pinned_release(self) -> None:
+        result = run(self.image_name, "python", "--version")
+        self.assertEqual(result.stdout, "Python 3.12.15\n")
+
+    def test_ffmpeg_runs(self) -> None:
+        result = run(self.image_name, "ffmpeg", "-hide_banner", "-version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith("ffmpeg version "))
+
+    def test_runs_as_the_unprivileged_animonio_user(self) -> None:
+        result = run(self.image_name, "id")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith("uid=10001(animonio) gid=10001(animonio) "))
+
+    def test_telemetry_is_disabled(self) -> None:
+        for variable in ("HYPERFRAMES_NO_TELEMETRY", "DO_NOT_TRACK"):
+            with self.subTest(variable=variable):
+                self.assertEqual(run(self.image_name, "printenv", variable).stdout, "1\n")
+
+    def test_development_tools_are_not_shipped(self) -> None:
+        for tool in ("ruff", "pytest", "mypy", "ansible"):
+            with self.subTest(tool=tool):
+                self.assertNotEqual(run(self.image_name, tool, "--version").returncode, 0)
