@@ -12,6 +12,10 @@ IMAGE_TAG = $(shell uv version --short --frozen)-$(shell git rev-parse --short=1
 APP_IMAGE = animonio/app:$(IMAGE_TAG)
 CONTROLLER_IMAGE = animonio/controller:$(IMAGE_TAG)
 TRIVY_IMAGE := aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+CONTROLLER_ANSIBLE = docker run --rm --volume $(CURDIR):/workspace:ro --workdir /workspace \
+	--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
+	--env ANSIBLE_VAULT_PASSWORD_FILE=/run/secrets/vault-password
+SSH_AGENT_ARGS = --volume $(SSH_AUTH_SOCK):/run/ssh-agent.sock --env SSH_AUTH_SOCK=/run/ssh-agent.sock
 
 define require_var
 	$(if $($(1)),,$(error $(1) is required: run 'make $@ $(1)=<value>'))
@@ -19,6 +23,21 @@ endef
 
 define require_tool
 	@test -x .venv/bin/$(1) || { echo "$(1) is missing from .venv: run 'make install'" >&2; exit 1; }
+endef
+
+define require_image
+	@docker image inspect $(1) > /dev/null 2>&1 || { echo "$(1) is missing: run 'make build'" >&2; exit 1; }
+endef
+
+define require_deploy_vars
+	$(call require_var,INVENTORY)
+	$(call require_var,VAULT_PASSWORD_FILE)
+	$(call require_var,SSH_AUTH_SOCK)
+endef
+
+define run_playbook
+	$(CONTROLLER_ANSIBLE) $(SSH_AGENT_ARGS) --entrypoint ansible-playbook $(CONTROLLER_IMAGE) \
+		--inventory $(INVENTORY) $(1) playbook.yml
 endef
 
 define run_suite
@@ -78,6 +97,7 @@ lint-yaml: ## Lint tracked YAML with yamllint
 .PHONY: lint-ansible
 lint-ansible: ## Lint Ansible content with ansible-lint
 	$(call require_tool,ansible-lint)
+	ANSIBLE_HOME=$(CURDIR)/build/ansible $(RUN) ansible-playbook --syntax-check --inventory localhost, playbook.yml
 	ANSIBLE_HOME=$(CURDIR)/build/ansible $(RUN) ansible-lint --offline
 
 .PHONY: lint-markdown
@@ -134,6 +154,25 @@ image-scan: ## Fail on fixable critical vulnerabilities in both images
 		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(APP_IMAGE)
 	docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume animonio-trivy-cache:/root/.cache \
 		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(CONTROLLER_IMAGE)
+
+.PHONY: inventory-check
+inventory-check: ## Validate an inventory inside the controller (INVENTORY, VAULT_PASSWORD_FILE)
+	$(call require_var,INVENTORY)
+	$(call require_var,VAULT_PASSWORD_FILE)
+	$(call require_image,$(CONTROLLER_IMAGE))
+	$(CONTROLLER_ANSIBLE) --entrypoint ansible-inventory $(CONTROLLER_IMAGE) --inventory $(INVENTORY) --list > /dev/null
+
+.PHONY: deploy
+deploy: ## Run the playbook from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+	$(call require_deploy_vars)
+	+$(MAKE) --no-print-directory inventory-check
+	$(call run_playbook,)
+
+.PHONY: deploy-check
+deploy-check: ## Dry-run the playbook with diffs from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+	$(call require_deploy_vars)
+	+$(MAKE) --no-print-directory inventory-check
+	$(call run_playbook,--check --diff)
 
 .PHONY: test-mutation
 test-mutation: ## Fail when any mutant of the sources survives the unit tests
