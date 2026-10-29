@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,7 @@ class ControllerAnsibleTest(unittest.TestCase):
         group_vars = root / "group_vars" / "animonio_servers"
         group_vars.mkdir(parents=True)
         secret = group_vars / "vault.yml"
-        secret.write_text("vault_probe: secret\n", encoding="utf-8")
+        secret.write_text("animonio_gpu: false\n", encoding="utf-8")
         subprocess.run(
             [
                 str(Path(sys.executable).parent / "ansible-vault"),
@@ -63,6 +64,42 @@ class ControllerAnsibleTest(unittest.TestCase):
             "inventory-check", f"INVENTORY={self.inventory}", f"VAULT_PASSWORD_FILE={self.password}"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_every_committed_inventory_passes_the_check(self) -> None:
+        for inventory in sorted(path for path in (ROOT / "inventories").iterdir() if path.is_dir()):
+            with self.subTest(inventory=inventory.name):
+                result = make(
+                    "inventory-check",
+                    f"INVENTORY=inventories/{inventory.name}",
+                    f"VAULT_PASSWORD_FILE={self.password}",
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_inventory_check_rejects_a_schema_violation(self) -> None:
+        with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
+            hosts = Path(directory) / "hosts.yml"
+            hosts.write_text(INVENTORY + "      colour: red\n", encoding="utf-8")
+            result = make(
+                "inventory-check",
+                f"INVENTORY={Path(directory).relative_to(ROOT).as_posix()}",
+                f"VAULT_PASSWORD_FILE={self.password}",
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("controller: colour is not declared in the inventory schema", result.stderr)
+        self.assertIn("controller: animonio_gpu is required for local hosts", result.stderr)
+
+    def test_vault_encrypt_encrypts_in_place_and_keeps_the_owner(self) -> None:
+        with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
+            secret = Path(directory) / "vault.yml"
+            secret.write_text("animonio_gpu: false\n", encoding="utf-8")
+            result = make(
+                "vault-encrypt",
+                f"FILE={secret.relative_to(ROOT).as_posix()}",
+                f"VAULT_PASSWORD_FILE={self.password}",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(secret.read_text(encoding="utf-8").startswith("$ANSIBLE_VAULT;"))
+            self.assertEqual(secret.stat().st_uid, os.getuid())
 
     def test_inventory_check_rejects_a_wrong_vault_password(self) -> None:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt") as wrong:
