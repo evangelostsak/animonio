@@ -35,11 +35,34 @@ class WheelTest(unittest.TestCase):
         self.assertIn("animonio/py.typed", names)
         self.assertFalse(any(name.startswith("tests/") for name in names))
 
-    def test_wheel_installs_into_a_clean_environment_and_runs(self) -> None:
+    def test_wheel_installs_with_the_locked_dependencies_and_runs(self) -> None:
         environment = Path(self.workspace.name) / "venv"
-        venv.create(environment, with_pip=True)
+        requirements = Path(self.workspace.name) / "requirements.txt"
         subprocess.run(
-            [str(environment / "bin" / "pip"), "install", "--no-index", str(self.wheel)],
+            [
+                "uv",
+                "export",
+                "--frozen",
+                "--no-dev",
+                "--no-emit-project",
+                "--format",
+                "requirements.txt",
+                "--output-file",
+                str(requirements),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
+        )
+        venv.create(environment, with_pip=True)
+        pip = str(environment / "bin" / "pip")
+        subprocess.run(
+            [pip, "install", "--require-hashes", "--requirement", str(requirements)],
+            capture_output=True,
+            check=True,
+        )
+        subprocess.run(
+            [pip, "install", "--no-index", "--no-deps", str(self.wheel)],
             capture_output=True,
             check=True,
         )
