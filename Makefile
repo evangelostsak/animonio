@@ -12,6 +12,7 @@ IMAGE_TAG = $(shell uv version --short --frozen)-$(shell git rev-parse --short=1
 APP_IMAGE = animonio/app:$(IMAGE_TAG)
 CONTROLLER_IMAGE = animonio/controller:$(IMAGE_TAG)
 TRIVY_IMAGE := aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+INVENTORY_SCHEMA := inventories/schema.yml
 CONTROLLER_ANSIBLE = docker run --rm --volume $(CURDIR):/workspace:ro --workdir /workspace \
 	--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
 	--env ANSIBLE_VAULT_PASSWORD_FILE=/run/secrets/vault-password
@@ -156,11 +157,29 @@ image-scan: ## Fail on fixable critical vulnerabilities in both images
 		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(CONTROLLER_IMAGE)
 
 .PHONY: inventory-check
-inventory-check: ## Validate an inventory inside the controller (INVENTORY, VAULT_PASSWORD_FILE)
+inventory-check: ## Validate an inventory against inventories/schema.yml (INVENTORY, VAULT_PASSWORD_FILE)
 	$(call require_var,INVENTORY)
 	$(call require_var,VAULT_PASSWORD_FILE)
 	$(call require_image,$(CONTROLLER_IMAGE))
-	$(CONTROLLER_ANSIBLE) --entrypoint ansible-inventory $(CONTROLLER_IMAGE) --inventory $(INVENTORY) --list > /dev/null
+	$(call require_tool,python)
+	$(CONTROLLER_ANSIBLE) --entrypoint ansible-inventory $(CONTROLLER_IMAGE) --inventory $(INVENTORY) --list \
+		| $(RUN) python -m animonio.inventory check --schema $(INVENTORY_SCHEMA) --inventory $(INVENTORY)
+
+.PHONY: vault-encrypt
+vault-encrypt: ## Encrypt a file in place with ansible-vault inside the controller (FILE, VAULT_PASSWORD_FILE)
+	$(call require_var,FILE)
+	$(call require_var,VAULT_PASSWORD_FILE)
+	$(call require_image,$(CONTROLLER_IMAGE))
+	docker run --rm --user $(shell id -u):$(shell id -g) --env HOME=/tmp \
+		--volume $(CURDIR):/workspace --workdir /workspace \
+		--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
+		--entrypoint ansible-vault $(CONTROLLER_IMAGE) encrypt --vault-password-file /run/secrets/vault-password $(FILE)
+
+.PHONY: inventory-new
+inventory-new: ## Scaffold inventories/NAME from the schema with every required value marked (NAME)
+	$(call require_var,NAME)
+	$(call require_tool,python)
+	$(RUN) python -m animonio.inventory new --schema $(INVENTORY_SCHEMA) --inventory inventories/$(NAME)
 
 .PHONY: deploy
 deploy: ## Run the playbook from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
