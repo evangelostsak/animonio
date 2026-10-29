@@ -82,6 +82,25 @@ class MakefileBehaviourTest(unittest.TestCase):
             )
         )
 
+    def test_vault_encrypt_without_file_fails_naming_it(self) -> None:
+        result = make("vault-encrypt")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FILE is required: run 'make vault-encrypt FILE=<value>'", result.stderr)
+
+    def test_inventory_new_without_name_fails_naming_it(self) -> None:
+        result = make("inventory-new")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NAME is required: run 'make inventory-new NAME=<value>'", result.stderr)
+
+    def test_inventory_new_scaffolds_under_inventories_from_the_schema(self) -> None:
+        result = make("--dry-run", "inventory-new", "NAME=staging")
+        self.assertTrue(
+            result.stdout.rstrip().endswith(
+                "python -m animonio.inventory new --schema inventories/schema.yml"
+                " --inventory inventories/staging"
+            )
+        )
+
     def test_missing_required_variable_fails_naming_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             probe = Path(directory) / "Makefile"
