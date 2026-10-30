@@ -1,0 +1,77 @@
+- name: Fail on a release this role does not support
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution_release'] in docker_supported_releases.get(ansible_facts['distribution'], [])
+    fail_msg: >-
+      {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_release'] }} is not supported;
+      roles/docker/README.md lists the supported releases
+    quiet: true
+
+- name: Install the APT prerequisites
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - python3-debian
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the APT keyring directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Install Docker's signing key
+  ansible.builtin.get_url:
+    url: "{{ docker_repository_url }}/gpg"
+    dest: "{{ docker_key_path }}"
+    checksum: "{{ docker_key_checksum }}"
+    mode: "0644"
+
+- name: Add Docker's APT repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types:
+      - deb
+    uris:
+      - "{{ docker_repository_url }}"
+    suites:
+      - "{{ ansible_facts['distribution_release'] }}"
+    components:
+      - stable
+    architectures:
+      - "{{ docker_architectures[ansible_facts['architecture']] }}"
+    signed_by: "{{ docker_key_path }}"
+  register: docker_repository
+
+- name: Install Docker Engine and the Compose plugin
+  ansible.builtin.apt:
+    update_cache: "{{ docker_repository is changed }}"
+    name:
+      - "docker-ce=5:{{ docker_version }}{{ docker_package_suffix }}"
+      - "docker-ce-cli=5:{{ docker_version }}{{ docker_package_suffix }}"
+      - "docker-compose-plugin={{ docker_compose_version }}{{ docker_package_suffix }}"
+      - containerd.io
+    state: present
+    allow_downgrade: true
+    allow_change_held_packages: true
+
+- name: Hold Docker at the requested versions
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop: "{{ docker_held_packages }}"
+
+- name: Configure log rotation for the Docker daemon
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+  notify: Restart Docker
+
+- name: Start Docker now and at boot
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
