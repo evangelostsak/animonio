@@ -1,0 +1,20 @@
+argument_specs:
+  main:
+    short_description: Install pinned Docker Engine and Compose plugin with log rotation.
+    options:
+      docker_version:
+        type: str
+        required: true
+        description: Docker Engine version to install, for example 29.9.2.
+      docker_compose_version:
+        type: str
+        required: true
+        description: Docker Compose plugin version to install, for example 5.6.1.
+      docker_log_max_size:
+        type: str
+        required: true
+        description: Size at which one container log file is rotated, for example 10m.
+      docker_log_max_file:
+        type: int
+        required: true
+        description: Number of rotated log files kept per container.
