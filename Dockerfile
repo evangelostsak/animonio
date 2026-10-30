@@ -53,14 +53,16 @@ ENTRYPOINT ["animonio"]
 FROM base AS controller
 # hadolint ignore=DL3008
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl git make systemd systemd-sysv \
+ && apt-get install -y --no-install-recommends curl git make openssh-client systemd systemd-sysv \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
  && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" \
     > /etc/apt/sources.list.d/docker.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-    containerd.io docker-buildx-plugin docker-ce docker-ce-cli docker-compose-plugin \
+    containerd.io docker-buildx-plugin \
+    docker-ce=5:29.9.2-1~debian.13~trixie docker-ce-cli=5:29.9.2-1~debian.13~trixie \
+    docker-compose-plugin=5.6.1-1~debian.13~trixie \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=python /opt/python /opt/python
