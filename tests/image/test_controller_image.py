@@ -1,6 +1,13 @@
 import unittest
 
+import yaml
+
 from tests.image.containers import image, run
+from tests.repository import ROOT
+
+LOCAL_HOST = yaml.safe_load(
+    (ROOT / "inventories" / "local" / "hosts.yml").read_text(encoding="utf-8")
+)["animonio_servers"]["hosts"]["controller"]
 
 TOOLS = {
     "actionlint": ("-version",),
@@ -15,6 +22,7 @@ TOOLS = {
     "pytest": ("--version",),
     "ruff": ("--version",),
     "shellcheck": ("--version",),
+    "ssh": ("-V",),
     "uv": ("--version",),
     "yamllint": ("--version",),
 }
@@ -38,6 +46,12 @@ class ControllerImageTest(unittest.TestCase):
         self.assertEqual(init.stdout, "/usr/lib/systemd/systemd\n")
         version = run(self.image_name, "systemctl", "--version")
         self.assertTrue(version.stdout.startswith("systemd "))
+
+    def test_docker_matches_the_local_inventory_versions(self) -> None:
+        engine = run(self.image_name, "docker", "version", "--format", "{{.Client.Version}}")
+        self.assertEqual(engine.stdout.strip(), LOCAL_HOST["docker_version"])
+        compose = run(self.image_name, "docker", "compose", "version", "--short")
+        self.assertEqual(compose.stdout.strip(), LOCAL_HOST["docker_compose_version"])
 
     def test_docker_compose_plugin_is_installed(self) -> None:
         result = run(self.image_name, "docker", "compose", "version")
