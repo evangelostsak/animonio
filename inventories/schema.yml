@@ -1,0 +1,41 @@
+variables:
+  ansible_connection:
+    type: str
+    description: How the controller reaches the host.
+    required_for: [local, ssh]
+    secret: false
+    choices: [local, ssh]
+    scaffold: ssh
+    example: ssh
+  ansible_host:
+    type: str
+    description: Address the controller connects to.
+    required_for: [ssh]
+    secret: false
+    example: animonio.example.org
+  ansible_user:
+    type: str
+    description: Deploy user with sudo rights on the host.
+    required_for: [ssh]
+    secret: false
+    example: animonio
+  ansible_ssh_common_args:
+    type: str
+    description: SSH options; MUST point at the inventory's pinned host keys.
+    required_for: [ssh]
+    secret: false
+    pattern: "-o UserKnownHostsFile=\\{\\{ inventory_dir \\}\\}/known-hosts"
+    scaffold: "-o UserKnownHostsFile={{ inventory_dir }}/known-hosts"
+    example: "-o UserKnownHostsFile={{ inventory_dir }}/known-hosts"
+  ansible_python_interpreter:
+    type: str
+    description: Python interpreter Ansible uses on the host.
+    required_for: [local]
+    secret: false
+    example: /opt/venv/bin/python
+  animonio_gpu:
+    type: bool
+    description: Whether the host has an NVIDIA GPU for the GPU services.
+    required_for: [local, ssh]
+    secret: false
+    example: false
