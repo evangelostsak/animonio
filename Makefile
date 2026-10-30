@@ -149,6 +149,12 @@ test-image: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
 test-image: ## Check the tools inside the images built by make build
 	$(call run_suite,image)
 
+.PHONY: test-deploy
+test-deploy: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
+test-deploy: ## Deploy over SSH into disposable Debian and Ubuntu servers (needs make build)
+	$(call require_image,$(CONTROLLER_IMAGE))
+	$(call run_suite,deploy)
+
 .PHONY: image-scan
 image-scan: ## Fail on fixable critical vulnerabilities in both images
 	docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume animonio-trivy-cache:/root/.cache \
