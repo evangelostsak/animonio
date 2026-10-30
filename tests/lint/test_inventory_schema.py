@@ -28,6 +28,27 @@ class InventorySchemaTest(unittest.TestCase):
         )
         self.assertEqual(offenders, [])
 
+    def test_every_role_argument_is_declared_in_the_schema(self) -> None:
+        schema = load_schema(SCHEMA_PATH)
+        undeclared = sorted(
+            f"{path.relative_to(ROOT).as_posix()}: {name}"
+            for path in (ROOT / "roles").glob("*/meta/argument_specs.yml")
+            for spec in yaml.safe_load(path.read_text(encoding="utf-8"))["argument_specs"].values()
+            for name in spec["options"]
+            if name not in schema
+        )
+        self.assertEqual(undeclared, [])
+
+    def test_every_role_argument_is_required_without_a_default(self) -> None:
+        loose = sorted(
+            f"{path.relative_to(ROOT).as_posix()}: {name}"
+            for path in (ROOT / "roles").glob("*/meta/argument_specs.yml")
+            for spec in yaml.safe_load(path.read_text(encoding="utf-8"))["argument_specs"].values()
+            for name, option in spec["options"].items()
+            if option.get("required") is not True or "default" in option
+        )
+        self.assertEqual(loose, [])
+
     def test_reference_documents_every_variable(self) -> None:
         missing = sorted(
             name for name in load_schema(SCHEMA_PATH) if f"| `{name}` |" not in REFERENCE
