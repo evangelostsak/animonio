@@ -11,7 +11,12 @@ INVENTORY = """animonio_servers:
   hosts:
     controller:
       ansible_connection: local
+      ansible_become: false
       ansible_python_interpreter: /opt/venv/bin/python
+      docker_version: "29.9.2"
+      docker_compose_version: "5.6.1"
+      docker_log_max_size: 10m
+      docker_log_max_file: 5
 """
 
 
@@ -111,16 +116,3 @@ class ControllerAnsibleTest(unittest.TestCase):
                 f"VAULT_PASSWORD_FILE={wrong.name}",
             )
         self.assertNotEqual(result.returncode, 0)
-
-    def test_deploy_runs_the_playbook_inside_the_controller(self) -> None:
-        with tempfile.NamedTemporaryFile(suffix=".sock") as agent:
-            result = make(
-                "deploy",
-                f"INVENTORY={self.inventory}",
-                f"VAULT_PASSWORD_FILE={self.password}",
-                f"SSH_AUTH_SOCK={agent.name}",
-            )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(
-            result.stdout, r"controller\s+: ok=2\s+changed=0\s+unreachable=0\s+failed=0"
-        )

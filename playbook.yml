@@ -1,6 +1,5 @@
 - name: Deploy Animonio
   hosts: animonio_servers
   gather_facts: true
-  tasks:
-    - name: Confirm the host is reachable
-      ansible.builtin.ping:
+  roles:
+    - docker

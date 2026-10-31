@@ -137,10 +137,39 @@ jobs:
           path: build/test-reports/
           if-no-files-found: error
 
+  deploy:
+    name: Deploy
+    needs: [lint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install the locked environment
+        run: make install
+      - name: Build the app and controller images
+        run: make build
+      - name: Deploy into disposable Debian and Ubuntu servers
+        run: make test-deploy
+      - name: Upload deploy test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-reports
+          path: build/test-reports/
+          if-no-files-found: error
+
   gate:
     name: CI passed
     if: always()
-    needs: [lint, test, e2e, mutation, images]
+    needs: [lint, test, e2e, mutation, images, deploy]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -150,4 +179,4 @@ jobs:
           || contains(needs.*.result, 'skipped')
         run: exit 1
       - name: Confirm every required job succeeded
-        run: echo "lint, test, e2e, mutation, and images succeeded"
+        run: echo "lint, test, e2e, mutation, images, and deploy succeeded"
