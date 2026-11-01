@@ -245,7 +245,8 @@ class Deployment:
                 *variables,
             ],
             cwd=ROOT,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             check=False,
             text=True,
         )
