@@ -1,0 +1,34 @@
+name: animonio
+
+services:
+  speech:
+    image: ${ANIMONIO_SPEECH_IMAGE:?ANIMONIO_SPEECH_IMAGE is required in .env}
+    pull_policy: missing
+    restart: unless-stopped
+    volumes:
+      - speech-models:/home/ubuntu/.cache/huggingface/hub
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --output, /dev/null, "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
+
+  worker:
+    image: ${ANIMONIO_APP_IMAGE:?ANIMONIO_APP_IMAGE is required in .env}
+    pull_policy: ${ANIMONIO_APP_PULL_POLICY:?ANIMONIO_APP_PULL_POLICY is required in .env}
+    restart: unless-stopped
+    init: true
+    # Exception: the worker idles until the job queue gives it a command; renders reach it through docker compose exec.
+    entrypoint: [sleep, infinity]
+    healthcheck:
+      test: [CMD, animonio, --version]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+volumes:
+  speech-models:

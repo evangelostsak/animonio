@@ -77,3 +77,31 @@ variables:
     secret: false
     scaffold: 5
     example: 5
+  animonio_version:
+    type: str
+    description: Release version of the app image, never latest; make up sets it for the local inventory.
+    required_for: [ssh]
+    secret: false
+    pattern: "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9a-f]{12})?$"
+    example: "0.1.0"
+  animonio_image_repository:
+    type: str
+    description: Repository of the app image, without a tag.
+    required_for: [local, ssh]
+    secret: false
+    pattern: "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$"
+    example: ghcr.io/evangelostsak/animonio-app
+  animonio_image_source:
+    type: str
+    description: Pull the app image from its repository, or load it from animonio_image_archive.
+    required_for: [local, ssh]
+    secret: false
+    choices: [pull, load]
+    scaffold: pull
+    example: pull
+  animonio_image_archive:
+    type: str
+    description: Host path of a docker save archive with the app image; read only when the source is load.
+    required_for: [local]
+    secret: false
+    example: /workspace/build/images/app.tar

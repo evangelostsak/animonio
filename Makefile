@@ -13,6 +13,9 @@ APP_IMAGE = animonio/app:$(IMAGE_TAG)
 CONTROLLER_IMAGE = animonio/controller:$(IMAGE_TAG)
 TRIVY_IMAGE := aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
 INVENTORY_SCHEMA := inventories/schema.yml
+ANSIBLE_COLLECTIONS := $(CURDIR)/build/ansible/collections
+ANSIBLE_LOCAL := ANSIBLE_HOME=$(CURDIR)/build/ansible ANSIBLE_COLLECTIONS_PATH=$(ANSIBLE_COLLECTIONS)
+TAGS_ARGS = $(if $(TAGS),--tags $(TAGS))
 CONTROLLER_ANSIBLE = docker run --rm --volume $(CURDIR):/workspace:ro --workdir /workspace \
 	--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
 	--env ANSIBLE_VAULT_PASSWORD_FILE=/run/secrets/vault-password
@@ -38,7 +41,7 @@ endef
 
 define run_playbook
 	$(CONTROLLER_ANSIBLE) $(SSH_AGENT_ARGS) --entrypoint ansible-playbook $(CONTROLLER_IMAGE) \
-		--inventory $(INVENTORY) $(1) playbook.yml
+		--inventory $(INVENTORY) $(strip $(TAGS_ARGS) $(1)) playbook.yml
 endef
 
 define run_suite
@@ -52,8 +55,10 @@ help: ## List every target with its description
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
 
 .PHONY: install
-install: ## Create .venv from uv.lock and install the pre-commit hook
+install: ## Create .venv from uv.lock, install the pinned Ansible collections for lint, and the pre-commit hook
 	uv sync --frozen
+	$(ANSIBLE_LOCAL) $(RUN) ansible-galaxy collection install --requirements-file requirements.yml \
+		--collections-path $(ANSIBLE_COLLECTIONS)
 	$(RUN) pre-commit install
 
 .PHONY: lock
@@ -98,8 +103,8 @@ lint-yaml: ## Lint tracked YAML with yamllint
 .PHONY: lint-ansible
 lint-ansible: ## Lint Ansible content with ansible-lint
 	$(call require_tool,ansible-lint)
-	ANSIBLE_HOME=$(CURDIR)/build/ansible $(RUN) ansible-playbook --syntax-check --inventory localhost, playbook.yml
-	ANSIBLE_HOME=$(CURDIR)/build/ansible $(RUN) ansible-lint --offline
+	$(ANSIBLE_LOCAL) $(RUN) ansible-playbook --syntax-check --inventory localhost, playbook.yml
+	$(ANSIBLE_LOCAL) $(RUN) ansible-lint --offline
 
 .PHONY: lint-markdown
 lint-markdown: ## Lint tracked Markdown with PyMarkdown
@@ -150,8 +155,10 @@ test-image: ## Check the tools inside the images built by make build
 	$(call run_suite,image)
 
 .PHONY: test-deploy
+test-deploy: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
 test-deploy: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
 test-deploy: ## Deploy over SSH into disposable Debian and Ubuntu servers (needs make build)
+	$(call require_image,$(APP_IMAGE))
 	$(call require_image,$(CONTROLLER_IMAGE))
 	$(call run_suite,deploy)
 
@@ -188,13 +195,13 @@ inventory-new: ## Scaffold inventories/NAME from the schema with every required 
 	$(RUN) python -m animonio.inventory new --schema $(INVENTORY_SCHEMA) --inventory inventories/$(NAME)
 
 .PHONY: deploy
-deploy: ## Run the playbook from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+deploy: ## Run the playbook from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
 	$(call require_deploy_vars)
 	+$(MAKE) --no-print-directory inventory-check
 	$(call run_playbook,)
 
 .PHONY: deploy-check
-deploy-check: ## Dry-run the playbook with diffs from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+deploy-check: ## Dry-run the playbook with diffs from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
 	$(call require_deploy_vars)
 	+$(MAKE) --no-print-directory inventory-check
 	$(call run_playbook,--check --diff)

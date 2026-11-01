@@ -2,9 +2,13 @@ import json
 import os
 import re
 import subprocess
+import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+import yaml
 
 from tests.repository import ROOT
 
@@ -15,6 +19,38 @@ RECAP = re.compile(
     r"unreachable=(?P<unreachable>\d+)\s+failed=(?P<failed>\d+)",
     re.MULTILINE,
 )
+SUPPORTED = {
+    "debian-13": (
+        "debian:trixie-slim",
+        "62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad",
+    ),
+    "ubuntu-24-04": (
+        "ubuntu:24.04",
+        "fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852",
+    ),
+    "ubuntu-26-04": (
+        "ubuntu:26.04",
+        "6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c",
+    ),
+}
+UNSUPPORTED = {
+    "debian-12": (
+        "debian:bookworm-slim",
+        "99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3",
+    ),
+}
+GROUP_VARS = {
+    "ansible_connection": "ssh",
+    "ansible_user": "animonio",
+    "ansible_become": True,
+    "ansible_ssh_common_args": "-o UserKnownHostsFile={{ inventory_dir }}/known-hosts",
+    "animonio_gpu": False,
+    "docker_version": "29.9.2",
+    "docker_compose_version": "5.6.1",
+    "docker_log_max_size": "10m",
+    "docker_log_max_file": 5,
+}
+Cleanup = Callable[[Callable[[], object]], None]
 
 
 def docker(*arguments: str, stdin: str | None = None) -> str:
@@ -38,9 +74,7 @@ class Server:
         return docker("exec", self.container, *command)
 
 
-def start_server(
-    host: str, base_image: str, public_key: str, cleanup: Callable[[Callable[[], object]], None]
-) -> Server:
+def start_server(host: str, base_image: str, public_key: str, cleanup: Cleanup) -> Server:
     image = f"animonio/deploy-target:{host}"
     docker("build", "--build-arg", f"BASE_IMAGE={base_image}", "--tag", image, str(TARGET_CONTEXT))
     container = docker(
@@ -52,6 +86,8 @@ def start_server(
         "/sys/fs/cgroup:/sys/fs/cgroup:rw",
         "--volume",
         "/var/lib/docker",
+        "--volume",
+        "/var/lib/containerd",
         "--tmpfs",
         "/run",
         "--tmpfs",
@@ -136,6 +172,83 @@ class SshAgent:
             capture_output=True,
             check=True,
             env={**os.environ, "SSH_AGENT_PID": self.pid},
+        )
+
+
+class Deployment:
+    def __init__(self, cleanup: Cleanup) -> None:
+        (ROOT / "build").mkdir(exist_ok=True)
+        workspace = tempfile.TemporaryDirectory(dir=ROOT / "build")
+        cleanup(workspace.cleanup)
+        self.workspace = Path(workspace.name)
+        self.password = self.workspace / "vault-password"
+        self.password.write_text("deploy test\n", encoding="utf-8")
+        key = self.workspace / "id_ed25519"
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "deploy-test", "-f", str(key)],
+            check=True,
+        )
+        self.public_key = key.with_suffix(".pub").read_text(encoding="utf-8")
+        agent_directory = tempfile.TemporaryDirectory()
+        cleanup(agent_directory.cleanup)
+        self.agent = SshAgent(Path(agent_directory.name))
+        cleanup(self.agent.stop)
+        self.agent.add(key)
+        self.agent.require_reachable_from(os.environ["ANIMONIO_CONTROLLER_IMAGE"])
+
+    def inventory(
+        self,
+        name: str,
+        servers: list[Server],
+        variables: dict[str, object],
+        secrets: dict[str, object],
+    ) -> str:
+        directory = self.workspace / name
+        group_vars = directory / "group_vars" / "animonio_servers"
+        group_vars.mkdir(parents=True)
+        hosts = {
+            "animonio_servers": {
+                "hosts": {server.host: {"ansible_host": server.address} for server in servers},
+                "children": {"gpu_servers": {"hosts": None}},
+            }
+        }
+        (directory / "hosts.yml").write_text(yaml.safe_dump(hosts), encoding="utf-8")
+        (group_vars / "main.yml").write_text(yaml.safe_dump(variables), encoding="utf-8")
+        if secrets:
+            vault = group_vars / "vault.yml"
+            vault.write_text(yaml.safe_dump(secrets), encoding="utf-8")
+            subprocess.run(
+                [
+                    str(Path(sys.executable).parent / "ansible-vault"),
+                    "encrypt",
+                    "--vault-password-file",
+                    str(self.password),
+                    str(vault),
+                ],
+                capture_output=True,
+                check=True,
+            )
+        (directory / "known-hosts").write_text(
+            "".join(f"{server.host_key}\n" for server in servers), encoding="utf-8"
+        )
+        return directory.relative_to(ROOT).as_posix()
+
+    def deploy(self, inventory: str, *variables: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "make",
+                "--no-print-directory",
+                "deploy",
+                f"INVENTORY={inventory}",
+                f"VAULT_PASSWORD_FILE={self.password}",
+                f"SSH_AUTH_SOCK={self.agent.socket}",
+                *variables,
+            ],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+            text=True,
         )
 
 

@@ -75,3 +75,7 @@
     name: docker
     state: started
     enabled: true
+
+# Exception: a restart left for the end of the play would restart the containers later roles already waited on.
+- name: Restart Docker now when its configuration changed
+  ansible.builtin.meta: flush_handlers

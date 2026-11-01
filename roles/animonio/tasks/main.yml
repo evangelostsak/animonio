@@ -1,0 +1,80 @@
+- name: Refuse a moving or malformed app image version
+  ansible.builtin.assert:
+    that:
+      - animonio_version is match(animonio_version_pattern)
+    fail_msg: >-
+      animonio_version={{ animonio_version }} is not a fixed release version such as 0.1.0;
+      latest and other moving tags are refused
+    quiet: true
+
+- name: Load the app image from its archive
+  when: animonio_image_source == 'load'
+  block:
+    - name: Require the image archive
+      ansible.builtin.assert:
+        that:
+          - animonio_image_archive is defined
+          - animonio_image_archive | length > 0
+        fail_msg: animonio_image_archive is required when animonio_image_source is load
+        quiet: true
+
+    - name: Check whether the app image is present
+      ansible.builtin.command:
+        argv:
+          - docker
+          - image
+          - inspect
+          - --format
+          - "{{ '{{.Id}}' }}"
+          - "{{ animonio_app_image }}"
+      register: animonio_app_image_present
+      changed_when: false
+      failed_when: animonio_app_image_present.rc not in [0, 1]
+
+    - name: Load the app image
+      ansible.builtin.command:
+        argv:
+          - docker
+          - image
+          - load
+          - --input
+          - "{{ animonio_image_archive }}"
+      register: animonio_app_image_load
+      changed_when: true
+      failed_when: >-
+        animonio_app_image_load.rc != 0
+        or ('Loaded image: ' ~ animonio_app_image) not in animonio_app_image_load.stdout_lines
+      when: animonio_app_image_present.rc == 1
+
+- name: Create the stack directory
+  ansible.builtin.file:
+    path: "{{ animonio_stack_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Render the stack's Compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ animonio_stack_directory }}/compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render the stack's environment file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ animonio_stack_directory }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Start the stack and wait until every service is healthy
+  community.docker.docker_compose_v2:
+    project_src: "{{ animonio_stack_directory }}"
+    state: present
+    pull: policy
+    remove_orphans: true
+    wait: true
+    wait_timeout: "{{ animonio_wait_timeout }}"
