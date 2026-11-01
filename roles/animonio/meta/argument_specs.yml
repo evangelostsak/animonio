@@ -1,0 +1,19 @@
+argument_specs:
+  main:
+    short_description: Render the Animonio stack from inventory and run it with Docker Compose.
+    options:
+      animonio_version:
+        type: str
+        required: true
+        description: Release version of the app image, for example 0.1.0; latest is refused.
+      animonio_image_repository:
+        type: str
+        required: true
+        description: Repository of the app image without a tag, for example animonio/app.
+      animonio_image_source:
+        type: str
+        required: true
+        choices:
+          - pull
+          - load
+        description: Pull the app image from its repository, or load it from animonio_image_archive.
