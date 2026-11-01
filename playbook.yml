@@ -2,4 +2,9 @@
   hosts: animonio_servers
   gather_facts: true
   roles:
-    - docker
+    - role: docker
+      tags:
+        - docker
+    - role: animonio
+      tags:
+        - animonio
