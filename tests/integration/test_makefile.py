@@ -82,6 +82,30 @@ class MakefileBehaviourTest(unittest.TestCase):
             )
         )
 
+    def test_deploy_tags_limit_the_playbook_to_the_named_roles(self) -> None:
+        result = make(
+            "--dry-run",
+            "deploy",
+            "INVENTORY=inventories/production",
+            "VAULT_PASSWORD_FILE=/run/vault-password",
+            "SSH_AUTH_SOCK=/run/agent.sock",
+            "TAGS=animonio",
+        )
+        self.assertTrue(
+            result.stdout.rstrip().endswith(
+                "--inventory inventories/production --tags animonio playbook.yml"
+            )
+        )
+
+    def test_install_puts_the_pinned_collections_where_ansible_lint_looks(self) -> None:
+        collections = f"ANSIBLE_COLLECTIONS_PATH={ROOT}/build/ansible/collections"
+        install = make("--dry-run", "install").stdout
+        lint = make("--dry-run", "lint-ansible").stdout
+        self.assertIn(f"{collections} uv run --frozen ansible-galaxy collection install", install)
+        self.assertIn("--requirements-file requirements.yml", install)
+        self.assertIn(f"--collections-path {ROOT}/build/ansible/collections", install)
+        self.assertIn(f"{collections} uv run --frozen ansible-lint --offline", lint)
+
     def test_vault_encrypt_without_file_fails_naming_it(self) -> None:
         result = make("vault-encrypt")
         self.assertNotEqual(result.returncode, 0)
