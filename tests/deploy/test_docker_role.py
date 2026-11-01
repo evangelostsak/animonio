@@ -12,6 +12,15 @@ from tests.deploy.servers import (
     start_server,
 )
 
+# Exception: make deploy checks the inventory schema before TAGS narrows the play,
+# so an inventory deployed with TAGS=docker still needs the app image variables.
+VARIABLES = {
+    **GROUP_VARS,
+    "animonio_version": "0.1.0",
+    "animonio_image_repository": "animonio.invalid/app",
+    "animonio_image_source": "pull",
+}
+
 
 class DockerRoleTest(unittest.TestCase):
     deployment: Deployment
@@ -32,10 +41,10 @@ class DockerRoleTest(unittest.TestCase):
             start_server(host, f"{image}@sha256:{digest}", public_key, cls.addClassCleanup)
             for host, (image, digest) in UNSUPPORTED.items()
         ]
-        supported = cls.deployment.inventory("supported", cls.servers, GROUP_VARS, {})
+        supported = cls.deployment.inventory("supported", cls.servers, VARIABLES, {})
         cls.first = cls.deployment.deploy(supported, "TAGS=docker")
         cls.second = cls.deployment.deploy(supported, "TAGS=docker")
-        rejected = cls.deployment.inventory("unsupported", unsupported, GROUP_VARS, {})
+        rejected = cls.deployment.inventory("unsupported", unsupported, VARIABLES, {})
         cls.rejected = cls.deployment.deploy(rejected, "TAGS=docker")
 
     def test_first_deploy_installs_docker_over_ssh_on_every_supported_release(self) -> None:
