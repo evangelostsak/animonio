@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.image.containers import image
 from tests.repository import ROOT
 
 INVENTORY = """animonio_servers:
@@ -17,6 +18,9 @@ INVENTORY = """animonio_servers:
       docker_compose_version: "5.6.1"
       docker_log_max_size: 10m
       docker_log_max_file: 5
+      animonio_image_repository: animonio/app
+      animonio_image_source: load
+      animonio_image_archive: /workspace/build/images/app.tar
 """
 
 
@@ -28,6 +32,44 @@ def make(*arguments: str) -> subprocess.CompletedProcess[str]:
         check=False,
         text=True,
     )
+
+
+def local_stack(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--volume",
+            f"{ROOT}:/workspace:ro",
+            "--workdir",
+            "/workspace",
+            "--entrypoint",
+            "ansible-playbook",
+            image("ANIMONIO_CONTROLLER_IMAGE"),
+            "--inventory",
+            "inventories/local",
+            "--tags",
+            "animonio",
+            *arguments,
+            "playbook.yml",
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+
+class AnimonioRoleVersionTest(unittest.TestCase):
+    def test_local_stack_without_a_version_is_refused(self) -> None:
+        result = local_stack()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing required arguments: animonio_version", result.stdout)
+
+    def test_latest_version_is_refused(self) -> None:
+        result = local_stack("--extra-vars", "animonio_version=latest")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("animonio_version=latest is not a fixed release version", result.stdout)
 
 
 class ControllerAnsibleTest(unittest.TestCase):
