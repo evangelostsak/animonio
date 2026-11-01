@@ -1,0 +1,151 @@
+import json
+import os
+import subprocess
+import time
+import unittest
+
+from tests.deploy.servers import (
+    GROUP_VARS,
+    SUPPORTED,
+    Deployment,
+    Server,
+    docker,
+    recap,
+    start_server,
+)
+
+HOST = "debian-13"
+STACK = "/opt/animonio"
+ARCHIVE = "/srv/animonio-app.tar"
+REPOSITORY = "animonio.invalid/app"
+PREVIOUS_VERSION = "0.0.1"
+REGISTRY = "registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e"
+REGISTRY_ATTEMPTS = 30
+PULLED_REPOSITORY = "127.0.0.1:5000/animonio/app"
+
+
+class AnimonioRoleTest(unittest.TestCase):
+    server: Server
+    version: str
+    first: subprocess.CompletedProcess[str]
+    second: subprocess.CompletedProcess[str]
+    rollback: subprocess.CompletedProcess[str]
+    pull: subprocess.CompletedProcess[str]
+    before: dict[str, dict[str, str]]
+    after: dict[str, dict[str, str]]
+    pulled: dict[str, dict[str, str]]
+
+    @classmethod
+    def containers(cls) -> dict[str, dict[str, str]]:
+        listing = cls.server.run(
+            "docker", "compose", "--project-directory", STACK, "ps", "--all", "--format", "json"
+        )
+        return {entry["Service"]: entry for entry in map(json.loads, listing.splitlines())}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        deployment = Deployment(cls.addClassCleanup)
+        image = os.environ["ANIMONIO_APP_IMAGE"]
+        cls.version = image.rsplit(":", 1)[1]
+        tags = [f"{REPOSITORY}:{cls.version}", f"{REPOSITORY}:{PREVIOUS_VERSION}"]
+        for tag in tags:
+            docker("image", "tag", image, tag)
+        cls.addClassCleanup(lambda: docker("image", "rm", *tags))
+        base_image, digest = SUPPORTED[HOST]
+        cls.server = start_server(
+            HOST, f"{base_image}@sha256:{digest}", deployment.public_key, cls.addClassCleanup
+        )
+        archive = deployment.workspace / "app.tar"
+        docker("image", "save", "--output", str(archive), *tags)
+        docker("cp", str(archive), f"{cls.server.container}:{ARCHIVE}")
+        archive.unlink()
+        variables = {
+            **GROUP_VARS,
+            "animonio_image_repository": REPOSITORY,
+            "animonio_image_source": "load",
+            "animonio_image_archive": ARCHIVE,
+        }
+        current = deployment.inventory(
+            "current", [cls.server], variables, {"animonio_version": cls.version}
+        )
+        rollback = deployment.inventory(
+            "rollback", [cls.server], variables, {"animonio_version": PREVIOUS_VERSION}
+        )
+        cls.first = deployment.deploy(current)
+        cls.before = cls.containers()
+        cls.second = deployment.deploy(current)
+        cls.rollback = deployment.deploy(rollback)
+        cls.after = cls.containers()
+        cls.publish_to_local_registry()
+        pulled = deployment.inventory(
+            "pulled",
+            [cls.server],
+            {
+                **GROUP_VARS,
+                "animonio_image_repository": PULLED_REPOSITORY,
+                "animonio_image_source": "pull",
+            },
+            {"animonio_version": cls.version},
+        )
+        cls.pull = deployment.deploy(pulled)
+        cls.pulled = cls.containers()
+
+    @classmethod
+    def publish_to_local_registry(cls) -> None:
+        cls.server.run("docker", "run", "--detach", "--publish", "127.0.0.1:5000:5000", REGISTRY)
+        reference = f"{PULLED_REPOSITORY}:{cls.version}"
+        cls.server.run("docker", "image", "tag", f"{REPOSITORY}:{cls.version}", reference)
+        for _ in range(REGISTRY_ATTEMPTS):
+            push = subprocess.run(
+                ["docker", "exec", cls.server.container, "docker", "image", "push", reference],
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            if push.returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            message = f"the local registry refused the push: {push.stderr.strip()}"
+            raise RuntimeError(message)
+        cls.server.run("docker", "image", "rm", reference)
+
+    def test_first_deploy_returns_with_every_service_healthy(self) -> None:
+        self.assertEqual(self.first.returncode, 0, self.first.stdout[-4000:])
+        self.assertEqual(sorted(self.before), ["speech", "worker"])
+        for service, container in self.before.items():
+            with self.subTest(service=service):
+                self.assertEqual((container["State"], container["Health"]), ("running", "healthy"))
+
+    def test_second_deploy_changes_nothing(self) -> None:
+        self.assertEqual(self.second.returncode, 0, self.second.stdout[-4000:])
+        self.assertEqual(recap(self.second.stdout)[HOST]["changed"], 0)
+
+    def test_worker_runs_the_vault_version_loaded_from_the_unreachable_registry(self) -> None:
+        self.assertEqual(self.before["worker"]["Image"], f"{REPOSITORY}:{self.version}")
+
+    def test_stack_directory_holds_only_the_compose_file_and_env(self) -> None:
+        names = self.server.run("find", STACK, "-mindepth", "1", "-printf", "%f\n").split()
+        self.assertEqual(sorted(names), [".env", "compose.yml"])
+
+    def test_env_file_is_readable_only_by_root(self) -> None:
+        mode = self.server.run("stat", "--format", "%a %U %G", f"{STACK}/.env")
+        self.assertEqual(mode.split(), ["600", "root", "root"])
+
+    def test_version_change_recreates_only_the_app_services(self) -> None:
+        self.assertEqual(self.rollback.returncode, 0, self.rollback.stdout[-4000:])
+        self.assertEqual(self.after["worker"]["Image"], f"{REPOSITORY}:{PREVIOUS_VERSION}")
+        self.assertNotEqual(self.after["worker"]["ID"], self.before["worker"]["ID"])
+        self.assertEqual(self.after["speech"]["ID"], self.before["speech"]["ID"])
+
+    def test_pull_source_runs_the_version_pulled_from_the_registry(self) -> None:
+        self.assertEqual(self.pull.returncode, 0, self.pull.stdout[-4000:])
+        worker = self.pulled["worker"]
+        self.assertEqual(
+            (worker["Image"], worker["Health"]), (f"{PULLED_REPOSITORY}:{self.version}", "healthy")
+        )
+
+    def test_rollback_returns_with_every_service_healthy(self) -> None:
+        for service, container in self.after.items():
+            with self.subTest(service=service):
+                self.assertEqual((container["State"], container["Health"]), ("running", "healthy"))
