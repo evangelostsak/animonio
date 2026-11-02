@@ -1,11 +1,21 @@
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 from tests.lint.test_makefile import targets
 from tests.repository import ROOT
+
+LOCAL_HOST = yaml.safe_load(
+    (ROOT / "inventories" / "local" / "hosts.yml").read_text(encoding="utf-8")
+)["animonio_servers"]["hosts"]["controller"]
+STACK_DIRECTORY = yaml.safe_load(
+    (ROOT / "roles" / "animonio" / "vars" / "main.yml").read_text(encoding="utf-8")
+)["animonio_stack_directory"]
 
 
 def make(*arguments: str, directory: Path = ROOT) -> subprocess.CompletedProcess[str]:
@@ -105,6 +115,64 @@ class MakefileBehaviourTest(unittest.TestCase):
         self.assertIn("--requirements-file requirements.yml", install)
         self.assertIn(f"--collections-path {ROOT}/build/ansible/collections", install)
         self.assertIn(f"{collections} uv run --frozen ansible-lint --offline", lint)
+
+    def test_up_deploys_the_built_app_image_into_the_controller_through_the_local_inventory(
+        self,
+    ) -> None:
+        result = make("--dry-run", "up")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = result.stdout.replace("\\\n\t", "").splitlines()
+        tag = re.findall(r"^docker build --target app --tag animonio/app:(\S+) \.$", commands[0])[0]
+        compose = f"ANIMONIO_CONTROLLER_IMAGE=animonio/controller:{tag} docker compose"
+        self.assertEqual(
+            commands[1:],
+            [
+                f"docker build --target controller --tag animonio/controller:{tag} .",
+                "mkdir -p build/images/",
+                f"docker image save --output build/images/app.tar animonio/app:{tag}",
+                f"{compose} up --detach --wait controller",
+                (
+                    f"{compose} exec -T controller ansible-playbook --inventory inventories/local "
+                    f"--extra-vars animonio_version={tag} playbook.yml"
+                ),
+            ],
+        )
+        self.assertEqual(LOCAL_HOST["animonio_image_archive"], "/workspace/build/images/app.tar")
+        self.assertEqual(LOCAL_HOST["animonio_image_repository"], "animonio/app")
+
+    def test_down_keeps_the_volumes_unless_purge_is_true(self) -> None:
+        for purge, suffix in (("", "down"), ("false", "down"), ("true", "down --volumes")):
+            with self.subTest(purge=purge):
+                result = make("--dry-run", "down", f"PURGE={purge}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(result.stdout.rstrip().endswith(f"docker compose {suffix}"))
+
+    def test_purge_other_than_true_or_false_is_refused(self) -> None:
+        result = make("--dry-run", "down", "PURGE=yes")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PURGE must be true or false; got yes", result.stderr)
+
+    def test_shell_opens_bash_in_the_controller(self) -> None:
+        result = make("--dry-run", "shell")
+        self.assertTrue(result.stdout.rstrip().endswith("docker compose exec controller bash"))
+
+    def test_logs_follows_the_stack_inside_the_controller(self) -> None:
+        result = make("--dry-run", "logs")
+        self.assertTrue(
+            result.stdout.rstrip().endswith(
+                "docker compose exec -T controller docker compose "
+                f"--project-directory {STACK_DIRECTORY} logs --follow"
+            )
+        )
+
+    def test_ps_lists_the_stack_inside_the_controller(self) -> None:
+        result = make("--dry-run", "ps")
+        self.assertTrue(
+            result.stdout.rstrip().endswith(
+                "docker compose exec -T controller docker compose "
+                f"--project-directory {STACK_DIRECTORY} ps --all"
+            )
+        )
 
     def test_vault_encrypt_without_file_fails_naming_it(self) -> None:
         result = make("vault-encrypt")
