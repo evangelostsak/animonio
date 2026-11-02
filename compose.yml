@@ -1,0 +1,29 @@
+name: animonio
+
+services:
+  controller:
+    image: ${ANIMONIO_CONTROLLER_IMAGE:?ANIMONIO_CONTROLLER_IMAGE is required; start the stack with make up}
+    pull_policy: never
+    privileged: true
+    cgroup: host
+    stop_grace_period: 60s
+    working_dir: /workspace
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - .:/workspace:ro
+      - docker-data:/var/lib/docker
+      - containerd-data:/var/lib/containerd
+    tmpfs:
+      - /run
+      - /run/lock
+    healthcheck:
+      test: [CMD, docker, version, --format, "{{.Server.Version}}"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+volumes:
+  docker-data:
+  containerd-data:
