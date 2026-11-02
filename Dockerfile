@@ -51,13 +51,16 @@ WORKDIR /home/animonio
 ENTRYPOINT ["animonio"]
 
 FROM base AS controller
+# Exception: docker.sources repeats the docker role's deb822 file field for field, so deploying inventories/local
+# into this image keeps one Docker source instead of adding a duplicate that apt warns about.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl git make openssh-client systemd systemd-sysv \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
- && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" \
-    > /etc/apt/sources.list.d/docker.list \
+ && printf '%s\n' "Architectures: $(dpkg --print-architecture)" "Components: stable" "X-Repolib-Name: docker" \
+    "Signed-By: /etc/apt/keyrings/docker.asc" "Suites: trixie" "Types: deb" \
+    "URIs: https://download.docker.com/linux/debian" > /etc/apt/sources.list.d/docker.sources \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
     containerd.io docker-buildx-plugin \
