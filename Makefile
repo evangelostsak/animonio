@@ -16,6 +16,10 @@ INVENTORY_SCHEMA := inventories/schema.yml
 ANSIBLE_COLLECTIONS := $(CURDIR)/build/ansible/collections
 ANSIBLE_LOCAL := ANSIBLE_HOME=$(CURDIR)/build/ansible ANSIBLE_COLLECTIONS_PATH=$(ANSIBLE_COLLECTIONS)
 TAGS_ARGS = $(if $(TAGS),--tags $(TAGS))
+APP_ARCHIVE := build/images/app.tar
+COMPOSE = ANIMONIO_CONTROLLER_IMAGE=$(CONTROLLER_IMAGE) docker compose
+STACK_COMPOSE = $(COMPOSE) exec -T controller docker compose --project-directory /opt/animonio
+PURGE_ARGS = $(if $(filter-out true false,$(PURGE)),$(error PURGE must be true or false; got $(PURGE)),$(if $(filter true,$(PURGE)),--volumes))
 CONTROLLER_ANSIBLE = docker run --rm --volume $(CURDIR):/workspace:ro --workdir /workspace \
 	--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
 	--env ANSIBLE_VAULT_PASSWORD_FILE=/run/secrets/vault-password
@@ -147,6 +151,30 @@ test-performance: ## Run performance budget tests on this host
 build: ## Build the app and controller images from the Dockerfile
 	docker build --target app --tag $(APP_IMAGE) .
 	docker build --target controller --tag $(CONTROLLER_IMAGE) .
+
+.PHONY: up
+up: build ## Build both images, start the controller, and deploy inventories/local inside it
+	mkdir -p $(dir $(APP_ARCHIVE))
+	docker image save --output $(APP_ARCHIVE) $(APP_IMAGE)
+	$(COMPOSE) up --detach --wait controller
+	$(COMPOSE) exec -T controller ansible-playbook --inventory inventories/local \
+		--extra-vars animonio_version=$(IMAGE_TAG) playbook.yml
+
+.PHONY: down
+down: ## Stop the controller and keep its volumes, or remove them too with PURGE=true
+	$(COMPOSE) down $(PURGE_ARGS)
+
+.PHONY: shell
+shell: ## Open a shell in the running controller
+	$(COMPOSE) exec controller bash
+
+.PHONY: logs
+logs: ## Follow the logs of the application services inside the controller
+	$(STACK_COMPOSE) logs --follow
+
+.PHONY: ps
+ps: ## List the application services inside the controller
+	$(STACK_COMPOSE) ps --all
 
 .PHONY: test-image
 test-image: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
