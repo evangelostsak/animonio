@@ -3,6 +3,7 @@ import unittest
 
 from tests.repository import (
     PINNED_ACTION,
+    WORKFLOWS,
     action_references,
     load_workflow,
     relative,
@@ -48,6 +49,20 @@ class WorkflowTest(unittest.TestCase):
             if "run" in step and TOOLS_BEHIND_MAKE.search(step["run"])
         ]
         self.assertEqual(offenders, [])
+
+    def test_deploy_tests_run_unfiltered_on_every_pull_request_and_gate_it(self) -> None:
+        workflow = load_workflow(WORKFLOWS / "ci.yml")
+        # Exception: YAML 1.1 reads the bare key on as a boolean, so PyYAML keys triggers by True.
+        self.assertIsNone(workflow[True]["pull_request"])
+        jobs = workflow["jobs"]
+        deploy = [
+            name
+            for name, job in jobs.items()
+            if any(step.get("run") == "make test-deploy" for step in job["steps"])
+        ]
+        self.assertEqual(len(deploy), 1)
+        self.assertNotIn("if", jobs[deploy[0]])
+        self.assertIn(deploy[0], jobs["gate"]["needs"])
 
     def test_checkouts_do_not_persist_credentials(self) -> None:
         for path in workflow_files():
