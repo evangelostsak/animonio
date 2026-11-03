@@ -185,7 +185,7 @@ test-image: ## Check the tools inside the images built by make build
 .PHONY: test-deploy
 test-deploy: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
 test-deploy: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
-test-deploy: ## Deploy over SSH into disposable Debian and Ubuntu servers (needs make build)
+test-deploy: ## Deploy over SSH into disposable Debian and Ubuntu servers and through make up into a fresh controller (needs make build)
 	$(call require_image,$(APP_IMAGE))
 	$(call require_image,$(CONTROLLER_IMAGE))
 	$(call run_suite,deploy)
