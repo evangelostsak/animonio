@@ -40,7 +40,7 @@ def workflow_files() -> tuple[Path, ...]:
     )
 
 
-def load_workflow(path: Path) -> dict[str, Any]:
+def load_workflow(path: Path) -> dict[Any, Any]:
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(document, dict):
         message = f"{relative(path)} is not a YAML mapping"
