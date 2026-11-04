@@ -5,6 +5,10 @@
     - role: docker
       tags:
         - docker
+    - role: nvidia
+      when: animonio_gpu is defined and animonio_gpu
+      tags:
+        - nvidia
     - role: animonio
       tags:
         - animonio
