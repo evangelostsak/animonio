@@ -10,9 +10,9 @@ from tests.deploy.servers import (
     Deployment,
     Server,
     docker,
-    recap,
     start_server,
 )
+from tests.repository import recap
 
 HOST = "debian-13"
 STACK = "/opt/animonio"
