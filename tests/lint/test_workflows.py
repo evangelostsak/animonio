@@ -1,8 +1,11 @@
 import re
+import subprocess
 import unittest
+from functools import cache
 
 from tests.repository import (
     PINNED_ACTION,
+    ROOT,
     WORKFLOWS,
     action_references,
     load_workflow,
@@ -14,6 +17,22 @@ TOOLS_BEHIND_MAKE = re.compile(
     r"\b(pytest|ruff|mypy|shellcheck|hadolint|yamllint|ansible-lint|pymarkdown|actionlint|mutmut)\b"
     r"|\buv (sync|run)\b"
 )
+REPORTS = "build/test-reports/"
+GATE_RESULT = re.compile(r"contains\(needs\.\*\.result, '(?P<result>\w+)'\)")
+
+
+@cache
+def writes_reports(command: str) -> bool:
+    if not command.startswith("make "):
+        return False
+    dry_run = subprocess.run(
+        ["make", "--dry-run", "--no-print-directory", *command.split()[1:]],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    return f"--junitxml={REPORTS}" in dry_run.stdout
 
 
 class WorkflowTest(unittest.TestCase):
@@ -50,7 +69,7 @@ class WorkflowTest(unittest.TestCase):
         ]
         self.assertEqual(offenders, [])
 
-    def test_deploy_tests_run_unfiltered_on_every_pull_request_and_gate_it(self) -> None:
+    def test_deploy_tests_run_unfiltered_on_every_pull_request(self) -> None:
         workflow = load_workflow(WORKFLOWS / "ci.yml")
         # Exception: YAML 1.1 reads the bare key on as a boolean, so PyYAML keys triggers by True.
         self.assertIsNone(workflow[True]["pull_request"])
@@ -62,7 +81,32 @@ class WorkflowTest(unittest.TestCase):
         ]
         self.assertEqual(len(deploy), 1)
         self.assertNotIn("if", jobs[deploy[0]])
-        self.assertIn(deploy[0], jobs["gate"]["needs"])
+
+    def test_ci_passed_needs_every_other_job_and_fails_on_any_other_result(self) -> None:
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        gate = jobs["gate"]
+        self.assertEqual(gate["name"], "CI passed")
+        self.assertEqual(gate["if"], "always()")
+        self.assertEqual(sorted(gate["needs"]), sorted(set(jobs) - {"gate"}))
+        failing = gate["steps"][0]
+        self.assertEqual(failing["run"], "exit 1")
+        self.assertEqual(
+            {match["result"] for match in GATE_RESULT.finditer(failing["if"])},
+            {"failure", "cancelled", "skipped"},
+        )
+
+    def test_every_job_that_writes_reports_uploads_them_last_even_when_it_fails(self) -> None:
+        for path in workflow_files():
+            for name, job in load_workflow(path)["jobs"].items():
+                if not any(writes_reports(step.get("run", "")) for step in job["steps"]):
+                    continue
+                with self.subTest(workflow=relative(path), job=name):
+                    last = job["steps"][-1]
+                    self.assertTrue(last.get("uses", "").startswith("actions/upload-artifact@"))
+                    self.assertEqual(
+                        (last.get("if"), last["with"]["path"], last["with"]["if-no-files-found"]),
+                        ("always()", REPORTS, "error"),
+                    )
 
     def test_checkouts_do_not_persist_credentials(self) -> None:
         for path in workflow_files():
