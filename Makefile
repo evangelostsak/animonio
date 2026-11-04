@@ -5,7 +5,7 @@ MAKEFLAGS += --no-builtin-rules
 
 RUN := uv run --frozen
 REPORTS := build/test-reports
-FILES := git ls-files -z --cached --others --exclude-standard --
+FILES = $(if $(filter-out true false,$(STAGED)),$(error STAGED must be true or false; got $(STAGED)),$(if $(filter true,$(STAGED)),git diff --cached --name-only -z --diff-filter=ACMR --,git ls-files -z --cached --others --exclude-standard --))
 EXISTING := xargs -0 -r -n1 sh -c 'test -e "$$0" && printf "%s\0" "$$0" || true'
 TEST_PATTERN_ARGS := $(if $(ANIMONIO_TEST_PATTERN),-o python_files='$(ANIMONIO_TEST_PATTERN)')
 IMAGE_TAG = $(shell uv version --short --frozen)-$(shell git rev-parse --short=12 HEAD)
@@ -83,13 +83,13 @@ format: ## Apply ruff formatting and safe fixes
 	$(RUN) ruff check --fix .
 
 .PHONY: lint
-lint: lint-python lint-types lint-shell lint-docker lint-yaml lint-ansible lint-markdown lint-actions ## Run every linter
+lint: lint-python lint-types lint-shell lint-docker lint-yaml lint-ansible lint-markdown lint-actions ## Run every linter, on the staged files only with STAGED=true
 
 .PHONY: lint-python
 lint-python: ## Lint and format-check Python with ruff
 	$(call require_tool,ruff)
-	$(RUN) ruff check .
-	$(RUN) ruff format --check .
+	$(FILES) '*.py' '*.pyi' '*.ipynb' 'pyproject.toml' | $(EXISTING) | xargs -0 -r $(RUN) ruff check
+	$(FILES) '*.py' '*.pyi' '*.ipynb' '*.md' | $(EXISTING) | xargs -0 -r $(RUN) ruff format --check
 
 .PHONY: lint-types
 lint-types: ## Type-check sources and tests with mypy in strict mode
@@ -115,7 +115,7 @@ lint-yaml: ## Lint tracked YAML with yamllint
 lint-ansible: ## Lint Ansible content with ansible-lint
 	$(call require_tool,ansible-lint)
 	$(ANSIBLE_LOCAL) $(RUN) ansible-playbook --syntax-check --inventory localhost, playbook.yml
-	$(ANSIBLE_LOCAL) $(RUN) ansible-lint --offline
+	$(if $(filter true,$(STAGED)),$(FILES) '*.yml' '*.yaml' | $(EXISTING) | $(ANSIBLE_LOCAL) xargs -0 -r,$(ANSIBLE_LOCAL)) $(RUN) ansible-lint --offline
 
 .PHONY: lint-markdown
 lint-markdown: ## Lint tracked Markdown with PyMarkdown
@@ -125,7 +125,7 @@ lint-markdown: ## Lint tracked Markdown with PyMarkdown
 .PHONY: lint-actions
 lint-actions: ## Lint GitHub Actions workflows with actionlint
 	$(call require_tool,actionlint)
-	$(RUN) actionlint
+	$(FILES) '.github/workflows/*.yml' '.github/workflows/*.yaml' | $(EXISTING) | xargs -0 -r $(RUN) actionlint
 
 .PHONY: test
 test: test-lint test-unit test-integration ## Run the hermetic suites: lint, unit, integration

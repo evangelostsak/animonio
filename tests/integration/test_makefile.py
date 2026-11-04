@@ -127,6 +127,10 @@ class MakefileBehaviourTest(unittest.TestCase):
         self.assertIn(f"--collections-path {ROOT}/build/ansible/collections", install)
         self.assertIn(f"{collections} uv run --frozen ansible-lint --offline", lint)
 
+    def test_install_ends_by_installing_the_pre_commit_hook(self) -> None:
+        install = make("--dry-run", "install").stdout.splitlines()
+        self.assertEqual(install[-1], "uv run --frozen pre-commit install")
+
     def test_up_deploys_the_built_app_image_into_the_controller_through_the_local_inventory(
         self,
     ) -> None:
