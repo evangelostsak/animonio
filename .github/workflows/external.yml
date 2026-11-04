@@ -29,3 +29,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: make test-external
+      - name: Upload external test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: external-reports
+          path: build/test-reports/
+          if-no-files-found: error
