@@ -2,7 +2,7 @@ repos:
   - repo: local
     hooks:
       - id: make-lint
-        name: make lint
-        entry: make lint
+        name: make lint on the staged files
+        entry: make lint STAGED=true
         language: system
         pass_filenames: false
