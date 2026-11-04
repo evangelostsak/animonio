@@ -1,3 +1,9 @@
+{% macro gpu_access(service) %}
+{% if animonio_gpu and service in animonio_gpu_services %}
+    devices:
+      - {{ animonio_gpu_device }}
+{% endif %}
+{% endmacro %}
 name: animonio
 
 services:
@@ -14,7 +20,7 @@ services:
       retries: 3
       start_period: 120s
       start_interval: 2s
-
+{{ gpu_access('speech') }}
   worker:
     image: ${ANIMONIO_APP_IMAGE:?ANIMONIO_APP_IMAGE is required in .env}
     pull_policy: ${ANIMONIO_APP_PULL_POLICY:?ANIMONIO_APP_PULL_POLICY is required in .env}
@@ -29,6 +35,6 @@ services:
       retries: 3
       start_period: 30s
       start_interval: 2s
-
+{{ gpu_access('worker') }}
 volumes:
   speech-models:

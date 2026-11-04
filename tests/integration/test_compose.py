@@ -9,12 +9,22 @@ from tests.repository import ROOT
 CONTROLLER_IMAGE = "animonio/controller:0.1.0-0123456789ab"
 
 
-def compose_config(environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def compose_config(environment: dict[str, str], *files: str) -> subprocess.CompletedProcess[str]:
     inherited = {
         name: value for name, value in os.environ.items() if name != "ANIMONIO_CONTROLLER_IMAGE"
     }
+    file_arguments = [argument for name in files for argument in ("--file", name)]
     return subprocess.run(
-        ["docker", "compose", "--env-file", os.devnull, "config", "--format", "json"],
+        [
+            "docker",
+            "compose",
+            *file_arguments,
+            "--env-file",
+            os.devnull,
+            "config",
+            "--format",
+            "json",
+        ],
         cwd=ROOT,
         capture_output=True,
         check=False,
@@ -23,8 +33,8 @@ def compose_config(environment: dict[str, str]) -> subprocess.CompletedProcess[s
     )
 
 
-def controller() -> dict[str, Any]:
-    result = compose_config({"ANIMONIO_CONTROLLER_IMAGE": CONTROLLER_IMAGE})
+def controller(*files: str) -> dict[str, Any]:
+    result = compose_config({"ANIMONIO_CONTROLLER_IMAGE": CONTROLLER_IMAGE}, *files)
     if result.returncode != 0:
         raise AssertionError(result.stderr)
     service: dict[str, Any] = json.loads(result.stdout)["services"]["controller"]
@@ -62,3 +72,12 @@ class ComposeTest(unittest.TestCase):
             ("bind", str(ROOT), True),
         )
         self.assertEqual(service["working_dir"], "/workspace")
+
+    def test_controller_gets_no_gpu_by_default(self) -> None:
+        self.assertNotIn("devices", controller())
+
+    def test_gpu_file_adds_only_every_nvidia_gpu_as_a_cdi_device(self) -> None:
+        service = controller("compose.yml", "compose-gpu.yml")
+        devices = service.pop("devices")
+        self.assertEqual([device["source"] for device in devices], ["nvidia.com/gpu=all"])
+        self.assertEqual(service, controller())

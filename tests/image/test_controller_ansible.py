@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from tests.image.containers import image
-from tests.repository import ROOT
+from tests.repository import ROOT, recap
 
 INVENTORY = """animonio_servers:
   hosts:
@@ -17,7 +17,6 @@ INVENTORY = """animonio_servers:
       docker_version: "29.9.2"
       docker_compose_version: "5.6.1"
       docker_log_max_size: 10m
-      docker_log_max_file: 5
       animonio_image_repository: animonio/app
       animonio_image_source: load
       animonio_image_archive: /workspace/build/images/app.tar
@@ -34,7 +33,7 @@ def make(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def local_stack(*arguments: str) -> subprocess.CompletedProcess[str]:
+def local_playbook(tags: str, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             "docker",
@@ -50,7 +49,7 @@ def local_stack(*arguments: str) -> subprocess.CompletedProcess[str]:
             "--inventory",
             "inventories/local",
             "--tags",
-            "animonio",
+            tags,
             *arguments,
             "playbook.yml",
         ],
@@ -60,16 +59,52 @@ def local_stack(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def local_stack(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return local_playbook("animonio", "--extra-vars", '{"animonio_gpu": false}', *arguments)
+
+
 class AnimonioRoleVersionTest(unittest.TestCase):
     def test_local_stack_without_a_version_is_refused(self) -> None:
         result = local_stack()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing required arguments: animonio_version", result.stdout)
 
+    def test_local_stack_without_the_gpu_flag_is_refused(self) -> None:
+        result = local_playbook("animonio", "--extra-vars", "animonio_version=0.1.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing required arguments: animonio_gpu", result.stdout)
+
     def test_latest_version_is_refused(self) -> None:
         result = local_stack("--extra-vars", "animonio_version=latest")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("animonio_version=latest is not a fixed release version", result.stdout)
+
+
+# Exception: these hosts have no NVIDIA driver, so a role that ran would fail at its first task;
+# a clean or later failure therefore proves the role was skipped.
+class NvidiaRoleTest(unittest.TestCase):
+    def test_host_with_the_gpu_flag_false_is_not_changed(self) -> None:
+        result = local_playbook(
+            "nvidia", "--extra-vars", '{"animonio_gpu": false, "animonio_version": "0.1.0"}'
+        )
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertEqual(recap(result.stdout)["controller"]["changed"], 0)
+
+    def test_host_without_the_gpu_flag_is_not_changed_before_the_stack_refuses_it(self) -> None:
+        result = local_playbook("nvidia", "--extra-vars", "animonio_version=0.1.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing required arguments: animonio_gpu", result.stdout)
+        self.assertNotIn("nvidia-smi finds no working NVIDIA driver", result.stdout)
+        self.assertEqual(recap(result.stdout)["controller"]["changed"], 0)
+
+    def test_gpu_host_without_a_driver_fails_before_any_change(self) -> None:
+        result = local_playbook("nvidia", "--extra-vars", '{"animonio_gpu": true}')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "controller sets animonio_gpu to true, but nvidia-smi finds no working NVIDIA driver",
+            result.stdout,
+        )
+        self.assertEqual(recap(result.stdout)["controller"]["changed"], 0)
 
 
 class ControllerAnsibleTest(unittest.TestCase):
@@ -89,7 +124,7 @@ class ControllerAnsibleTest(unittest.TestCase):
         group_vars = root / "group_vars" / "animonio_servers"
         group_vars.mkdir(parents=True)
         secret = group_vars / "vault.yml"
-        secret.write_text("animonio_gpu: false\n", encoding="utf-8")
+        secret.write_text("docker_log_max_file: 5\n", encoding="utf-8")
         subprocess.run(
             [
                 str(Path(sys.executable).parent / "ansible-vault"),
@@ -133,12 +168,12 @@ class ControllerAnsibleTest(unittest.TestCase):
             )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("controller: colour is not declared in the inventory schema", result.stderr)
-        self.assertIn("controller: animonio_gpu is required for local hosts", result.stderr)
+        self.assertIn("controller: docker_log_max_file is required for local hosts", result.stderr)
 
     def test_vault_encrypt_encrypts_in_place_and_keeps_the_owner(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
             secret = Path(directory) / "vault.yml"
-            secret.write_text("animonio_gpu: false\n", encoding="utf-8")
+            secret.write_text("docker_log_max_file: 5\n", encoding="utf-8")
             result = make(
                 "vault-encrypt",
                 f"FILE={secret.relative_to(ROOT).as_posix()}",

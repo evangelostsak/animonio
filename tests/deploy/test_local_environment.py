@@ -3,57 +3,18 @@ import os
 import subprocess
 import unittest
 
-import yaml
-
 from animonio import __version__
-from tests.deploy.servers import recap
-from tests.repository import ROOT
-
-PROJECT = "animonio-deploy-test"
-LOCAL_HOST = "controller"
-LOCAL_VARIABLES = yaml.safe_load(
-    (ROOT / "inventories" / "local" / "hosts.yml").read_text(encoding="utf-8")
-)["animonio_servers"]["hosts"][LOCAL_HOST]
-STACK = yaml.safe_load(
-    (ROOT / "roles" / "animonio" / "vars" / "main.yml").read_text(encoding="utf-8")
-)["animonio_stack_directory"]
-PROJECT_LABEL = f"label=com.docker.compose.project={PROJECT}"
-
-
-def environment() -> dict[str, str]:
-    return {**os.environ, "COMPOSE_PROJECT_NAME": PROJECT}
-
-
-def make(*arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["make", "--no-print-directory", *arguments],
-        cwd=ROOT,
-        env=environment(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        check=False,
-        text=True,
-    )
-
-
-def run(*command: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        command, cwd=ROOT, env=environment(), capture_output=True, check=False, text=True
-    )
-
-
-def in_controller(*command: str) -> subprocess.CompletedProcess[str]:
-    return run("docker", "compose", "exec", "-T", "controller", *command)
-
-
-def in_stack(*arguments: str) -> subprocess.CompletedProcess[str]:
-    return in_controller("docker", "compose", "--project-directory", STACK, *arguments)
-
-
-def project_resources() -> list[str]:
-    containers = run("docker", "ps", "--all", "--filter", PROJECT_LABEL, "--format", "{{.Names}}")
-    volumes = run("docker", "volume", "ls", "--filter", PROJECT_LABEL, "--format", "{{.Name}}")
-    return sorted(containers.stdout.split() + volumes.stdout.split())
+from tests.deploy.controller import (
+    LOCAL_HOST,
+    LOCAL_VARIABLES,
+    PROJECT,
+    in_controller,
+    in_stack,
+    make,
+    project_resources,
+    start_fresh,
+)
+from tests.repository import recap
 
 
 class LocalEnvironmentTest(unittest.TestCase):
@@ -64,16 +25,14 @@ class LocalEnvironmentTest(unittest.TestCase):
     services: subprocess.CompletedProcess[str]
     containers: dict[str, dict[str, str]]
     cli: subprocess.CompletedProcess[str]
+    nvidia_files: subprocess.CompletedProcess[str]
+    packages: subprocess.CompletedProcess[str]
     down: subprocess.CompletedProcess[str]
     remaining: list[str]
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.addClassCleanup(lambda: make("down", "PURGE=true"))
-        stale = make("down", "PURGE=true")
-        if stale.returncode != 0:
-            message = f"the stale {PROJECT} project could not be removed: {stale.stdout}"
-            raise RuntimeError(message)
+        start_fresh(cls.addClassCleanup)
         cls.first = make("up")
         cls.second = make("up")
         cls.resources = project_resources()
@@ -82,6 +41,8 @@ class LocalEnvironmentTest(unittest.TestCase):
         listing = in_stack("ps", "--all", "--format", "json").stdout.splitlines()
         cls.containers = {entry["Service"]: entry for entry in map(json.loads, listing)}
         cls.cli = in_stack("exec", "-T", "worker", "animonio", "--version")
+        cls.nvidia_files = in_controller("find", "/etc", "-name", "*nvidia*")
+        cls.packages = in_controller("dpkg-query", "--show", "--showformat", "${Package}\n")
         cls.down = make("down", "PURGE=true")
         cls.remaining = project_resources()
 
@@ -121,6 +82,12 @@ class LocalEnvironmentTest(unittest.TestCase):
 
     def test_worker_runs_the_app_image_built_from_the_checkout(self) -> None:
         self.assertEqual(self.containers["worker"]["Image"], os.environ["ANIMONIO_APP_IMAGE"])
+
+    def test_controller_without_gpu_gets_no_nvidia_toolkit(self) -> None:
+        self.assertEqual(self.nvidia_files.returncode, 0, self.nvidia_files.stderr)
+        self.assertEqual(self.nvidia_files.stdout, "")
+        self.assertEqual(self.packages.returncode, 0, self.packages.stderr)
+        self.assertEqual([name for name in self.packages.stdout.split() if "nvidia" in name], [])
 
     def test_down_removes_the_controller_and_its_volumes(self) -> None:
         self.assertEqual(self.down.returncode, 0, self.down.stdout[-4000:])

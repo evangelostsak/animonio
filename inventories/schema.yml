@@ -42,8 +42,8 @@ variables:
     example: /opt/venv/bin/python
   animonio_gpu:
     type: bool
-    description: Whether the host has an NVIDIA GPU for the GPU services.
-    required_for: [local, ssh]
+    description: Whether the host has an NVIDIA GPU for the GPU services; make up sets it for the local inventory.
+    required_for: [ssh]
     secret: false
     example: false
   docker_version:

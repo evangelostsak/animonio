@@ -20,6 +20,8 @@ APP_ARCHIVE := build/images/app.tar
 COMPOSE = ANIMONIO_CONTROLLER_IMAGE=$(CONTROLLER_IMAGE) docker compose
 STACK_COMPOSE = $(COMPOSE) exec -T controller docker compose --project-directory /opt/animonio
 PURGE_ARGS = $(if $(filter-out true false,$(PURGE)),$(error PURGE must be true or false; got $(PURGE)),$(if $(filter true,$(PURGE)),--volumes))
+GPU_ENABLED = $(if $(filter true,$(GPU)),true,false)
+UP_COMPOSE = $(strip $(COMPOSE) $(if $(filter true,$(GPU)),--file compose.yml --file compose-gpu.yml))
 CONTROLLER_ANSIBLE = docker run --rm --volume $(CURDIR):/workspace:ro --workdir /workspace \
 	--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
 	--env ANSIBLE_VAULT_PASSWORD_FILE=/run/secrets/vault-password
@@ -28,6 +30,11 @@ SSH_AGENT_ARGS = --volume $(SSH_AUTH_SOCK):/run/ssh-agent.sock --env SSH_AUTH_SO
 define require_var
 	$(if $($(1)),,$(error $(1) is required: run 'make $@ $(1)=<value>'))
 endef
+
+# Exception: checked while parsing, because make up would otherwise build both images before refusing GPU.
+ifneq ($(filter-out true false,$(GPU)),)
+$(error GPU must be true or false; got $(GPU))
+endif
 
 define require_tool
 	@test -x .venv/bin/$(1) || { echo "$(1) is missing from .venv: run 'make install'" >&2; exit 1; }
@@ -153,12 +160,12 @@ build: ## Build the app and controller images from the Dockerfile
 	docker build --target controller --tag $(CONTROLLER_IMAGE) .
 
 .PHONY: up
-up: build ## Build both images, start the controller, and deploy inventories/local inside it
+up: build ## Build both images, start the controller, and deploy inventories/local inside it (GPU=true passes the NVIDIA GPUs in)
 	mkdir -p $(dir $(APP_ARCHIVE))
 	docker image save --output $(APP_ARCHIVE) $(APP_IMAGE)
-	$(COMPOSE) up --detach --wait controller
+	$(UP_COMPOSE) up --detach --wait controller
 	$(COMPOSE) exec -T controller ansible-playbook --inventory inventories/local \
-		--extra-vars animonio_version=$(IMAGE_TAG) playbook.yml
+		--extra-vars '{"animonio_version": "$(IMAGE_TAG)", "animonio_gpu": $(GPU_ENABLED)}' playbook.yml
 
 .PHONY: down
 down: ## Stop the controller and keep its volumes, or remove them too with PURGE=true
@@ -175,6 +182,14 @@ logs: ## Follow the logs of the application services inside the controller
 .PHONY: ps
 ps: ## List the application services inside the controller
 	$(STACK_COMPOSE) ps --all
+
+.PHONY: nvidia-toolkit-install
+nvidia-toolkit-install: ## Install the nvidia role's pinned NVIDIA Container Toolkit on this workstation with sudo, for make up GPU=true
+	sudo bash scripts/system/nvidia/install.sh
+
+.PHONY: nvidia-toolkit-remove
+nvidia-toolkit-remove: ## Remove the NVIDIA Container Toolkit that nvidia-toolkit-install put on this workstation, with sudo
+	sudo bash scripts/system/nvidia/remove.sh
 
 .PHONY: test-image
 test-image: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)

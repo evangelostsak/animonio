@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 import subprocess
@@ -26,6 +27,16 @@ def make(*arguments: str, directory: Path = ROOT) -> subprocess.CompletedProcess
         check=False,
         text=True,
     )
+
+
+def up_commands(*arguments: str) -> tuple[list[str], str, str]:
+    result = make("--dry-run", "up", *arguments)
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    commands = result.stdout.replace("\\\n\t", "").splitlines()
+    tag = re.findall(r"^docker build --target app --tag animonio/app:(\S+) \.$", commands[0])[0]
+    extra_vars = re.findall(r"--extra-vars '([^']+)'", commands[-1])[0]
+    return commands, tag, extra_vars
 
 
 class MakefileBehaviourTest(unittest.TestCase):
@@ -119,26 +130,45 @@ class MakefileBehaviourTest(unittest.TestCase):
     def test_up_deploys_the_built_app_image_into_the_controller_through_the_local_inventory(
         self,
     ) -> None:
-        result = make("--dry-run", "up")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        commands = result.stdout.replace("\\\n\t", "").splitlines()
-        tag = re.findall(r"^docker build --target app --tag animonio/app:(\S+) \.$", commands[0])[0]
-        compose = f"ANIMONIO_CONTROLLER_IMAGE=animonio/controller:{tag} docker compose"
-        self.assertEqual(
-            commands[1:],
-            [
-                f"docker build --target controller --tag animonio/controller:{tag} .",
-                "mkdir -p build/images/",
-                f"docker image save --output build/images/app.tar animonio/app:{tag}",
-                f"{compose} up --detach --wait controller",
-                (
-                    f"{compose} exec -T controller ansible-playbook --inventory inventories/local "
-                    f"--extra-vars animonio_version={tag} playbook.yml"
-                ),
-            ],
-        )
+        for gpu in ("", "false"):
+            with self.subTest(gpu=gpu):
+                commands, tag, extra_vars = up_commands(f"GPU={gpu}")
+                compose = f"ANIMONIO_CONTROLLER_IMAGE=animonio/controller:{tag} docker compose"
+                self.assertEqual(
+                    commands[1:],
+                    [
+                        f"docker build --target controller --tag animonio/controller:{tag} .",
+                        "mkdir -p build/images/",
+                        f"docker image save --output build/images/app.tar animonio/app:{tag}",
+                        f"{compose} up --detach --wait controller",
+                        (
+                            f"{compose} exec -T controller ansible-playbook "
+                            "--inventory inventories/local "
+                            f"--extra-vars '{extra_vars}' playbook.yml"
+                        ),
+                    ],
+                )
+                self.assertEqual(
+                    json.loads(extra_vars), {"animonio_version": tag, "animonio_gpu": False}
+                )
         self.assertEqual(LOCAL_HOST["animonio_image_archive"], "/workspace/build/images/app.tar")
         self.assertEqual(LOCAL_HOST["animonio_image_repository"], "animonio/app")
+
+    def test_up_with_gpu_passes_the_gpus_in_and_enables_them_in_the_local_inventory(self) -> None:
+        commands, tag, extra_vars = up_commands("GPU=true")
+        compose = f"ANIMONIO_CONTROLLER_IMAGE=animonio/controller:{tag} docker compose"
+        self.assertIn(
+            f"{compose} --file compose.yml --file compose-gpu.yml up --detach --wait controller",
+            commands,
+        )
+        self.assertEqual(json.loads(extra_vars), {"animonio_version": tag, "animonio_gpu": True})
+        self.assertNotIn("animonio_gpu", LOCAL_HOST)
+
+    def test_gpu_other_than_true_or_false_is_refused_before_anything_runs(self) -> None:
+        result = make("--dry-run", "up", "GPU=yes")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("GPU must be true or false; got yes", result.stderr)
 
     def test_down_keeps_the_volumes_unless_purge_is_true(self) -> None:
         for purge, suffix in (("", "down"), ("false", "down"), ("true", "down --volumes")):
@@ -151,6 +181,13 @@ class MakefileBehaviourTest(unittest.TestCase):
         result = make("--dry-run", "down", "PURGE=yes")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("PURGE must be true or false; got yes", result.stderr)
+
+    def test_nvidia_toolkit_targets_run_their_scripts_with_sudo(self) -> None:
+        for action in ("install", "remove"):
+            with self.subTest(action=action):
+                result = make("--dry-run", f"nvidia-toolkit-{action}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"sudo bash scripts/system/nvidia/{action}.sh\n")
 
     def test_shell_opens_bash_in_the_controller(self) -> None:
         result = make("--dry-run", "shell")

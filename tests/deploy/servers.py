@@ -14,11 +14,6 @@ from tests.repository import ROOT
 
 TARGET_CONTEXT = ROOT / "tests" / "deploy" / "target"
 BOOT_TIMEOUT_SECONDS = 300
-RECAP = re.compile(
-    r"^(?P<host>\S+)\s+: ok=(?P<ok>\d+)\s+changed=(?P<changed>\d+)\s+"
-    r"unreachable=(?P<unreachable>\d+)\s+failed=(?P<failed>\d+)",
-    re.MULTILINE,
-)
 SUPPORTED = {
     "debian-13": (
         "debian:trixie-slim",
@@ -250,10 +245,3 @@ class Deployment:
             check=False,
             text=True,
         )
-
-
-def recap(output: str) -> dict[str, dict[str, int]]:
-    return {
-        match["host"]: {key: int(match[key]) for key in ("ok", "changed", "unreachable", "failed")}
-        for match in RECAP.finditer(output)
-    }

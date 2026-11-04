@@ -1,0 +1,108 @@
+- name: Ask the NVIDIA driver for the host's GPUs
+  ansible.builtin.command:
+    argv:
+      - nvidia-smi
+      - --list-gpus
+  register: nvidia_driver
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Fail on a GPU host without a working NVIDIA driver
+  ansible.builtin.assert:
+    that:
+      - nvidia_driver.rc == 0
+    fail_msg: >-
+      {{ inventory_hostname }} sets animonio_gpu to true, but nvidia-smi finds no working NVIDIA driver
+      ({{ nvidia_driver.msg }}); install the driver until nvidia-smi --list-gpus lists the GPU,
+      or set animonio_gpu to false
+    quiet: true
+
+- name: Create the APT keyring directory
+  ansible.builtin.file:
+    path: "{{ nvidia_key_path | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Install NVIDIA's signing key
+  ansible.builtin.get_url:
+    url: "{{ nvidia_repository_url }}/gpgkey"
+    dest: "{{ nvidia_key_path }}"
+    checksum: "{{ nvidia_key_checksum }}"
+    mode: "0644"
+
+- name: Add NVIDIA's APT repository
+  ansible.builtin.deb822_repository:
+    name: nvidia-container-toolkit
+    types:
+      - deb
+    uris:
+      - "{{ nvidia_repository_url }}/stable/deb/{{ nvidia_architectures[ansible_facts['architecture']] }}"
+    suites:
+      - /
+    signed_by: "{{ nvidia_key_path }}"
+  register: nvidia_repository
+
+- name: Install the NVIDIA Container Toolkit
+  ansible.builtin.apt:
+    update_cache: "{{ nvidia_repository is changed }}"
+    name: "{{ nvidia_packages | product(['=' ~ nvidia_toolkit_version]) | map('join') }}"
+    state: present
+    allow_downgrade: true
+    allow_change_held_packages: true
+
+- name: Hold the NVIDIA Container Toolkit at its version
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop: "{{ nvidia_packages }}"
+
+# Exception: check mode installs nothing, so nvidia-ctk and the CDI device do not exist yet.
+- name: Hand the GPUs to Docker and prove a container sees them
+  when: not ansible_check_mode
+  block:
+    - name: Describe the GPUs as CDI devices
+      ansible.builtin.command:
+        argv:
+          - nvidia-ctk
+          - cdi
+          - generate
+      register: nvidia_cdi
+      changed_when: false
+
+    - name: Create the CDI specification directory
+      ansible.builtin.file:
+        path: "{{ nvidia_cdi_spec | dirname }}"
+        state: directory
+        mode: "0755"
+
+    - name: Install the CDI specification where Docker reads it
+      ansible.builtin.copy:
+        content: "{{ nvidia_cdi.stdout }}\n"
+        dest: "{{ nvidia_cdi_spec }}"
+        mode: "0644"
+
+    - name: List the GPUs inside a container
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --device
+          - "{{ nvidia_gpu_device }}"
+          - "{{ nvidia_smoke_image }}"
+          - nvidia-smi
+          - --list-gpus
+      register: nvidia_smoke
+      changed_when: false
+      failed_when: false
+
+    - name: Fail when a container sees no GPU
+      ansible.builtin.assert:
+        that:
+          - nvidia_smoke.rc == 0
+          - nvidia_smoke.stdout_lines | select('match', 'GPU [0-9]+:') | list | length > 0
+        fail_msg: >-
+          A container on {{ inventory_hostname }} lists no GPU through {{ nvidia_gpu_device }}
+          ({{ (nvidia_smoke.stderr ~ ' ' ~ nvidia_smoke.stdout) | trim }})
+        quiet: true

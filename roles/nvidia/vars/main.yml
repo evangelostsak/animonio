@@ -1,0 +1,15 @@
+nvidia_toolkit_version: 1.20.1-1
+nvidia_packages:
+  - nvidia-container-toolkit
+  - nvidia-container-toolkit-base
+  - libnvidia-container-tools
+  - libnvidia-container1
+nvidia_repository_url: https://nvidia.github.io/libnvidia-container
+nvidia_key_path: /etc/apt/keyrings/nvidia-container-toolkit.asc
+nvidia_key_checksum: sha256:c880576d6cf75a48e5027a871bac70fd0421ab07d2b55f30877b21f1c87959c9
+nvidia_architectures:
+  x86_64: amd64
+  aarch64: arm64
+nvidia_cdi_spec: /etc/cdi/nvidia.yaml
+nvidia_gpu_device: nvidia.com/gpu=all
+nvidia_smoke_image: debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad
