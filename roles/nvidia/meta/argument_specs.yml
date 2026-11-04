@@ -1,0 +1,4 @@
+argument_specs:
+  main:
+    short_description: Install the pinned NVIDIA Container Toolkit and hand the GPUs to Docker as CDI devices.
+    options: {}
