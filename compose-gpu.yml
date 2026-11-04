@@ -1,0 +1,4 @@
+services:
+  controller:
+    devices:
+      - nvidia.com/gpu=all
