@@ -1,3 +1,4 @@
+import re
 import unittest
 
 import yaml
@@ -8,6 +9,9 @@ from tests.repository import ROOT
 LOCAL_HOST = yaml.safe_load(
     (ROOT / "inventories" / "local" / "hosts.yml").read_text(encoding="utf-8")
 )["animonio_servers"]["hosts"]["controller"]
+PRODUCTION_RELEASE = re.compile(
+    r"Install Debian (?P<version>\d+) \((?P<codename>[a-z]+)\) for production"
+)
 
 TOOLS = {
     "actionlint": ("-version",),
@@ -40,6 +44,20 @@ class ControllerImageTest(unittest.TestCase):
             with self.subTest(tool=tool):
                 result = run(self.image_name, tool, *arguments)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_base_is_the_debian_release_the_deploy_guide_documents_for_production(self) -> None:
+        guide = (ROOT / "docs" / "deployment" / "first-deploy.md").read_text(encoding="utf-8")
+        documented = PRODUCTION_RELEASE.search(guide)
+        if documented is None:
+            self.fail("first-deploy.md names no Debian release for production")
+        fields = run(self.image_name, "cat", "/etc/os-release").stdout.splitlines()
+        release = {
+            key: value.strip('"') for key, _, value in (field.partition("=") for field in fields)
+        }
+        self.assertEqual(
+            (release["ID"], release["VERSION_ID"], release["VERSION_CODENAME"]),
+            ("debian", documented["version"], documented["codename"]),
+        )
 
     def test_init_is_systemd(self) -> None:
         init = run(self.image_name, "readlink", "--canonicalize", "/sbin/init")
