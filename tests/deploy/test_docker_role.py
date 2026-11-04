@@ -8,9 +8,9 @@ from tests.deploy.servers import (
     UNSUPPORTED,
     Deployment,
     Server,
-    recap,
     start_server,
 )
+from tests.repository import recap
 
 # Exception: make deploy checks the inventory schema before TAGS narrows the play,
 # so an inventory deployed with TAGS=docker still needs the app image variables.
