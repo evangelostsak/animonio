@@ -11,6 +11,11 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 PINNED_ACTION = re.compile(
     r"^(?P<repo>[\w.-]+/[\w.-]+)(?P<path>/[\w./-]+)?@(?P<sha>[0-9a-f]{40}) # (?P<tag>v[\w.-]+)$"
 )
+RECAP = re.compile(
+    r"^(?P<host>\S+)\s+: ok=(?P<ok>\d+)\s+changed=(?P<changed>\d+)\s+"
+    r"unreachable=(?P<unreachable>\d+)\s+failed=(?P<failed>\d+)",
+    re.MULTILINE,
+)
 
 
 @cache
@@ -46,6 +51,13 @@ def load_workflow(path: Path) -> dict[Any, Any]:
         message = f"{relative(path)} is not a YAML mapping"
         raise TypeError(message)
     return document
+
+
+def recap(output: str) -> dict[str, dict[str, int]]:
+    return {
+        match["host"]: {key: int(match[key]) for key in ("ok", "changed", "unreachable", "failed")}
+        for match in RECAP.finditer(output)
+    }
 
 
 def action_references(path: Path) -> list[str]:
