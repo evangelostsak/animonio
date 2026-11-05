@@ -8,7 +8,7 @@ import yaml
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-from animonio.spec import checks, models
+from animonio.spec import character, checks, models
 from tests.repository import ROOT, files_with_suffix, relative
 
 LINK = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)\)")
@@ -16,27 +16,38 @@ HEADING = re.compile(r"^#{1,6}\s+(?P<title>.+?)\s*$", re.MULTILINE)
 FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
 INLINE_CODE = re.compile(r"`[^`\n]+`")
 EXTERNAL = ("http://", "https://", "mailto:")
-REFERENCE = ROOT / "docs" / "reference" / "project-format.md"
+PROJECT_FORMAT = ROOT / "docs" / "reference" / "project-format.md"
+CHARACTER_FORMAT = ROOT / "docs" / "reference" / "character-format.md"
 SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 ROW = re.compile(
     r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
     re.MULTILINE,
 )
-EXAMPLE = re.compile(r"^## Example.*?^```yaml\n(?P<yaml>.*?)^```", re.MULTILINE | re.DOTALL)
-TABLES: dict[str, type[BaseModel]] = {
-    "Project": models.Project,
-    "Format": models.Format,
-    "Loudness": models.Loudness,
-    "Voices": models.Voice,
-    "Characters": models.Character,
-    "Music": models.Music,
-    "Captions": models.Captions,
-    "Scenes": models.Scene,
-    "Lines": models.Line,
-    "Common Element Fields": models.Placement,
-    "Character Elements": models.CharacterElement,
-    "Image Elements": models.ImageElement,
-    "Text Elements": models.TextElement,
+TABLES: dict[Path, dict[str, type[BaseModel]]] = {
+    PROJECT_FORMAT: {
+        "Project": models.Project,
+        "Format": models.Format,
+        "Loudness": models.Loudness,
+        "Voices": models.Voice,
+        "Characters": models.Character,
+        "Music": models.Music,
+        "Captions": models.Captions,
+        "Scenes": models.Scene,
+        "Lines": models.Line,
+        "Common Element Fields": models.Placement,
+        "Character Elements": models.CharacterElement,
+        "Image Elements": models.ImageElement,
+        "Text Elements": models.TextElement,
+    },
+    CHARACTER_FORMAT: {
+        "Character": character.Definition,
+        "Canvas": character.Canvas,
+        "Anchors": character.Anchors,
+        "Points": character.Point,
+        "Provenance": character.Provenance,
+        "Model Versions": character.ModelVersion,
+        "Manifest": character.Manifest,
+    },
 }
 ELEMENTS = (models.CharacterElement, models.ImageElement, models.TextElement)
 
@@ -59,12 +70,31 @@ def anchors(path: Path) -> frozenset[str]:
     return frozenset(slug(title) for title in HEADING.findall(text))
 
 
-def reference_sections() -> dict[str, str]:
-    parts = SECTION.split(REFERENCE.read_text(encoding="utf-8"))
+def reference_sections(reference: Path) -> dict[str, str]:
+    parts = SECTION.split(reference.read_text(encoding="utf-8"))
     return {
         re.sub(r"[^\w ]", "", title).strip(): body
         for title, body in zip(parts[1::2], parts[2::2], strict=True)
     }
+
+
+def example(reference: Path, heading: str) -> object:
+    pattern = rf"^## {heading}.*?^```yaml\n(?P<yaml>.*?)^```"
+    match = re.search(pattern, reference.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
+    if match is None:
+        message = f"{relative(reference)} has no YAML block under its {heading} heading"
+        raise AssertionError(message)
+    return yaml.safe_load(match["yaml"])
+
+
+def unset_fields(document: BaseModel, tables: dict[str, type[BaseModel]]) -> list[tuple[str, str]]:
+    every_field = {
+        (model.__name__, name)
+        for model in tables.values()
+        if model is not models.Placement
+        for name in model.model_fields
+    }
+    return sorted(every_field - fields_set(document))
 
 
 def subclasses(model: type[BaseModel]) -> set[type[BaseModel]]:
@@ -150,34 +180,42 @@ class MarkdownTest(unittest.TestCase):
 
 
 class FormatReferenceTest(unittest.TestCase):
-    def test_every_project_model_has_a_table(self) -> None:
-        self.assertEqual(set(TABLES.values()), subclasses(models.Strict))
-        self.assertLessEqual(set(TABLES), set(reference_sections()))
+    def test_every_format_model_has_a_table(self) -> None:
+        documented = {model for tables in TABLES.values() for model in tables.values()}
+        self.assertEqual(documented, subclasses(models.Strict))
+        for reference, tables in TABLES.items():
+            with self.subTest(reference=relative(reference)):
+                self.assertLessEqual(set(tables), set(reference_sections(reference)))
 
     def test_every_field_is_listed_with_its_default_and_description(self) -> None:
-        sections = reference_sections()
-        for title, model in TABLES.items():
-            with self.subTest(section=title):
-                rows = [
-                    (row["field"], row["default"].strip(), row["description"].strip())
-                    for row in ROW.finditer(sections[title])
-                ]
-                expected = [
-                    (name, documented_default(field), field.description)
-                    for name, field in documented_fields(model).items()
-                ]
-                self.assertEqual(rows, expected)
+        for reference, tables in TABLES.items():
+            sections = reference_sections(reference)
+            for title, model in tables.items():
+                with self.subTest(reference=relative(reference), section=title):
+                    rows = [
+                        (row["field"], row["default"].strip(), row["description"].strip())
+                        for row in ROW.finditer(sections[title])
+                    ]
+                    expected = [
+                        (name, documented_default(field), field.description)
+                        for name, field in documented_fields(model).items()
+                    ]
+                    self.assertEqual(rows, expected)
 
-    def test_the_example_is_a_valid_project_that_sets_every_field(self) -> None:
-        match = EXAMPLE.search(REFERENCE.read_text(encoding="utf-8"))
-        if match is None:
-            self.fail(f"{relative(REFERENCE)} has no YAML block under its Example heading")
-        project = models.Project.model_validate(yaml.safe_load(match["yaml"]))
+    def test_the_project_example_is_a_valid_project_that_sets_every_field(self) -> None:
+        project = models.Project.model_validate(example(PROJECT_FORMAT, "Example"))
         self.assertEqual(checks.references(project) + checks.duplicates(project), [])
-        every_field = {
-            (model.__name__, name)
-            for model in TABLES.values()
-            if model is not models.Placement
-            for name in model.model_fields
+        self.assertEqual(unset_fields(project, TABLES[PROJECT_FORMAT]), [])
+
+    def test_the_character_example_is_a_valid_definition_that_sets_every_field(self) -> None:
+        definition = character.Definition.model_validate(example(CHARACTER_FORMAT, "Example"))
+        tables = {
+            title: model
+            for title, model in TABLES[CHARACTER_FORMAT].items()
+            if model is not character.Manifest
         }
-        self.assertEqual(sorted(every_field - fields_set(project)), [])
+        self.assertEqual(unset_fields(definition, tables), [])
+
+    def test_the_manifest_example_is_a_valid_manifest(self) -> None:
+        manifest = character.Manifest.model_validate(example(CHARACTER_FORMAT, "Frozen Versions"))
+        self.assertEqual(manifest.version, 1)
