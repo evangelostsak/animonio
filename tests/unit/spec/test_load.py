@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from animonio.spec.load import UniqueKeyLoader, load, parse, yaml_problem
+from animonio.spec.load import UniqueKeyLoader, load, load_engines, parse, yaml_problem
 from animonio.spec.models import Project
 from animonio.spec.problems import Problem, SpecError
 
@@ -107,6 +107,53 @@ class ParseTest(unittest.TestCase):
         (problem,) = raised.exception.problems
         self.assertEqual(problem.location, "")
         self.assertIn("special characters are not allowed", problem.message)
+
+
+class LoadEnginesTest(unittest.TestCase):
+    directory: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+
+    def file(self, text: str) -> Path:
+        path = self.directory / "engines.yml"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_a_valid_engines_file_is_returned(self) -> None:
+        engines = load_engines(
+            self.file(
+                "engines:\n  speech:\n    url: http://speech:8000\n    timeout: 60\n"
+                "    models: {kokoro: speaches-ai/Kokoro-82M-v1.0-ONNX}\n"
+            )
+        )
+        self.assertEqual(
+            engines.engines["speech"].models, {"kokoro": "speaches-ai/Kokoro-82M-v1.0-ONNX"}
+        )
+
+    def test_problems_are_reported_with_their_paths(self) -> None:
+        with self.assertRaises(SpecError) as raised:
+            load_engines(self.file("engines:\n  speech: {url: speech, timeout: 60, models: {}}\n"))
+        self.assertEqual(
+            messages(raised.exception),
+            [
+                (
+                    "engines.speech.url: must be a plain http URL without a query, "
+                    "such as http://speech:8000"
+                ),
+                (
+                    "engines.speech.models: Dictionary should have at least 1 item "
+                    "after validation, not 0"
+                ),
+            ],
+        )
+
+    def test_an_unreadable_engines_file_is_reported(self) -> None:
+        with self.assertRaises(SpecError) as raised:
+            load_engines(self.directory / "missing.yml")
+        self.assertEqual(messages(raised.exception), ["cannot be read: No such file or directory"])
 
 
 class LoadTest(unittest.TestCase):
