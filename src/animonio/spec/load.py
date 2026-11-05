@@ -9,18 +9,12 @@ from pydantic import ValidationError
 from animonio import textfile
 from animonio.spec import checks
 from animonio.spec.models import Project
-from animonio.spec.problems import Problem, from_validation_error
+from animonio.spec.problems import Problem, SpecError, from_validation_error
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 MERGE_TAG = "tag:yaml.org,2002:merge"
-
-
-class ProjectError(Exception):
-    def __init__(self, problems: list[Problem]) -> None:
-        super().__init__("\n".join(str(problem) for problem in problems))
-        self.problems = problems
 
 
 class UniqueKeyLoader(yaml.SafeLoader):
@@ -49,21 +43,21 @@ def parse(path: Path) -> object:
     try:
         text = textfile.read(path)
     except OSError as error:
-        raise ProjectError([Problem("", f"cannot be read: {error.strerror}")]) from None
+        raise SpecError([Problem("", f"cannot be read: {error.strerror}")]) from None
     except UnicodeDecodeError:
-        raise ProjectError([Problem("", "is not UTF-8 text")]) from None
+        raise SpecError([Problem("", "is not UTF-8 text")]) from None
     try:
         return yaml.load(text, Loader=UniqueKeyLoader)  # noqa: S506
     except yaml.YAMLError as error:
-        raise ProjectError([yaml_problem(error)]) from None
+        raise SpecError([yaml_problem(error)]) from None
 
 
 def load(path: Path) -> Project:
     try:
         project = Project.model_validate(parse(path))
     except ValidationError as error:
-        raise ProjectError(from_validation_error(error)) from None
+        raise SpecError(from_validation_error(error)) from None
     problems = checks.check(project, path.parent)
     if problems:
-        raise ProjectError(problems)
+        raise SpecError(problems)
     return project
