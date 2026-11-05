@@ -1,8 +1,14 @@
+import json
 import re
 import unittest
 from functools import cache
 from pathlib import Path
 
+import yaml
+from pydantic import BaseModel
+from pydantic.fields import FieldInfo
+
+from animonio.spec import checks, models
 from tests.repository import ROOT, files_with_suffix, relative
 
 LINK = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)\)")
@@ -10,6 +16,29 @@ HEADING = re.compile(r"^#{1,6}\s+(?P<title>.+?)\s*$", re.MULTILINE)
 FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
 INLINE_CODE = re.compile(r"`[^`\n]+`")
 EXTERNAL = ("http://", "https://", "mailto:")
+REFERENCE = ROOT / "docs" / "reference" / "project-format.md"
+SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
+ROW = re.compile(
+    r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
+    re.MULTILINE,
+)
+EXAMPLE = re.compile(r"^## Example.*?^```yaml\n(?P<yaml>.*?)^```", re.MULTILINE | re.DOTALL)
+TABLES: dict[str, type[BaseModel]] = {
+    "Project": models.Project,
+    "Format": models.Format,
+    "Loudness": models.Loudness,
+    "Voices": models.Voice,
+    "Characters": models.Character,
+    "Music": models.Music,
+    "Captions": models.Captions,
+    "Scenes": models.Scene,
+    "Lines": models.Line,
+    "Common Element Fields": models.Placement,
+    "Character Elements": models.CharacterElement,
+    "Image Elements": models.ImageElement,
+    "Text Elements": models.TextElement,
+}
+ELEMENTS = (models.CharacterElement, models.ImageElement, models.TextElement)
 
 
 def markdown_files() -> tuple[Path, ...]:
@@ -28,6 +57,45 @@ def slug(title: str) -> str:
 def anchors(path: Path) -> frozenset[str]:
     text = FENCE.sub("", path.read_text(encoding="utf-8"))
     return frozenset(slug(title) for title in HEADING.findall(text))
+
+
+def reference_sections() -> dict[str, str]:
+    parts = SECTION.split(REFERENCE.read_text(encoding="utf-8"))
+    return {
+        re.sub(r"[^\w ]", "", title).strip(): body
+        for title, body in zip(parts[1::2], parts[2::2], strict=True)
+    }
+
+
+def subclasses(model: type[BaseModel]) -> set[type[BaseModel]]:
+    found = set(model.__subclasses__())
+    for child in model.__subclasses__():
+        found |= subclasses(child)
+    return found
+
+
+def documented_fields(model: type[BaseModel]) -> dict[str, FieldInfo]:
+    inherited = models.Placement.model_fields if model in ELEMENTS else {}
+    return {name: field for name, field in model.model_fields.items() if name not in inherited}
+
+
+def documented_default(field: FieldInfo) -> str:
+    if field.is_required():
+        return "required"
+    if isinstance(field.default, BaseModel):
+        return "all defaults"
+    return f"`{json.dumps(field.default)}`"
+
+
+def fields_set(model: BaseModel) -> set[tuple[str, str]]:
+    found = {(type(model).__name__, name) for name in model.model_fields_set}
+    for name in model.model_fields_set:
+        value = getattr(model, name)
+        items = value.values() if isinstance(value, dict) else value
+        for item in items if isinstance(value, dict | list) else [value]:
+            if isinstance(item, BaseModel):
+                found |= fields_set(item)
+    return found
 
 
 class DocsStructureTest(unittest.TestCase):
@@ -79,3 +147,37 @@ class MarkdownTest(unittest.TestCase):
             if match.group("text").startswith(EXTERNAL)
         ]
         self.assertEqual(offenders, [])
+
+
+class FormatReferenceTest(unittest.TestCase):
+    def test_every_project_model_has_a_table(self) -> None:
+        self.assertEqual(set(TABLES.values()), subclasses(models.Strict))
+        self.assertLessEqual(set(TABLES), set(reference_sections()))
+
+    def test_every_field_is_listed_with_its_default_and_description(self) -> None:
+        sections = reference_sections()
+        for title, model in TABLES.items():
+            with self.subTest(section=title):
+                rows = [
+                    (row["field"], row["default"].strip(), row["description"].strip())
+                    for row in ROW.finditer(sections[title])
+                ]
+                expected = [
+                    (name, documented_default(field), field.description)
+                    for name, field in documented_fields(model).items()
+                ]
+                self.assertEqual(rows, expected)
+
+    def test_the_example_is_a_valid_project_that_sets_every_field(self) -> None:
+        match = EXAMPLE.search(REFERENCE.read_text(encoding="utf-8"))
+        if match is None:
+            self.fail(f"{relative(REFERENCE)} has no YAML block under its Example heading")
+        project = models.Project.model_validate(yaml.safe_load(match["yaml"]))
+        self.assertEqual(checks.references(project) + checks.duplicates(project), [])
+        every_field = {
+            (model.__name__, name)
+            for model in TABLES.values()
+            if model is not models.Placement
+            for name in model.model_fields
+        }
+        self.assertEqual(sorted(every_field - fields_set(project)), [])
