@@ -1,0 +1,730 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Captions": {
+      "additionalProperties": false,
+      "properties": {
+        "burn_in": {
+          "default": false,
+          "description": "Whether the captions are also drawn into the video.",
+          "title": "Burn In",
+          "type": "boolean"
+        },
+        "max_chars_per_line": {
+          "default": 42,
+          "description": "Most characters on one caption line.",
+          "maximum": 80,
+          "minimum": 10,
+          "title": "Max Chars Per Line",
+          "type": "integer"
+        },
+        "max_lines_per_cue": {
+          "default": 2,
+          "description": "Most lines in one caption cue.",
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Max Lines Per Cue",
+          "type": "integer"
+        }
+      },
+      "title": "Captions",
+      "type": "object"
+    },
+    "Character": {
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "description": "Frozen character version, such as max@v2.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$",
+          "title": "Ref",
+          "type": "string"
+        },
+        "voice": {
+          "description": "Id of the voice the character speaks with.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Voice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "voice"
+      ],
+      "title": "Character",
+      "type": "object"
+    },
+    "CharacterElement": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "default": 0.5,
+          "description": "Horizontal centre of the element, 0 at the left edge, 1 at the right.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.5,
+          "description": "Vertical centre of the element, 0 at the top edge, 1 at the bottom.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        },
+        "enter": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that brings the element in; null cuts it in.",
+          "title": "Enter"
+        },
+        "exit": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that takes the element out; null cuts it out.",
+          "title": "Exit"
+        },
+        "from_line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line whose start shows the element; null means the scene start.",
+          "title": "From Line"
+        },
+        "until_line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line whose end hides the element; null means the scene end.",
+          "title": "Until Line"
+        },
+        "type": {
+          "const": "character",
+          "description": "Always character.",
+          "title": "Type",
+          "type": "string"
+        },
+        "character": {
+          "description": "Id of the character.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Character",
+          "type": "string"
+        },
+        "pose": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pose the character starts in; null means its default pose.",
+          "title": "Pose"
+        }
+      },
+      "required": [
+        "type",
+        "character"
+      ],
+      "title": "CharacterElement",
+      "type": "object"
+    },
+    "Format": {
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "description": "Video width in pixels, an even number.",
+          "exclusiveMinimum": 0,
+          "maximum": 8192,
+          "multipleOf": 2,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "description": "Video height in pixels, an even number.",
+          "exclusiveMinimum": 0,
+          "maximum": 8192,
+          "multipleOf": 2,
+          "title": "Height",
+          "type": "integer"
+        },
+        "fps": {
+          "description": "Frames per second.",
+          "maximum": 120,
+          "minimum": 1,
+          "title": "Fps",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps"
+      ],
+      "title": "Format",
+      "type": "object"
+    },
+    "ImageElement": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "default": 0.5,
+          "description": "Horizontal centre of the element, 0 at the left edge, 1 at the right.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.5,
+          "description": "Vertical centre of the element, 0 at the top edge, 1 at the bottom.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        },
+        "enter": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that brings the element in; null cuts it in.",
+          "title": "Enter"
+        },
+        "exit": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that takes the element out; null cuts it out.",
+          "title": "Exit"
+        },
+        "from_line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line whose start shows the element; null means the scene start.",
+          "title": "From Line"
+        },
+        "until_line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line whose end hides the element; null means the scene end.",
+          "title": "Until Line"
+        },
+        "type": {
+          "const": "image",
+          "description": "Always image.",
+          "title": "Type",
+          "type": "string"
+        },
+        "asset": {
+          "description": "Id of the image asset.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Asset",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "asset"
+      ],
+      "title": "ImageElement",
+      "type": "object"
+    },
+    "Line": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Line id, unique in the project.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "description": "Words to speak.",
+          "pattern": "\\S",
+          "title": "Text",
+          "type": "string"
+        },
+        "speaker": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Id of the character who speaks the line; set it or voice, not both.",
+          "title": "Speaker"
+        },
+        "voice": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Id of the voice that narrates the line; set it or speaker, not both.",
+          "title": "Voice"
+        },
+        "hold": {
+          "default": 0.0,
+          "description": "Silence after the line, in seconds.",
+          "minimum": 0,
+          "title": "Hold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "Line",
+      "type": "object"
+    },
+    "Loudness": {
+      "additionalProperties": false,
+      "properties": {
+        "integrated_lufs": {
+          "default": -16.0,
+          "description": "Integrated loudness target in LUFS.",
+          "exclusiveMaximum": 0,
+          "minimum": -70,
+          "title": "Integrated Lufs",
+          "type": "number"
+        },
+        "true_peak_dbtp": {
+          "default": -1.5,
+          "description": "True-peak ceiling in dBTP.",
+          "maximum": 0,
+          "minimum": -20,
+          "title": "True Peak Dbtp",
+          "type": "number"
+        }
+      },
+      "title": "Loudness",
+      "type": "object"
+    },
+    "Music": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "description": "Id of the audio asset.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Asset",
+          "type": "string"
+        },
+        "gain": {
+          "default": 0.25,
+          "description": "Linear level of the music before ducking under the voice.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Gain",
+          "type": "number"
+        },
+        "bpm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 300,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tempo in beats per minute that scene ends snap to; null skips snapping.",
+          "title": "Bpm"
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "title": "Music",
+      "type": "object"
+    },
+    "Scene": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Scene id, unique in the project.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "background": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Id of the image asset behind the scene; null means no background.",
+          "title": "Background"
+        },
+        "min_duration": {
+          "default": 0.0,
+          "description": "Shortest scene length in seconds; above 0 for a scene without lines.",
+          "minimum": 0,
+          "title": "Min Duration",
+          "type": "number"
+        },
+        "elements": {
+          "default": [],
+          "description": "On-screen elements, the first drawn at the back.",
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "character": "#/$defs/CharacterElement",
+                "image": "#/$defs/ImageElement",
+                "text": "#/$defs/TextElement"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/CharacterElement"
+              },
+              {
+                "$ref": "#/$defs/ImageElement"
+              },
+              {
+                "$ref": "#/$defs/TextElement"
+              }
+            ]
+          },
+          "title": "Elements",
+          "type": "array"
+        },
+        "lines": {
+          "default": [],
+          "description": "Dialogue lines, spoken in order.",
+          "items": {
+            "$ref": "#/$defs/Line"
+          },
+          "title": "Lines",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Scene",
+      "type": "object"
+    },
+    "TextElement": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "default": 0.5,
+          "description": "Horizontal centre of the element, 0 at the left edge, 1 at the right.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.5,
+          "description": "Vertical centre of the element, 0 at the top edge, 1 at the bottom.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        },
+        "enter": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that brings the element in; null cuts it in.",
+          "title": "Enter"
+        },
+        "exit": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that takes the element out; null cuts it out.",
+          "title": "Exit"
+        },
+        "from_line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line whose start shows the element; null means the scene start.",
+          "title": "From Line"
+        },
+        "until_line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line whose end hides the element; null means the scene end.",
+          "title": "Until Line"
+        },
+        "type": {
+          "const": "text",
+          "description": "Always text.",
+          "title": "Type",
+          "type": "string"
+        },
+        "text": {
+          "description": "Text to show.",
+          "pattern": "\\S",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "title": "TextElement",
+      "type": "object"
+    },
+    "Voice": {
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "description": "Id of the speech engine that serves the voice.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Engine",
+          "type": "string"
+        },
+        "model": {
+          "description": "Model the engine speaks with.",
+          "pattern": "^\\S+$",
+          "title": "Model",
+          "type": "string"
+        },
+        "voice": {
+          "description": "Voice name inside the model.",
+          "pattern": "^\\S+$",
+          "title": "Voice",
+          "type": "string"
+        },
+        "settings": {
+          "default": {},
+          "description": "Engine-specific settings, passed to the engine unchanged.",
+          "patternProperties": {
+            "^\\S+$": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "title": "Settings",
+          "type": "object"
+        }
+      },
+      "required": [
+        "engine",
+        "model",
+        "voice"
+      ],
+      "title": "Voice",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "$ref": "#/$defs/Format",
+      "description": "Size and frame rate of the video."
+    },
+    "loudness": {
+      "$ref": "#/$defs/Loudness",
+      "default": {
+        "integrated_lufs": -16.0,
+        "true_peak_dbtp": -1.5
+      },
+      "description": "Loudness targets of the final mix."
+    },
+    "seed": {
+      "default": 0,
+      "description": "Seed of the blink and breathing schedules.",
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "voices": {
+      "default": {},
+      "description": "Voices by id, for lines and characters.",
+      "patternProperties": {
+        "^[a-z0-9]+(-[a-z0-9]+)*$": {
+          "$ref": "#/$defs/Voice"
+        }
+      },
+      "title": "Voices",
+      "type": "object"
+    },
+    "characters": {
+      "default": {},
+      "description": "Characters by id, for lines and elements.",
+      "patternProperties": {
+        "^[a-z0-9]+(-[a-z0-9]+)*$": {
+          "$ref": "#/$defs/Character"
+        }
+      },
+      "title": "Characters",
+      "type": "object"
+    },
+    "assets": {
+      "default": {},
+      "description": "Files by id, as paths relative to the project file.",
+      "patternProperties": {
+        "^[a-z0-9]+(-[a-z0-9]+)*$": {
+          "pattern": "\\S",
+          "type": "string"
+        }
+      },
+      "title": "Assets",
+      "type": "object"
+    },
+    "music": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Music"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Background music; null means a voice-only mix."
+    },
+    "captions": {
+      "$ref": "#/$defs/Captions",
+      "default": {
+        "burn_in": false,
+        "max_chars_per_line": 42,
+        "max_lines_per_cue": 2
+      },
+      "description": "Layout of the caption files and burned-in captions."
+    },
+    "scenes": {
+      "description": "Scenes in playing order.",
+      "items": {
+        "$ref": "#/$defs/Scene"
+      },
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "format",
+    "scenes"
+  ],
+  "title": "Animonio project",
+  "type": "object"
+}
