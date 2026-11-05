@@ -1,0 +1,199 @@
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
+
+ID_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
+CHARACTER_REF_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$"
+NAME_PATTERN = r"^\S+$"
+TEXT_PATTERN = r"\S"
+
+Id = Annotated[str, Field(pattern=ID_PATTERN)]
+Name = Annotated[str, Field(pattern=NAME_PATTERN)]
+Text = Annotated[str, Field(pattern=TEXT_PATTERN)]
+Seconds = Annotated[float, Field(ge=0)]
+Fraction = Annotated[float, Field(ge=0, le=1)]
+Pixels = Annotated[int, Field(gt=0, le=8192, multiple_of=2)]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+
+class Format(Strict):
+    width: Annotated[Pixels, Field(description="Video width in pixels, an even number.")]
+    height: Annotated[Pixels, Field(description="Video height in pixels, an even number.")]
+    fps: Annotated[int, Field(ge=1, le=120, description="Frames per second.")]
+
+
+class Loudness(Strict):
+    integrated_lufs: Annotated[
+        float, Field(ge=-70, lt=0, description="Integrated loudness target in LUFS.")
+    ] = -16.0
+    true_peak_dbtp: Annotated[
+        float, Field(ge=-20, le=0, description="True-peak ceiling in dBTP.")
+    ] = -1.5
+
+
+class Voice(Strict):
+    engine: Annotated[Id, Field(description="Id of the speech engine that serves the voice.")]
+    model: Annotated[Name, Field(description="Model the engine speaks with.")]
+    voice: Annotated[Name, Field(description="Voice name inside the model.")]
+    settings: Annotated[
+        dict[Name, str | int | float | bool],
+        Field(description="Engine-specific settings, passed to the engine unchanged."),
+    ] = {}
+
+
+class Character(Strict):
+    ref: Annotated[
+        str,
+        Field(
+            pattern=CHARACTER_REF_PATTERN, description="Frozen character version, such as max@v2."
+        ),
+    ]
+    voice: Annotated[Id, Field(description="Id of the voice the character speaks with.")]
+
+
+class Music(Strict):
+    asset: Annotated[Id, Field(description="Id of the audio asset.")]
+    gain: Annotated[
+        float,
+        Field(gt=0, le=1, description="Linear level of the music before ducking under the voice."),
+    ] = 0.25
+    bpm: Annotated[
+        float | None,
+        Field(
+            gt=0,
+            le=300,
+            description="Tempo in beats per minute that scene ends snap to; null skips snapping.",
+        ),
+    ] = None
+
+
+class Captions(Strict):
+    burn_in: Annotated[
+        bool, Field(description="Whether the captions are also drawn into the video.")
+    ] = False
+    max_chars_per_line: Annotated[
+        int, Field(ge=10, le=80, description="Most characters on one caption line.")
+    ] = 42
+    max_lines_per_cue: Annotated[
+        int, Field(ge=1, le=3, description="Most lines in one caption cue.")
+    ] = 2
+
+
+class Placement(Strict):
+    x: Annotated[
+        Fraction,
+        Field(description="Horizontal centre of the element, 0 at the left edge, 1 at the right."),
+    ] = 0.5
+    y: Annotated[
+        Fraction,
+        Field(description="Vertical centre of the element, 0 at the top edge, 1 at the bottom."),
+    ] = 0.5
+    enter: Annotated[
+        Id | None,
+        Field(description="Motion-library animation that brings the element in; null cuts it in."),
+    ] = None
+    exit: Annotated[
+        Id | None,
+        Field(description="Motion-library animation that takes the element out; null cuts it out."),
+    ] = None
+    from_line: Annotated[
+        Id | None,
+        Field(description="Scene line whose start shows the element; null means the scene start."),
+    ] = None
+    until_line: Annotated[
+        Id | None,
+        Field(description="Scene line whose end hides the element; null means the scene end."),
+    ] = None
+
+
+class CharacterElement(Placement):
+    type: Annotated[Literal["character"], Field(description="Always character.")]
+    character: Annotated[Id, Field(description="Id of the character.")]
+    pose: Annotated[
+        Id | None, Field(description="Pose the character starts in; null means its default pose.")
+    ] = None
+
+
+class ImageElement(Placement):
+    type: Annotated[Literal["image"], Field(description="Always image.")]
+    asset: Annotated[Id, Field(description="Id of the image asset.")]
+
+
+class TextElement(Placement):
+    type: Annotated[Literal["text"], Field(description="Always text.")]
+    text: Annotated[Text, Field(description="Text to show.")]
+
+
+Element = Annotated[CharacterElement | ImageElement | TextElement, Field(discriminator="type")]
+
+
+class Line(Strict):
+    id: Annotated[Id, Field(description="Line id, unique in the project.")]
+    text: Annotated[Text, Field(description="Words to speak.")]
+    speaker: Annotated[
+        Id | None,
+        Field(description="Id of the character who speaks the line; set it or voice, not both."),
+    ] = None
+    voice: Annotated[
+        Id | None,
+        Field(description="Id of the voice that narrates the line; set it or speaker, not both."),
+    ] = None
+    hold: Annotated[Seconds, Field(description="Silence after the line, in seconds.")] = 0.0
+
+    @model_validator(mode="after")
+    def _has_one_speaker(self) -> Self:
+        if (self.speaker is None) == (self.voice is None):
+            raise PydanticCustomError("speaker_or_voice", "needs exactly one of speaker or voice")
+        return self
+
+
+class Scene(Strict):
+    id: Annotated[Id, Field(description="Scene id, unique in the project.")]
+    background: Annotated[
+        Id | None,
+        Field(description="Id of the image asset behind the scene; null means no background."),
+    ] = None
+    min_duration: Annotated[
+        Seconds,
+        Field(description="Shortest scene length in seconds; above 0 for a scene without lines."),
+    ] = 0.0
+    elements: Annotated[
+        list[Element], Field(description="On-screen elements, the first drawn at the back.")
+    ] = []
+    lines: Annotated[list[Line], Field(description="Dialogue lines, spoken in order.")] = []
+
+    @model_validator(mode="after")
+    def _has_a_length(self) -> Self:
+        if not self.lines and self.min_duration == 0:
+            raise PydanticCustomError("scene_length", "needs lines or a min_duration above 0")
+        return self
+
+
+class Project(Strict):
+    model_config = ConfigDict(title="Animonio project")
+
+    format: Annotated[Format, Field(description="Size and frame rate of the video.")]
+    loudness: Annotated[Loudness, Field(description="Loudness targets of the final mix.")] = (
+        Loudness()
+    )
+    seed: Annotated[int, Field(ge=0, description="Seed of the blink and breathing schedules.")] = 0
+    voices: Annotated[
+        dict[Id, Voice], Field(description="Voices by id, for lines and characters.")
+    ] = {}
+    characters: Annotated[
+        dict[Id, Character], Field(description="Characters by id, for lines and elements.")
+    ] = {}
+    assets: Annotated[
+        dict[Id, Text], Field(description="Files by id, as paths relative to the project file.")
+    ] = {}
+    music: Annotated[
+        Music | None, Field(description="Background music; null means a voice-only mix.")
+    ] = None
+    captions: Annotated[
+        Captions, Field(description="Layout of the caption files and burned-in captions.")
+    ] = Captions()
+    scenes: Annotated[list[Scene], Field(min_length=1, description="Scenes in playing order.")]
