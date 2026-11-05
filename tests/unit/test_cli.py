@@ -12,7 +12,11 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from animonio import __version__, cli
+from animonio.character import sheet
+from animonio.character.frozen import verify
+from animonio.character.load import load
 from animonio.spec import schema
+from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
 
 RESERVED_ARGUMENTS = {"--", "--help", "--version"}
 VALID = """\
@@ -65,8 +69,11 @@ class MainTest(unittest.TestCase):
 
     def test_help_lists_every_command_with_its_purpose(self) -> None:
         _, stdout, _ = run_main(["--help"])
-        self.assertIn("validate  check a project file and report every error with its path", stdout)
-        self.assertIn("schema    write the JSON Schema of the project file format", stdout)
+        self.assertIn(
+            "validate   check a project file and report every error with its path", stdout
+        )
+        self.assertIn("schema     write the JSON Schema of the project file format", stdout)
+        self.assertIn("character  validate, review, and freeze characters", stdout)
 
     def test_command_help_describes_its_arguments(self) -> None:
         _, validate, _ = run_main(["validate", "--help"])
@@ -75,6 +82,32 @@ class MainTest(unittest.TestCase):
         self.assertIn("project     the project file", validate)
         self.assertTrue(schema.startswith("usage: animonio schema [-h] --output OUTPUT\n"))
         self.assertIn("--output OUTPUT  the schema file to write", schema)
+
+    def test_character_help_lists_every_action_and_its_arguments(self) -> None:
+        _, actions, _ = run_main(["character", "--help"])
+        self.assertTrue(actions.startswith("usage: animonio character [-h] ACTION ...\n"))
+        self.assertIn("validate  check a character against the character contract", actions)
+        self.assertIn(
+            "sheet     write a contact sheet of every mouth, eye state, pose, and brow", actions
+        )
+        self.assertIn("freeze    store the next immutable character version", actions)
+        _, sheet, _ = run_main(["character", "sheet", "--help"])
+        self.assertTrue(
+            sheet.startswith(
+                "usage: animonio character sheet [-h] --characters DIR --output FILE ID\n"
+            )
+        )
+        self.assertIn("ID                the character id", sheet)
+        self.assertIn("--characters DIR  the directory that holds the characters", sheet)
+        self.assertIn("--output FILE     the SVG file to write", sheet)
+        for action in ("validate", "freeze"):
+            with self.subTest(action=action):
+                _, usage, _ = run_main(["character", action, "--help"])
+                self.assertTrue(
+                    usage.startswith(
+                        f"usage: animonio character {action} [-h] --characters DIR ID\n"
+                    )
+                )
 
     def test_abbreviated_option_is_rejected(self) -> None:
         code, _, stderr = run_main(["--vers"])
@@ -165,6 +198,77 @@ class SchemaCommandTest(unittest.TestCase):
                 code, _, stderr = run_main(argv)
                 self.assertEqual(code, 2)
                 self.assertIn("the following arguments are required: --output", stderr)
+
+
+class CharacterCommandTest(unittest.TestCase):
+    store: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.store = Path(workspace.name)
+        write_character(self.store, "max", definition(), EVERY_LAYER)
+
+    def command(self, action: str, *arguments: str) -> tuple[object, str, str]:
+        return run_main(["character", action, "--characters", str(self.store), *arguments])
+
+    def test_validate_reports_a_valid_character(self) -> None:
+        self.assertEqual(self.command("validate", "max"), (0, f"{self.store / 'max'}: valid\n", ""))
+
+    def test_an_invalid_character_prints_every_problem_and_returns_one(self) -> None:
+        (self.store / "max" / "layers" / "head.svg").unlink()
+        (self.store / "max" / "layers" / "body.svg").unlink()
+        layers = self.store / "max" / "layers"
+        for action, arguments in (
+            ("validate", ["max"]),
+            ("sheet", ["max", "--output", str(self.store / "sheet.svg")]),
+            ("freeze", ["max"]),
+        ):
+            with self.subTest(action=action):
+                self.assertEqual(
+                    self.command(action, *arguments),
+                    (
+                        1,
+                        "",
+                        f"{layers / 'body.svg'}: is missing\n{layers / 'head.svg'}: is missing\n",
+                    ),
+                )
+        self.assertEqual(sorted(path.name for path in self.store.iterdir()), ["max"])
+        self.assertEqual(
+            sorted(path.name for path in (self.store / "max").iterdir()),
+            ["character.yml", "layers"],
+        )
+
+    def test_sheet_writes_the_contact_sheet_to_the_output(self) -> None:
+        output = self.store / "sheet.svg"
+        self.assertEqual(self.command("sheet", "max", "--output", str(output)), (0, "", ""))
+        self.assertEqual(output.read_text(encoding="utf-8"), sheet.render(load(self.store, "max")))
+
+    def test_freeze_stores_the_next_version_and_names_its_reference(self) -> None:
+        version = self.store / "max" / "v1"
+        self.assertEqual(self.command("freeze", "max"), (0, f"{version}: frozen as max@v1\n", ""))
+        self.assertEqual(verify(self.store, "max@v1"), [])
+        self.assertEqual(
+            self.command("freeze", "max")[1], f"{version.with_name('v2')}: frozen as max@v2\n"
+        )
+
+    def test_every_action_needs_the_characters_directory_and_an_id(self) -> None:
+        for argv in (
+            ["character"],
+            ["character", "validate", "max"],
+            ["character", "freeze", "--characters", "x"],
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn("the following arguments are required:", stderr)
+
+    def test_action_options_cannot_be_abbreviated(self) -> None:
+        for action in ("validate", "sheet", "freeze"):
+            with self.subTest(action=action):
+                code, _, stderr = run_main(["character", action, "--char", str(self.store), "max"])
+                self.assertEqual(code, 2)
+                self.assertIn("the following arguments are required: --characters", stderr)
 
 
 class ParserTest(unittest.TestCase):
