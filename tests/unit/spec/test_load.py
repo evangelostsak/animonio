@@ -4,9 +4,9 @@ from pathlib import Path
 
 import yaml
 
-from animonio.spec.load import ProjectError, UniqueKeyLoader, load, parse, yaml_problem
+from animonio.spec.load import UniqueKeyLoader, load, parse, yaml_problem
 from animonio.spec.models import Project
-from animonio.spec.problems import Problem
+from animonio.spec.problems import Problem, SpecError
 
 VALID = """\
 format: {width: 1920, height: 1080, fps: 30}
@@ -22,16 +22,8 @@ scenes:
 """
 
 
-def messages(error: ProjectError) -> list[str]:
+def messages(error: SpecError) -> list[str]:
     return [str(problem) for problem in error.problems]
-
-
-class ProjectErrorTest(unittest.TestCase):
-    def test_the_error_carries_and_prints_every_problem(self) -> None:
-        problems = [Problem("format", "is required"), Problem("", "must be a mapping")]
-        error = ProjectError(problems)
-        self.assertEqual(error.problems, problems)
-        self.assertEqual(str(error), "format: is required\nmust be a mapping")
 
 
 class UniqueKeyLoaderTest(unittest.TestCase):
@@ -85,32 +77,32 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(parse(self.file(b"seed: 1\n")), {"seed": 1})
 
     def test_a_missing_file_cannot_be_read(self) -> None:
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             parse(self.directory / "missing.yml")
         self.assertEqual(
             raised.exception.problems, [Problem("", "cannot be read: No such file or directory")]
         )
 
     def test_a_file_that_is_not_utf_8_is_rejected(self) -> None:
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             parse(self.file(b"text: \xff\n"))
         self.assertEqual(raised.exception.problems, [Problem("", "is not UTF-8 text")])
 
     def test_a_syntax_error_is_located(self) -> None:
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             parse(self.file(b"seed: 1\nvoices: [\n"))
         self.assertEqual(len(raised.exception.problems), 1)
         self.assertTrue(raised.exception.problems[0].location.startswith("line 3, column "))
 
     def test_a_duplicate_key_is_located(self) -> None:
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             parse(self.file(b"seed: 1\nseed: 2\n"))
         self.assertEqual(
             messages(raised.exception), ["line 2, column 1: found duplicate key 'seed'"]
         )
 
     def test_unreadable_characters_are_reported(self) -> None:
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             parse(self.file(b"text: \x07\n"))
         (problem,) = raised.exception.problems
         self.assertEqual(problem.location, "")
@@ -139,14 +131,14 @@ class LoadTest(unittest.TestCase):
 
     def test_assets_resolve_against_the_project_file_directory(self) -> None:
         (self.directory / "assets" / "paper.svg").unlink()
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             load(self.file(VALID))
         self.assertEqual(
             messages(raised.exception), ["assets.paper: 'assets/paper.svg' is not a file"]
         )
 
     def test_structural_problems_are_reported_with_their_paths(self) -> None:
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             load(
                 self.file(VALID.replace("fps: 30", "fps: 0").replace("voice: narrator", "voic: x"))
             )
@@ -159,7 +151,7 @@ class LoadTest(unittest.TestCase):
         )
 
     def test_reference_problems_are_reported_once_the_structure_is_valid(self) -> None:
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             load(self.file(VALID.replace("voice: narrator", "voice: host")))
         self.assertEqual(
             messages(raised.exception),
@@ -167,6 +159,6 @@ class LoadTest(unittest.TestCase):
         )
 
     def test_an_empty_file_is_not_a_project(self) -> None:
-        with self.assertRaises(ProjectError) as raised:
+        with self.assertRaises(SpecError) as raised:
             load(self.file(""))
         self.assertEqual(messages(raised.exception), ["must be a mapping"])
