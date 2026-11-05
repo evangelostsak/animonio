@@ -8,7 +8,7 @@ import yaml
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-from animonio.spec import character, checks, models
+from animonio.spec import character, checks, engines, models
 from tests.repository import ROOT, files_with_suffix, relative
 
 LINK = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)\)")
@@ -18,6 +18,7 @@ INLINE_CODE = re.compile(r"`[^`\n]+`")
 EXTERNAL = ("http://", "https://", "mailto:")
 PROJECT_FORMAT = ROOT / "docs" / "reference" / "project-format.md"
 CHARACTER_FORMAT = ROOT / "docs" / "reference" / "character-format.md"
+SPEECH = ROOT / "docs" / "reference" / "speech.md"
 SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 ROW = re.compile(
     r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
@@ -29,6 +30,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Format": models.Format,
         "Loudness": models.Loudness,
         "Voices": models.Voice,
+        "Speech": models.Speech,
         "Characters": models.Character,
         "Music": models.Music,
         "Captions": models.Captions,
@@ -48,6 +50,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Model Versions": character.ModelVersion,
         "Manifest": character.Manifest,
     },
+    SPEECH: {"Engines": engines.Engines, "Engine": engines.Engine},
 }
 ELEMENTS = (models.CharacterElement, models.ImageElement, models.TextElement)
 
@@ -215,6 +218,10 @@ class FormatReferenceTest(unittest.TestCase):
             if model is not character.Manifest
         }
         self.assertEqual(unset_fields(definition, tables), [])
+
+    def test_the_engines_example_is_a_valid_engines_file_that_sets_every_field(self) -> None:
+        document = engines.Engines.model_validate(example(SPEECH, "Example"))
+        self.assertEqual(unset_fields(document, TABLES[SPEECH]), [])
 
     def test_the_manifest_example_is_a_valid_manifest(self) -> None:
         manifest = character.Manifest.model_validate(example(CHARACTER_FORMAT, "Frozen Versions"))
