@@ -1,0 +1,29 @@
+format: {width: 1920, height: 1080, fps: 30}
+voices:
+  narrator: {engine: speech, model: kokoro, voice: af_heart}
+assets:
+  paper: assets/paper.svg
+captions: {burn_in: true}
+scenes:
+  - id: intro
+    background: paper
+    elements:
+      - {type: text, text: "How an invoice travels", y: 0.4, enter: rise, until_line: intro-2}
+    lines:
+      - {id: intro-1, voice: narrator, text: "Every invoice tells a short story."}
+      - {id: intro-2, voice: narrator, text: "Let us follow one from start to finish.", hold: 0.5}
+  - id: steps
+    background: paper
+    elements:
+      - {type: text, text: "1. Issue", x: 0.25, from_line: steps-1, enter: rise}
+      - {type: text, text: "2. Send", x: 0.5, from_line: steps-2, enter: rise}
+      - {type: text, text: "3. Get paid", x: 0.75, from_line: steps-3, enter: rise}
+    lines:
+      - {id: steps-1, voice: narrator, text: "First, the seller issues the invoice."}
+      - {id: steps-2, voice: narrator, text: "Then the invoice is sent to the buyer."}
+      - {id: steps-3, voice: narrator, text: "Finally, the buyer pays it.", hold: 0.5}
+  - id: outro
+    background: paper
+    min_duration: 2.0
+    elements:
+      - {type: text, text: "Thanks for watching", enter: rise}
