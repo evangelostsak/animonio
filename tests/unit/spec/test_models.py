@@ -1,0 +1,370 @@
+import re
+import unittest
+
+from hypothesis import given
+from hypothesis import strategies as st
+from pydantic import ValidationError
+
+from animonio.spec.models import (
+    CHARACTER_REF_PATTERN,
+    ID_PATTERN,
+    Captions,
+    CharacterElement,
+    ImageElement,
+    Loudness,
+    Music,
+    Project,
+    TextElement,
+)
+from tests.unit.spec.documents import errors, minimal, with_line, with_scene
+
+IDS = st.from_regex(ID_PATTERN, fullmatch=True)
+
+
+def with_format(**fields: object) -> dict[str, object]:
+    document = minimal()
+    document["format"].update(fields)
+    return document
+
+
+def with_section(section: str, value: object) -> dict[str, object]:
+    document = minimal()
+    document[section] = value
+    return document
+
+
+def with_element(element: dict[str, object]) -> dict[str, object]:
+    return with_scene(elements=[element])
+
+
+class ProjectTest(unittest.TestCase):
+    def test_minimal_project_fills_every_optional_section_with_its_default(self) -> None:
+        project = Project.model_validate(minimal())
+        self.assertEqual(project.loudness, Loudness(integrated_lufs=-16.0, true_peak_dbtp=-1.5))
+        self.assertEqual(
+            project.captions, Captions(burn_in=False, max_chars_per_line=42, max_lines_per_cue=2)
+        )
+        self.assertEqual(project.seed, 0)
+        self.assertEqual((project.characters, project.assets, project.music), ({}, {}, None))
+
+    def test_format_and_scenes_are_required(self) -> None:
+        self.assertEqual(errors({}), [(("format",), "missing"), (("scenes",), "missing")])
+
+    def test_a_project_needs_a_scene(self) -> None:
+        self.assertEqual(errors(with_section("scenes", [])), [(("scenes",), "too_short")])
+
+    def test_unknown_fields_are_rejected_at_every_level(self) -> None:
+        document = with_line(hlod=1)
+        document["title"] = "x"
+        self.assertEqual(
+            errors(document),
+            [
+                (("scenes", 0, "lines", 0, "hlod"), "extra_forbidden"),
+                (("title",), "extra_forbidden"),
+            ],
+        )
+
+    def test_seed_must_not_be_negative(self) -> None:
+        self.assertEqual(errors(with_section("seed", 7)), [])
+        self.assertEqual(errors(with_section("seed", -1)), [(("seed",), "greater_than_equal")])
+
+    def test_values_keep_their_yaml_type(self) -> None:
+        self.assertEqual(errors(with_format(fps="30")), [(("format", "fps"), "int_type")])
+        self.assertEqual(errors(with_format(fps=True)), [(("format", "fps"), "int_type")])
+        self.assertEqual(errors(with_section("seed", 1.0)), [(("seed",), "int_type")])
+
+    def test_projects_are_immutable(self) -> None:
+        project = Project.model_validate(minimal())
+        with self.assertRaises(ValidationError):
+            project.seed = 1
+
+
+class FormatTest(unittest.TestCase):
+    def test_width_and_height_are_even_pixel_counts_up_to_8192(self) -> None:
+        for size in (2, 8192):
+            with self.subTest(size=size):
+                self.assertEqual(errors(with_format(width=size, height=size)), [])
+        for size, kind in ((0, "greater_than"), (1921, "multiple_of"), (8194, "less_than_equal")):
+            with self.subTest(size=size):
+                self.assertEqual(
+                    errors(with_format(width=size, height=size)),
+                    [(("format", "width"), kind), (("format", "height"), kind)],
+                )
+
+    @given(st.integers(min_value=1, max_value=4096))
+    def test_every_even_size_in_range_is_accepted(self, half: int) -> None:
+        self.assertEqual(errors(with_format(width=half * 2, height=half * 2)), [])
+
+    def test_fps_is_between_1_and_120(self) -> None:
+        self.assertEqual(errors(with_format(fps=1)), [])
+        self.assertEqual(errors(with_format(fps=120)), [])
+        self.assertEqual(errors(with_format(fps=0)), [(("format", "fps"), "greater_than_equal")])
+        self.assertEqual(errors(with_format(fps=121)), [(("format", "fps"), "less_than_equal")])
+
+
+class LoudnessTest(unittest.TestCase):
+    def test_integrated_loudness_is_at_least_minus_70_and_below_0(self) -> None:
+        self.assertEqual(errors(with_section("loudness", {"integrated_lufs": -70})), [])
+        self.assertEqual(errors(with_section("loudness", {"integrated_lufs": -0.1})), [])
+        self.assertEqual(
+            errors(with_section("loudness", {"integrated_lufs": -70.1})),
+            [(("loudness", "integrated_lufs"), "greater_than_equal")],
+        )
+        self.assertEqual(
+            errors(with_section("loudness", {"integrated_lufs": 0})),
+            [(("loudness", "integrated_lufs"), "less_than")],
+        )
+
+    def test_true_peak_is_between_minus_20_and_0(self) -> None:
+        self.assertEqual(errors(with_section("loudness", {"true_peak_dbtp": -20})), [])
+        self.assertEqual(errors(with_section("loudness", {"true_peak_dbtp": 0})), [])
+        self.assertEqual(
+            errors(with_section("loudness", {"true_peak_dbtp": -20.5})),
+            [(("loudness", "true_peak_dbtp"), "greater_than_equal")],
+        )
+        self.assertEqual(
+            errors(with_section("loudness", {"true_peak_dbtp": 0.5})),
+            [(("loudness", "true_peak_dbtp"), "less_than_equal")],
+        )
+
+    def test_one_target_keeps_the_other_default(self) -> None:
+        project = Project.model_validate(with_section("loudness", {"integrated_lufs": -14}))
+        self.assertEqual(project.loudness, Loudness(integrated_lufs=-14.0, true_peak_dbtp=-1.5))
+
+
+class IdTest(unittest.TestCase):
+    @given(IDS)
+    def test_lowercase_words_joined_by_hyphens_are_ids(self, name: str) -> None:
+        self.assertEqual(errors(with_scene(id=name)), [])
+
+    def test_other_names_are_not_ids(self) -> None:
+        for name in ("Intro", "intro scene", "intro_scene", "-intro", "intro-", "intro--2", ""):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    errors(with_scene(id=name)),
+                    [(("scenes", 0, "id"), "string_pattern_mismatch")],
+                )
+
+    def test_mapping_keys_are_ids(self) -> None:
+        document = minimal()
+        document["voices"]["Narrator"] = document["voices"]["narrator"]
+        self.assertEqual(
+            errors(document), [(("voices", "Narrator", "[key]"), "string_pattern_mismatch")]
+        )
+
+
+class VoiceTest(unittest.TestCase):
+    def test_model_and_voice_are_single_words(self) -> None:
+        document = minimal()
+        document["voices"]["narrator"].update(model="Kokoro 82M", voice="af heart")
+        self.assertEqual(
+            errors(document),
+            [
+                (("voices", "narrator", "model"), "string_pattern_mismatch"),
+                (("voices", "narrator", "voice"), "string_pattern_mismatch"),
+            ],
+        )
+
+    def test_settings_default_to_none_and_pass_scalars_through(self) -> None:
+        self.assertEqual(Project.model_validate(minimal()).voices["narrator"].settings, {})
+        settings = {"speed": 1.1, "steps": 4, "emotion": "calm", "stream": False}
+        document = minimal()
+        document["voices"]["narrator"]["settings"] = settings
+        self.assertEqual(Project.model_validate(document).voices["narrator"].settings, settings)
+
+    def test_settings_hold_only_scalars(self) -> None:
+        document = minimal()
+        document["voices"]["narrator"]["settings"] = {"tags": ["calm"]}
+        self.assertEqual(
+            {loc for loc, _ in errors(document)},
+            {
+                ("voices", "narrator", "settings", "tags", "str"),
+                ("voices", "narrator", "settings", "tags", "int"),
+                ("voices", "narrator", "settings", "tags", "float"),
+                ("voices", "narrator", "settings", "tags", "bool"),
+            },
+        )
+
+
+class CharacterTest(unittest.TestCase):
+    def with_ref(self, ref: str) -> dict[str, object]:
+        return with_section("characters", {"max": {"ref": ref, "voice": "narrator"}})
+
+    @given(IDS, st.integers(min_value=1))
+    def test_frozen_versions_are_references(self, name: str, version: int) -> None:
+        self.assertEqual(errors(self.with_ref(f"{name}@v{version}")), [])
+
+    def test_anything_else_is_not_a_reference(self) -> None:
+        for ref in ("max", "max@v0", "max@v01", "max@2", "Max@v1", "characters/max@v2"):
+            with self.subTest(ref=ref):
+                self.assertEqual(
+                    errors(self.with_ref(ref)),
+                    [(("characters", "max", "ref"), "string_pattern_mismatch")],
+                )
+
+    def test_reference_pattern_names_id_and_version(self) -> None:
+        self.assertIsNotNone(re.fullmatch(CHARACTER_REF_PATTERN, "office-cat@v12"))
+
+
+class MusicTest(unittest.TestCase):
+    def with_music(self, **fields: object) -> dict[str, object]:
+        return with_section("music", {"asset": "bed", **fields})
+
+    def test_gain_defaults_to_a_quarter_and_bpm_to_no_snapping(self) -> None:
+        self.assertEqual(
+            Project.model_validate(self.with_music()).music,
+            Music(asset="bed", gain=0.25, bpm=None),
+        )
+
+    def test_gain_is_above_0_and_at_most_1(self) -> None:
+        self.assertEqual(errors(self.with_music(gain=1)), [])
+        self.assertEqual(errors(self.with_music(gain=0)), [(("music", "gain"), "greater_than")])
+        self.assertEqual(
+            errors(self.with_music(gain=1.01)), [(("music", "gain"), "less_than_equal")]
+        )
+
+    def test_bpm_is_above_0_and_at_most_300(self) -> None:
+        self.assertEqual(errors(self.with_music(bpm=300)), [])
+        self.assertEqual(errors(self.with_music(bpm=92.5)), [])
+        self.assertEqual(errors(self.with_music(bpm=0)), [(("music", "bpm"), "greater_than")])
+        self.assertEqual(errors(self.with_music(bpm=301)), [(("music", "bpm"), "less_than_equal")])
+
+
+class CaptionsTest(unittest.TestCase):
+    def test_line_length_is_10_to_80_characters(self) -> None:
+        for chars in (10, 80):
+            with self.subTest(chars=chars):
+                self.assertEqual(
+                    errors(with_section("captions", {"max_chars_per_line": chars})), []
+                )
+        for chars, kind in ((9, "greater_than_equal"), (81, "less_than_equal")):
+            with self.subTest(chars=chars):
+                self.assertEqual(
+                    errors(with_section("captions", {"max_chars_per_line": chars})),
+                    [(("captions", "max_chars_per_line"), kind)],
+                )
+
+    def test_a_cue_holds_1_to_3_lines(self) -> None:
+        for lines in (1, 3):
+            with self.subTest(lines=lines):
+                self.assertEqual(errors(with_section("captions", {"max_lines_per_cue": lines})), [])
+        for lines, kind in ((0, "greater_than_equal"), (4, "less_than_equal")):
+            with self.subTest(lines=lines):
+                self.assertEqual(
+                    errors(with_section("captions", {"max_lines_per_cue": lines})),
+                    [(("captions", "max_lines_per_cue"), kind)],
+                )
+
+    def test_burn_in_is_a_boolean(self) -> None:
+        project = Project.model_validate(with_section("captions", {"burn_in": True}))
+        self.assertEqual(
+            project.captions, Captions(burn_in=True, max_chars_per_line=42, max_lines_per_cue=2)
+        )
+        self.assertEqual(
+            errors(with_section("captions", {"burn_in": "yes"})),
+            [(("captions", "burn_in"), "bool_type")],
+        )
+
+
+class ElementTest(unittest.TestCase):
+    def test_type_selects_the_element_kind(self) -> None:
+        elements = [
+            {"type": "character", "character": "max"},
+            {"type": "image", "asset": "logo"},
+            {"type": "text", "text": "Hello"},
+        ]
+        scene = Project.model_validate(with_scene(elements=elements)).scenes[0]
+        self.assertEqual(
+            [type(element) for element in scene.elements],
+            [CharacterElement, ImageElement, TextElement],
+        )
+
+    def test_placement_and_timing_default_to_the_centre_and_the_whole_scene(self) -> None:
+        element = (
+            Project.model_validate(with_element({"type": "character", "character": "max"}))
+            .scenes[0]
+            .elements[0]
+        )
+        self.assertEqual(
+            element,
+            CharacterElement(
+                type="character",
+                character="max",
+                pose=None,
+                x=0.5,
+                y=0.5,
+                enter=None,
+                exit=None,
+                from_line=None,
+                until_line=None,
+            ),
+        )
+
+    def test_position_is_a_fraction_of_the_frame(self) -> None:
+        self.assertEqual(errors(with_element({"type": "text", "text": "a", "x": 0, "y": 1})), [])
+        self.assertEqual(
+            errors(with_element({"type": "text", "text": "a", "x": -0.1, "y": 1.1})),
+            [
+                (("scenes", 0, "elements", 0, "text", "x"), "greater_than_equal"),
+                (("scenes", 0, "elements", 0, "text", "y"), "less_than_equal"),
+            ],
+        )
+
+    def test_unknown_or_missing_type_is_rejected(self) -> None:
+        self.assertEqual(
+            errors(with_element({"type": "video"})),
+            [(("scenes", 0, "elements", 0), "union_tag_invalid")],
+        )
+        self.assertEqual(
+            errors(with_element({"text": "a"})),
+            [(("scenes", 0, "elements", 0), "union_tag_not_found")],
+        )
+
+    def test_text_must_not_be_blank(self) -> None:
+        self.assertEqual(
+            errors(with_element({"type": "text", "text": " \t"})),
+            [(("scenes", 0, "elements", 0, "text", "text"), "string_pattern_mismatch")],
+        )
+
+
+class LineTest(unittest.TestCase):
+    def test_a_line_is_spoken_by_a_character_or_narrated_by_a_voice(self) -> None:
+        self.assertEqual(errors(with_line()), [])
+        self.assertEqual(errors(with_line(voice=None, speaker="max")), [])
+
+    def test_a_line_needs_exactly_one_of_speaker_or_voice(self) -> None:
+        for fields in ({"speaker": "max"}, {"voice": None}):
+            with self.subTest(fields=fields):
+                self.assertEqual(
+                    errors(with_line(**fields)), [(("scenes", 0, "lines", 0), "speaker_or_voice")]
+                )
+
+    def test_hold_defaults_to_no_silence_and_cannot_be_negative(self) -> None:
+        self.assertEqual(Project.model_validate(minimal()).scenes[0].lines[0].hold, 0.0)
+        self.assertEqual(errors(with_line(hold=0.5)), [])
+        self.assertEqual(
+            errors(with_line(hold=-0.5)),
+            [(("scenes", 0, "lines", 0, "hold"), "greater_than_equal")],
+        )
+
+    def test_text_must_not_be_blank(self) -> None:
+        self.assertEqual(
+            errors(with_line(text="")),
+            [(("scenes", 0, "lines", 0, "text"), "string_pattern_mismatch")],
+        )
+
+
+class SceneTest(unittest.TestCase):
+    def test_a_scene_without_lines_needs_a_minimum_length(self) -> None:
+        self.assertEqual(errors(with_scene(lines=[])), [(("scenes", 0), "scene_length")])
+        self.assertEqual(errors(with_scene(lines=[], min_duration=2)), [])
+
+    def test_a_scene_with_lines_lasts_at_least_as_long_as_its_lines(self) -> None:
+        scene = Project.model_validate(minimal()).scenes[0]
+        self.assertEqual((scene.min_duration, scene.background, scene.elements), (0.0, None, []))
+
+    def test_minimum_length_cannot_be_negative(self) -> None:
+        self.assertEqual(
+            errors(with_scene(min_duration=-1)),
+            [(("scenes", 0, "min_duration"), "greater_than_equal")],
+        )
