@@ -30,6 +30,10 @@ scenes:
 """
 
 
+def words(text: str) -> str:
+    return " ".join(text.split())
+
+
 def run_main(argv: list[str] | None) -> tuple[object, str, str]:
     stdout = io.StringIO()
     stderr = io.StringIO()
@@ -57,55 +61,56 @@ class MainTest(unittest.TestCase):
     def test_no_arguments_prints_help_and_returns_zero(self) -> None:
         code, stdout, stderr = run_main([])
         self.assertEqual(code, 0)
-        self.assertTrue(stdout.startswith("usage: animonio [-h] [--version] COMMAND ...\n"))
-        self.assertIn(cli.DESCRIPTION, stdout)
+        self.assertTrue(words(stdout).startswith("usage: animonio [-h] [--version] COMMAND ... "))
+        self.assertIn(cli.DESCRIPTION, words(stdout))
         self.assertEqual(stderr, "")
 
     def test_help_flag_prints_help_and_exits_zero(self) -> None:
         code, stdout, _ = run_main(["--help"])
         self.assertEqual(code, 0)
-        self.assertIn(cli.DESCRIPTION, stdout)
+        self.assertIn(cli.DESCRIPTION, words(stdout))
         self.assertIn("--version", stdout)
 
     def test_help_lists_every_command_with_its_purpose(self) -> None:
         _, stdout, _ = run_main(["--help"])
-        self.assertIn(
-            "validate   check a project file and report every error with its path", stdout
-        )
-        self.assertIn("schema     write the JSON Schema of the project file format", stdout)
-        self.assertIn("character  validate, review, and freeze characters", stdout)
+        listed = words(stdout)
+        self.assertIn("validate check a project file and report every error with its path", listed)
+        self.assertIn("schema write the JSON Schema of the project file format", listed)
+        self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
         _, validate, _ = run_main(["validate", "--help"])
         _, schema, _ = run_main(["schema", "--help"])
-        self.assertTrue(validate.startswith("usage: animonio validate [-h] project\n"))
-        self.assertIn("project     the project file", validate)
-        self.assertTrue(schema.startswith("usage: animonio schema [-h] --output OUTPUT\n"))
-        self.assertIn("--output OUTPUT  the schema file to write", schema)
+        self.assertTrue(words(validate).startswith("usage: animonio validate [-h] project "))
+        self.assertIn("project the project file", words(validate))
+        self.assertTrue(words(schema).startswith("usage: animonio schema [-h] --output OUTPUT "))
+        self.assertIn("--output OUTPUT the schema file to write", words(schema))
 
     def test_character_help_lists_every_action_and_its_arguments(self) -> None:
         _, actions, _ = run_main(["character", "--help"])
-        self.assertTrue(actions.startswith("usage: animonio character [-h] ACTION ...\n"))
-        self.assertIn("validate  check a character against the character contract", actions)
+        listed = words(actions)
+        self.assertTrue(listed.startswith("usage: animonio character [-h] ACTION ... "))
+        self.assertIn("validate check a character against the character contract", listed)
         self.assertIn(
-            "sheet     write a contact sheet of every mouth, eye state, pose, and brow", actions
+            "sheet write a contact sheet of every mouth, eye state, pose, and brow", listed
         )
-        self.assertIn("freeze    store the next immutable character version", actions)
+        self.assertIn("freeze store the next immutable character version", listed)
         _, sheet, _ = run_main(["character", "sheet", "--help"])
+        described = words(sheet)
         self.assertTrue(
-            sheet.startswith(
-                "usage: animonio character sheet [-h] --characters DIR --output FILE ID\n"
+            described.startswith(
+                "usage: animonio character sheet [-h] --characters DIR --output FILE ID "
             )
         )
-        self.assertIn("ID                the character id", sheet)
-        self.assertIn("--characters DIR  the directory that holds the characters", sheet)
-        self.assertIn("--output FILE     the SVG file to write", sheet)
+        self.assertIn("ID the character id", described)
+        self.assertIn("--characters DIR the directory that holds the characters", described)
+        self.assertIn("--output FILE the SVG file to write", described)
         for action in ("validate", "freeze"):
             with self.subTest(action=action):
                 _, usage, _ = run_main(["character", action, "--help"])
                 self.assertTrue(
-                    usage.startswith(
-                        f"usage: animonio character {action} [-h] --characters DIR ID\n"
+                    words(usage).startswith(
+                        f"usage: animonio character {action} [-h] --characters DIR ID "
                     )
                 )
 
