@@ -127,6 +127,11 @@ lint-actions: ## Lint GitHub Actions workflows with actionlint
 	$(call require_tool,actionlint)
 	$(FILES) '.github/workflows/*.yml' '.github/workflows/*.yaml' | $(EXISTING) | xargs -0 -r $(RUN) actionlint
 
+.PHONY: schema
+schema: ## Write the JSON Schema of the project file format to schema/project.schema.json
+	$(call require_tool,animonio)
+	$(RUN) animonio schema --output schema/project.schema.json
+
 .PHONY: test
 test: test-lint test-unit test-integration ## Run the hermetic suites: lint, unit, integration
 

@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING
+
+from animonio.spec.models import CharacterElement, ImageElement
+from animonio.spec.problems import Problem
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
+    from pathlib import Path
+
+    from animonio.spec.models import Project, Scene
+
+
+def unknown(path: str, kind: str, name: str | None, known: Collection[str]) -> list[Problem]:
+    if name is None or name in known:
+        return []
+    listed = ", ".join(sorted(known)) if known else "(none declared)"
+    return [Problem(path, f"unknown {kind} {name!r}, expected one of: {listed}")]
+
+
+def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]:
+    problems = unknown(f"{path}.background", "asset", scene.background, project.assets)
+    for index, line in enumerate(scene.lines):
+        at = f"{path}.lines[{index}]"
+        problems += unknown(f"{at}.speaker", "character", line.speaker, project.characters)
+        problems += unknown(f"{at}.voice", "voice", line.voice, project.voices)
+    order = [line.id for line in scene.lines]
+    for index, element in enumerate(scene.elements):
+        at = f"{path}.elements[{index}]"
+        if isinstance(element, CharacterElement):
+            problems += unknown(
+                f"{at}.character", "character", element.character, project.characters
+            )
+        if isinstance(element, ImageElement):
+            problems += unknown(f"{at}.asset", "asset", element.asset, project.assets)
+        problems += unknown(f"{at}.from_line", "line", element.from_line, order)
+        problems += unknown(f"{at}.until_line", "line", element.until_line, order)
+        first, last = element.from_line, element.until_line
+        if first in order and last in order and order.index(first) > order.index(last):
+            problems.append(Problem(f"{at}.until_line", f"{last!r} comes before {first!r}"))
+    return problems
+
+
+def references(project: Project) -> list[Problem]:
+    problems: list[Problem] = []
+    for name, character in project.characters.items():
+        problems += unknown(f"characters.{name}.voice", "voice", character.voice, project.voices)
+    if project.music is not None:
+        problems += unknown("music.asset", "asset", project.music.asset, project.assets)
+    for index, scene in enumerate(project.scenes):
+        problems += scene_references(project, f"scenes[{index}]", scene)
+    return problems
+
+
+def first_use(seen: dict[str, str], kind: str, name: str, path: str) -> list[Problem]:
+    if name in seen:
+        return [Problem(path, f"{kind} id {name!r} is already used at {seen[name]}")]
+    seen[name] = path
+    return []
+
+
+def duplicates(project: Project) -> list[Problem]:
+    problems: list[Problem] = []
+    scenes: dict[str, str] = {}
+    lines: dict[str, str] = {}
+    for index, scene in enumerate(project.scenes):
+        problems += first_use(scenes, "scene", scene.id, f"scenes[{index}].id")
+        for number, line in enumerate(scene.lines):
+            problems += first_use(lines, "line", line.id, f"scenes[{index}].lines[{number}].id")
+    return problems
+
+
+def asset_problem(root: Path, relative: str) -> str | None:
+    if PurePosixPath(relative).is_absolute():
+        return f"{relative!r} must be relative to the project file"
+    try:
+        target = (root / relative).resolve()
+    except (OSError, RuntimeError):
+        return f"{relative!r} cannot be resolved"
+    if not target.is_relative_to(root):
+        return f"{relative!r} leaves the project directory"
+    if not target.is_file():
+        return f"{relative!r} is not a file"
+    return None
+
+
+def assets(project: Project, directory: Path) -> list[Problem]:
+    root = directory.resolve()
+    return [
+        Problem(f"assets.{name}", problem)
+        for name, relative in project.assets.items()
+        if (problem := asset_problem(root, relative)) is not None
+    ]
+
+
+def check(project: Project, directory: Path) -> list[Problem]:
+    return references(project) + duplicates(project) + assets(project, directory)
