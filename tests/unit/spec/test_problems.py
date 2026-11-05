@@ -4,8 +4,15 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from animonio.spec.character import Manifest
 from animonio.spec.models import Project
-from animonio.spec.problems import Problem, describe, from_validation_error, location
+from animonio.spec.problems import (
+    Problem,
+    SpecError,
+    describe,
+    from_validation_error,
+    location,
+)
 from tests.unit.spec.documents import minimal, with_line, with_scene
 
 ID_MESSAGE = "must be lowercase letters and digits joined by single hyphens, such as intro-2"
@@ -26,6 +33,14 @@ class ProblemTest(unittest.TestCase):
 
     def test_a_problem_without_location_prints_only_its_message(self) -> None:
         self.assertEqual(str(Problem("", "is not UTF-8 text")), "is not UTF-8 text")
+
+
+class SpecErrorTest(unittest.TestCase):
+    def test_the_error_carries_and_prints_every_problem(self) -> None:
+        problems = [Problem("format", "is required"), Problem("", "must be a mapping")]
+        error = SpecError(problems)
+        self.assertEqual(error.problems, problems)
+        self.assertEqual(str(error), "format: is required\nmust be a mapping")
 
 
 class LocationTest(unittest.TestCase):
@@ -103,6 +118,29 @@ class DescribeTest(unittest.TestCase):
                 f"characters.max.ref: {REF_MESSAGE}",
                 f"scenes[0].id: {ID_MESSAGE}",
                 "scenes[0].lines[0].text: must not be blank",
+            ],
+        )
+
+    def test_manifest_patterns_have_their_own_messages(self) -> None:
+        with self.assertRaises(ValidationError) as raised:
+            Manifest.model_validate(
+                {
+                    "character": "max",
+                    "version": 1,
+                    "animonio": "0.1.0",
+                    "input": {"recipe": "max"},
+                    "provenance": {"workflows": {"cutout": "F00"}},
+                    "files": {"../character.yml": "0" * 64},
+                }
+            )
+        self.assertEqual(
+            [str(problem) for problem in from_validation_error(raised.exception)],
+            [
+                "provenance.workflows.cutout: must be a SHA-256 digest of 64 lowercase hex digits",
+                (
+                    "files.../character.yml: key must be a relative path of lowercase names, "
+                    "such as layers/mouth/a.svg"
+                ),
             ],
         )
 

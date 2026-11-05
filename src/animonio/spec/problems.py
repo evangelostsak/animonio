@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from animonio.spec.character import FILE_PATTERN, SHA256_PATTERN
 from animonio.spec.models import CHARACTER_REF_PATTERN, ID_PATTERN, NAME_PATTERN, TEXT_PATTERN
 
 if TYPE_CHECKING:
@@ -25,6 +26,8 @@ PATTERN_MESSAGES = {
     CHARACTER_REF_PATTERN: "must name a frozen character version as <id>@v<N>, such as max@v2",
     NAME_PATTERN: "must be one word without spaces",
     TEXT_PATTERN: "must not be blank",
+    SHA256_PATTERN: "must be a SHA-256 digest of 64 lowercase hex digits",
+    FILE_PATTERN: "must be a relative path of lowercase names, such as layers/mouth/a.svg",
 }
 
 
@@ -35,6 +38,12 @@ class Problem:
 
     def __str__(self) -> str:
         return f"{self.location}: {self.message}" if self.location else self.message
+
+
+class SpecError(Exception):
+    def __init__(self, problems: list[Problem]) -> None:
+        super().__init__("\n".join(str(problem) for problem in problems))
+        self.problems = problems
 
 
 def is_union_tag(loc: Sequence[str | int], index: int) -> bool:

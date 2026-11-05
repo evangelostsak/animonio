@@ -55,6 +55,8 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Exception: unittest test methods compare literal expected values and exit codes by design.
 "tests/**" = ["PLR2004"]
+# Exception: pydantic copies mutable field defaults per instance, but ruff only recognises a model whose BaseModel base is imported in the same file.
+"src/animonio/spec/character.py" = ["RUF012"]
 
 [tool.mypy]
 python_version = "3.12"
