@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from animonio.spec.models import CHARACTER_REF_PATTERN, ID_PATTERN, NAME_PATTERN, TEXT_PATTERN
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from pydantic import ValidationError
+    from pydantic_core import ErrorDetails
+
+KEY = "[key]"
+TAGGED_LISTS = frozenset({"elements"})
+MESSAGES = {
+    "missing": "is required",
+    "extra_forbidden": "is not a known field",
+    "model_type": "must be a mapping",
+    "dict_type": "must be a mapping",
+    "list_type": "must be a list",
+}
+PATTERN_MESSAGES = {
+    ID_PATTERN: "must be lowercase letters and digits joined by single hyphens, such as intro-2",
+    CHARACTER_REF_PATTERN: "must name a frozen character version as <id>@v<N>, such as max@v2",
+    NAME_PATTERN: "must be one word without spaces",
+    TEXT_PATTERN: "must not be blank",
+}
+
+
+@dataclass(frozen=True)
+class Problem:
+    location: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.location}: {self.message}" if self.location else self.message
+
+
+def is_union_tag(loc: Sequence[str | int], index: int) -> bool:
+    return (
+        index > 1
+        and index < len(loc) - 1
+        and isinstance(loc[index - 1], int)
+        and loc[index - 2] in TAGGED_LISTS
+    )
+
+
+def location(loc: Sequence[str | int]) -> str:
+    path = ""
+    for index, segment in enumerate(loc):
+        if isinstance(segment, int):
+            path += f"[{segment}]"
+        elif segment != KEY and not is_union_tag(loc, index):
+            path += f".{segment}" if path else segment
+    return path
+
+
+def describe(error: ErrorDetails) -> Problem:
+    path = location(error["loc"])
+    kind = error["type"]
+    if kind == "union_tag_invalid":
+        return Problem(f"{path}.type", f"must be one of {error['ctx']['expected_tags']}")
+    if kind == "union_tag_not_found":
+        return Problem(f"{path}.type", "is required")
+    if kind == "string_pattern_mismatch":
+        message = PATTERN_MESSAGES[error["ctx"]["pattern"]]
+    else:
+        message = MESSAGES.get(kind, error["msg"])
+    if error["loc"][-1:] == (KEY,):
+        message = f"key {message}"
+    return Problem(path, message)
+
+
+def from_validation_error(error: ValidationError) -> list[Problem]:
+    return [describe(details) for details in error.errors()]
