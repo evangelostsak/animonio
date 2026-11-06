@@ -603,6 +603,29 @@
       "title": "TextElement",
       "type": "object"
     },
+    "Timeline": {
+      "additionalProperties": false,
+      "properties": {
+        "line_gap": {
+          "default": 0.35,
+          "description": "Silence between consecutive lines of a scene, in seconds.",
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Line Gap",
+          "type": "number"
+        },
+        "scene_gap": {
+          "default": 0.8,
+          "description": "Silence across a scene change, in seconds; larger than line_gap.",
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Scene Gap",
+          "type": "number"
+        }
+      },
+      "title": "Timeline",
+      "type": "object"
+    },
     "Voice": {
       "additionalProperties": false,
       "properties": {
@@ -697,6 +720,14 @@
         "max_pause": 0.5
       },
       "description": "Silence trimming of every spoken take."
+    },
+    "timeline": {
+      "$ref": "#/$defs/Timeline",
+      "default": {
+        "line_gap": 0.35,
+        "scene_gap": 0.8
+      },
+      "description": "Gaps between the lines and scenes of the timeline."
     },
     "characters": {
       "default": {},
