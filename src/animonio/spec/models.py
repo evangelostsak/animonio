@@ -60,6 +60,27 @@ class Speech(Strict):
     ] = 0.5
 
 
+class Timeline(Strict):
+    line_gap: Annotated[
+        float,
+        Field(ge=0, le=10, description="Silence between consecutive lines of a scene, in seconds."),
+    ] = 0.35
+    scene_gap: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=10,
+            description="Silence across a scene change, in seconds; larger than line_gap.",
+        ),
+    ] = 0.8
+
+    @model_validator(mode="after")
+    def _scene_gap_is_larger(self) -> Self:
+        if self.scene_gap <= self.line_gap:
+            raise PydanticCustomError("scene_gap", "needs a scene_gap larger than its line_gap")
+        return self
+
+
 class Character(Strict):
     ref: Annotated[
         str,
@@ -202,6 +223,9 @@ class Project(Strict):
     speech: Annotated[Speech, Field(description="Silence trimming of every spoken take.")] = (
         Speech()
     )
+    timeline: Annotated[
+        Timeline, Field(description="Gaps between the lines and scenes of the timeline.")
+    ] = Timeline()
     characters: Annotated[
         dict[Id, Character], Field(description="Characters by id, for lines and elements.")
     ] = {}
