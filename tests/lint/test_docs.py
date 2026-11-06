@@ -31,6 +31,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Loudness": models.Loudness,
         "Voices": models.Voice,
         "Speech": models.Speech,
+        "Timeline": models.Timeline,
         "Characters": models.Character,
         "Music": models.Music,
         "Captions": models.Captions,
