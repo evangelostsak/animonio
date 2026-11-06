@@ -5,6 +5,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from animonio.spec.character import Manifest
+from animonio.spec.engines import Engines
 from animonio.spec.models import Project
 from animonio.spec.problems import (
     Problem,
@@ -141,6 +142,21 @@ class DescribeTest(unittest.TestCase):
                     "files.../character.yml: key must be a relative path of lowercase names, "
                     "such as layers/mouth/a.svg"
                 ),
+            ],
+        )
+
+    def test_the_engine_url_pattern_has_its_own_message(self) -> None:
+        with self.assertRaises(ValidationError) as raised:
+            Engines.model_validate(
+                {"engines": {"speech": {"url": "ftp://x", "timeout": 1, "models": {"a": "b"}}}}
+            )
+        self.assertEqual(
+            [str(problem) for problem in from_validation_error(raised.exception)],
+            [
+                (
+                    "engines.speech.url: must be a plain http URL without a query, "
+                    "such as http://speech:8000"
+                )
             ],
         )
 

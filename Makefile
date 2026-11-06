@@ -159,6 +159,10 @@ test-external: ## Run tests against live third-party systems
 test-performance: ## Run performance budget tests on this host
 	$(call run_suite,performance)
 
+.PHONY: test-speech
+test-speech: ## Run animonio speak against a real speaches container serving Kokoro (needs Docker)
+	$(call run_suite,speech)
+
 .PHONY: build
 build: ## Build the app and controller images from the Dockerfile
 	docker build --target app --tag $(APP_IMAGE) .

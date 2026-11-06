@@ -14,6 +14,7 @@ from animonio.spec.models import (
     Loudness,
     Music,
     Project,
+    Speech,
     TextElement,
 )
 from tests.unit.spec.documents import errors, minimal, with_line, with_scene
@@ -130,6 +131,37 @@ class LoudnessTest(unittest.TestCase):
     def test_one_target_keeps_the_other_default(self) -> None:
         project = Project.model_validate(with_section("loudness", {"integrated_lufs": -14}))
         self.assertEqual(project.loudness, Loudness(integrated_lufs=-14.0, true_peak_dbtp=-1.5))
+
+
+class SpeechTest(unittest.TestCase):
+    def test_takes_are_trimmed_below_minus_50_dbfs_with_half_second_pauses_by_default(self) -> None:
+        self.assertEqual(
+            Project.model_validate(minimal()).speech, Speech(silence_dbfs=-50.0, max_pause=0.5)
+        )
+
+    def test_the_silence_level_is_at_least_minus_96_and_below_0_dbfs(self) -> None:
+        self.assertEqual(errors(with_section("speech", {"silence_dbfs": -96})), [])
+        self.assertEqual(errors(with_section("speech", {"silence_dbfs": -0.5})), [])
+        self.assertEqual(
+            errors(with_section("speech", {"silence_dbfs": -96.5})),
+            [(("speech", "silence_dbfs"), "greater_than_equal")],
+        )
+        self.assertEqual(
+            errors(with_section("speech", {"silence_dbfs": 0})),
+            [(("speech", "silence_dbfs"), "less_than")],
+        )
+
+    def test_the_pause_cap_is_above_0_and_at_most_10_seconds(self) -> None:
+        self.assertEqual(errors(with_section("speech", {"max_pause": 10})), [])
+        self.assertEqual(errors(with_section("speech", {"max_pause": 0.01})), [])
+        self.assertEqual(
+            errors(with_section("speech", {"max_pause": 0})),
+            [(("speech", "max_pause"), "greater_than")],
+        )
+        self.assertEqual(
+            errors(with_section("speech", {"max_pause": 10.5})),
+            [(("speech", "max_pause"), "less_than_equal")],
+        )
 
 
 class IdTest(unittest.TestCase):

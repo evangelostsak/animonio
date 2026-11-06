@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import runpy
 import sys
 import tempfile
@@ -17,7 +18,9 @@ from animonio.character.frozen import verify
 from animonio.character.load import load
 from animonio.spec import schema
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.speech.fakes import FakeEngine, closed_port
 
+KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 RESERVED_ARGUMENTS = {"--", "--help", "--version"}
 VALID = """\
 format: {width: 1920, height: 1080, fps: 30}
@@ -76,6 +79,7 @@ class MainTest(unittest.TestCase):
         listed = words(stdout)
         self.assertIn("validate check a project file and report every error with its path", listed)
         self.assertIn("schema write the JSON Schema of the project file format", listed)
+        self.assertIn("speak speak every line of a project file into its take", listed)
         self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
@@ -85,6 +89,16 @@ class MainTest(unittest.TestCase):
         self.assertIn("project the project file", words(validate))
         self.assertTrue(words(schema).startswith("usage: animonio schema [-h] --output OUTPUT "))
         self.assertIn("--output OUTPUT the schema file to write", words(schema))
+        _, speak, _ = run_main(["speak", "--help"])
+        described = words(speak)
+        self.assertTrue(
+            described.startswith("usage: animonio speak [-h] --engines FILE --work DIR project ")
+        )
+        self.assertIn("project the project file", described)
+        self.assertIn("--engines FILE the engines file", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the take cache and the takes", described
+        )
 
     def test_character_help_lists_every_action_and_its_arguments(self) -> None:
         _, actions, _ = run_main(["character", "--help"])
@@ -203,6 +217,96 @@ class SchemaCommandTest(unittest.TestCase):
                 code, _, stderr = run_main(argv)
                 self.assertEqual(code, 2)
                 self.assertIn("the following arguments are required: --output", stderr)
+
+
+class SpeakCommandTest(unittest.TestCase):
+    directory: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        self.project = self.directory / "project.yml"
+        self.project.write_text(VALID, encoding="utf-8")
+
+    def engines(self, url: str) -> Path:
+        path = self.directory / "engines.yml"
+        path.write_text(
+            f"engines:\n  speech: {{url: '{url}', timeout: 5, models: {{kokoro: {KOKORO}}}}}\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def command(self, engines: Path) -> tuple[object, str, str]:
+        work = self.directory / "work"
+        return run_main(
+            ["speak", "--engines", str(engines), "--work", str(work), str(self.project)]
+        )
+
+    def test_speak_writes_every_take_and_reports_how_many_were_synthesised(self) -> None:
+        manifest = self.directory / "work" / "takes.json"
+        with FakeEngine() as fake:
+            first = self.command(self.engines(fake.url))
+        self.assertEqual(first, (0, f"{manifest}: 1 synthesised, 0 from the cache\n", ""))
+        self.assertEqual(
+            json.loads(manifest.read_text(encoding="utf-8"))["l01"]["take"], "takes/l01.wav"
+        )
+        again = self.command(self.engines(f"http://127.0.0.1:{closed_port()}"))
+        self.assertEqual(again, (0, f"{manifest}: 0 synthesised, 1 from the cache\n", ""))
+
+    def test_an_invalid_engines_file_is_reported_with_its_path(self) -> None:
+        engines = self.engines("speech:8000")
+        self.assertEqual(
+            self.command(engines),
+            (
+                1,
+                "",
+                (
+                    f"{engines}: engines.speech.url: must be a plain http URL without a query, "
+                    "such as http://speech:8000\n"
+                ),
+            ),
+        )
+
+    def test_project_and_voice_problems_are_reported_with_the_project_path(self) -> None:
+        engines = self.engines("http://speech:8000")
+        for text, problem in (
+            (
+                VALID.replace("fps: 30", "fps: 0"),
+                "format.fps: Input should be greater than or equal to 1",
+            ),
+            (
+                VALID.replace("model: kokoro", "model: piper"),
+                "voices.narrator.model: unknown model 'piper', expected one of: kokoro",
+            ),
+        ):
+            with self.subTest(problem=problem):
+                self.project.write_text(text, encoding="utf-8")
+                self.assertEqual(self.command(engines), (1, "", f"{self.project}: {problem}\n"))
+
+    def test_a_failed_take_is_reported_with_the_project_path(self) -> None:
+        url = f"http://127.0.0.1:{closed_port()}"
+        self.assertEqual(
+            self.command(self.engines(url)),
+            (
+                1,
+                "",
+                (
+                    f"{self.project}: line l01: voice 'narrator' at {url}: "
+                    "cannot reach the engine: Connection refused\n"
+                ),
+            ),
+        )
+
+    def test_speak_needs_engines_work_and_a_project_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["speak"], "--engines, --work, project"),
+            (["speak", "--eng", "e.yml", "--work", "w", "p.yml"], "--engines"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
 
 
 class CharacterCommandTest(unittest.TestCase):

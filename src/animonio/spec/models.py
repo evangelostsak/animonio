@@ -45,6 +45,21 @@ class Voice(Strict):
     ] = {}
 
 
+class Speech(Strict):
+    silence_dbfs: Annotated[
+        float,
+        Field(ge=-96, lt=0, description="Level in dBFS below which a take counts as silent."),
+    ] = -50.0
+    max_pause: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=10,
+            description="Longest pause kept inside a take, in seconds; longer pauses shrink to it.",
+        ),
+    ] = 0.5
+
+
 class Character(Strict):
     ref: Annotated[
         str,
@@ -184,6 +199,9 @@ class Project(Strict):
     voices: Annotated[
         dict[Id, Voice], Field(description="Voices by id, for lines and characters.")
     ] = {}
+    speech: Annotated[Speech, Field(description="Silence trimming of every spoken take.")] = (
+        Speech()
+    )
     characters: Annotated[
         dict[Id, Character], Field(description="Characters by id, for lines and elements.")
     ] = {}

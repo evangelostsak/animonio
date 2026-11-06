@@ -3,7 +3,17 @@ import unittest
 from tests.repository import ROOT, relative
 
 TESTS = ROOT / "tests"
-SUITES = {"deploy", "e2e", "external", "image", "integration", "lint", "performance", "unit"}
+SUITES = {
+    "deploy",
+    "e2e",
+    "external",
+    "image",
+    "integration",
+    "lint",
+    "performance",
+    "speech",
+    "unit",
+}
 
 
 class TestsLayoutTest(unittest.TestCase):

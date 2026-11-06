@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from animonio import textfile
 from animonio.spec import checks
+from animonio.spec.engines import Engines
 from animonio.spec.models import Project
 from animonio.spec.problems import Problem, SpecError, from_validation_error
 
@@ -50,6 +51,13 @@ def parse(path: Path) -> object:
         return yaml.load(text, Loader=UniqueKeyLoader)  # noqa: S506
     except yaml.YAMLError as error:
         raise SpecError([yaml_problem(error)]) from None
+
+
+def load_engines(path: Path) -> Engines:
+    try:
+        return Engines.model_validate(parse(path))
+    except ValidationError as error:
+        raise SpecError(from_validation_error(error)) from None
 
 
 def load(path: Path) -> Project:

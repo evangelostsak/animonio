@@ -485,6 +485,29 @@
       "title": "Scene",
       "type": "object"
     },
+    "Speech": {
+      "additionalProperties": false,
+      "properties": {
+        "silence_dbfs": {
+          "default": -50.0,
+          "description": "Level in dBFS below which a take counts as silent.",
+          "exclusiveMaximum": 0,
+          "minimum": -96,
+          "title": "Silence Dbfs",
+          "type": "number"
+        },
+        "max_pause": {
+          "default": 0.5,
+          "description": "Longest pause kept inside a take, in seconds; longer pauses shrink to it.",
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "title": "Max Pause",
+          "type": "number"
+        }
+      },
+      "title": "Speech",
+      "type": "object"
+    },
     "TextElement": {
       "additionalProperties": false,
       "properties": {
@@ -666,6 +689,14 @@
       },
       "title": "Voices",
       "type": "object"
+    },
+    "speech": {
+      "$ref": "#/$defs/Speech",
+      "default": {
+        "silence_dbfs": -50.0,
+        "max_pause": 0.5
+      },
+      "description": "Silence trimming of every spoken take."
     },
     "characters": {
       "default": {},

@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import io
+import json
+import socket
+import struct
+import threading
+import wave
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import TYPE_CHECKING, Any, Self, override
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import TracebackType
+
+RATE = 24000
+
+
+def pcm_wav(frames: bytes, rate: int, channels: int, width: int) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(channels)
+        writer.setsampwidth(width)
+        writer.setframerate(rate)
+        writer.writeframes(frames)
+    return buffer.getvalue()
+
+
+def wav(samples: tuple[int, ...], rate: int = RATE) -> bytes:
+    return pcm_wav(struct.pack(f"<{len(samples)}h", *samples), rate, 1, 2)
+
+
+def streamed_wav(pcm: bytes) -> bytes:
+    unknown = struct.pack("<I", 0xFFFFFFFF)
+    fmt = struct.pack("<HHIIHH", 1, 1, RATE, RATE * 2, 2, 16)
+    info = b"INFOISFT" + struct.pack("<I", 14) + b"Lavf61.7.100\x00\x00"
+    return b"".join(
+        (
+            b"RIFF",
+            unknown,
+            b"WAVEfmt ",
+            struct.pack("<I", len(fmt)),
+            fmt,
+            b"LIST",
+            struct.pack("<I", len(info)),
+            info,
+            b"data",
+            unknown,
+            pcm,
+        )
+    )
+
+
+def closed_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+    return port
+
+
+@dataclass(frozen=True)
+class Reply:
+    status: int
+    body: bytes
+    missing: int = 0
+    delay: float = 0.0
+
+
+def spoken(_request: dict[str, Any]) -> Reply:
+    return Reply(200, wav((0, 900, -900, 0)))
+
+
+def always(reply: Reply) -> Callable[[dict[str, Any]], Reply]:
+    return lambda _request: reply
+
+
+@dataclass
+class FakeEngine:
+    reply: Callable[[dict[str, Any]], Reply] = spoken
+    requests: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    content_types: list[str | None] = field(default_factory=list)
+    released: threading.Event = field(default_factory=threading.Event)
+
+    def __post_init__(self) -> None:
+        engine = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                engine.requests.append((self.path, body))
+                engine.content_types.append(self.headers["Content-Type"])
+                reply = engine.reply(body)
+                if engine.released.wait(reply.delay):
+                    return
+                self.send_response(reply.status)
+                self.send_header("Content-Length", str(len(reply.body) + reply.missing))
+                self.end_headers()
+                self.wfile.write(reply.body)
+
+            @override
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.01,))
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self) -> Self:
+        self.thread.start()
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.released.set()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()

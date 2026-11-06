@@ -11,8 +11,10 @@ from animonio.character.errors import CharacterError
 from animonio.character.freeze import freeze
 from animonio.character.load import load as load_character
 from animonio.spec import schema
-from animonio.spec.load import load
+from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
+from animonio.speech.client import SpeechError
+from animonio.speech.speak import speak
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -63,17 +65,54 @@ def build_parser() -> argparse.ArgumentParser:
         commands.add_parser("schema", help="write the JSON Schema of the project file format")
     )
     export.add_argument("--output", type=Path, required=True, help="the schema file to write")
+    speaker = strict(
+        commands.add_parser("speak", help="speak every line of a project file into its take")
+    )
+    speaker.add_argument(
+        "--engines", type=Path, required=True, metavar="FILE", help="the engines file"
+    )
+    speaker.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the take cache and the takes",
+    )
+    speaker.add_argument("project", type=Path, help="the project file")
     add_character_commands(commands)
     return parser
+
+
+def report(path: Path, error: SpecError) -> int:
+    sys.stderr.writelines(f"{path}: {problem}\n" for problem in error.problems)
+    return 1
 
 
 def validate(project: Path) -> int:
     try:
         load(project)
     except SpecError as error:
-        sys.stderr.writelines(f"{project}: {problem}\n" for problem in error.problems)
-        return 1
+        return report(project, error)
     sys.stdout.write(f"{project}: valid\n")
+    return 0
+
+
+def speak_lines(arguments: argparse.Namespace) -> int:
+    try:
+        engines = load_engines(arguments.engines)
+    except SpecError as error:
+        return report(arguments.engines, error)
+    try:
+        spoken = speak(load(arguments.project), engines, arguments.work)
+    except SpecError as error:
+        return report(arguments.project, error)
+    except SpeechError as error:
+        sys.stderr.write(f"{arguments.project}: {error}\n")
+        return 1
+    cached = spoken.takes - spoken.synthesised
+    sys.stdout.write(
+        f"{spoken.manifest}: {spoken.synthesised} synthesised, {cached} from the cache\n"
+    )
     return 0
 
 
@@ -101,6 +140,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.command == "schema":
         textfile.write(arguments.output, schema.render())
         return 0
+    if arguments.command == "speak":
+        return speak_lines(arguments)
     if arguments.command == "character":
         return character(arguments)
     parser.print_help()
