@@ -15,6 +15,7 @@ from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
 from animonio.speech.client import SpeechError
 from animonio.speech.speak import speak
+from animonio.timeline.layout import TimelineError, write
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -79,6 +80,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="the work directory that holds the take cache and the takes",
     )
     speaker.add_argument("project", type=Path, help="the project file")
+    timeline = strict(
+        commands.add_parser("timeline", help="lay out every line and scene from the takes")
+    )
+    timeline.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the takes and the timeline",
+    )
+    timeline.add_argument("project", type=Path, help="the project file")
     add_character_commands(commands)
     return parser
 
@@ -116,6 +128,20 @@ def speak_lines(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def lay_out(arguments: argparse.Namespace) -> int:
+    try:
+        written = write(load(arguments.project), arguments.work)
+    except SpecError as error:
+        return report(arguments.project, error)
+    except TimelineError as error:
+        sys.stderr.write(f"{arguments.project}: {error}\n")
+        return 1
+    laid = written.layout
+    change = f"scene {written.changed} changed first" if written.changed else "no scene changed"
+    sys.stdout.write(f"{written.path}: {laid.frames} frames at {laid.fps} fps, {change}\n")
+    return 0
+
+
 def character(arguments: argparse.Namespace) -> int:
     try:
         found = load_character(arguments.characters, arguments.id)
@@ -142,6 +168,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if arguments.command == "speak":
         return speak_lines(arguments)
+    if arguments.command == "timeline":
+        return lay_out(arguments)
     if arguments.command == "character":
         return character(arguments)
     parser.print_help()

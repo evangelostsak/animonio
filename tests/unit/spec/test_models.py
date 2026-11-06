@@ -16,6 +16,7 @@ from animonio.spec.models import (
     Project,
     Speech,
     TextElement,
+    Timeline,
 )
 from tests.unit.spec.documents import errors, minimal, with_line, with_scene
 
@@ -162,6 +163,31 @@ class SpeechTest(unittest.TestCase):
             errors(with_section("speech", {"max_pause": 10.5})),
             [(("speech", "max_pause"), "less_than_equal")],
         )
+
+
+class TimelineTest(unittest.TestCase):
+    def test_lines_are_035_and_scenes_08_seconds_apart_by_default(self) -> None:
+        self.assertEqual(
+            Project.model_validate(minimal()).timeline, Timeline(line_gap=0.35, scene_gap=0.8)
+        )
+
+    def test_gaps_are_between_0_and_10_seconds(self) -> None:
+        self.assertEqual(errors(with_section("timeline", {"line_gap": 0, "scene_gap": 10})), [])
+        self.assertEqual(
+            errors(with_section("timeline", {"line_gap": -0.5, "scene_gap": 10.5})),
+            [
+                (("timeline", "line_gap"), "greater_than_equal"),
+                (("timeline", "scene_gap"), "less_than_equal"),
+            ],
+        )
+
+    def test_the_scene_gap_is_larger_than_the_line_gap(self) -> None:
+        for gaps in ({"line_gap": 0.8}, {"line_gap": 1, "scene_gap": 0.5}):
+            with self.subTest(gaps=gaps):
+                self.assertEqual(
+                    errors(with_section("timeline", gaps)), [(("timeline",), "scene_gap")]
+                )
+        self.assertEqual(errors(with_section("timeline", {"line_gap": 0.79})), [])
 
 
 class IdTest(unittest.TestCase):
