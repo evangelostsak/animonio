@@ -80,6 +80,7 @@ class MainTest(unittest.TestCase):
         self.assertIn("validate check a project file and report every error with its path", listed)
         self.assertIn("schema write the JSON Schema of the project file format", listed)
         self.assertIn("speak speak every line of a project file into its take", listed)
+        self.assertIn("timeline lay out every line and scene from the takes", listed)
         self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
@@ -98,6 +99,13 @@ class MainTest(unittest.TestCase):
         self.assertIn("--engines FILE the engines file", described)
         self.assertIn(
             "--work DIR the work directory that holds the take cache and the takes", described
+        )
+        _, timeline, _ = run_main(["timeline", "--help"])
+        described = words(timeline)
+        self.assertTrue(described.startswith("usage: animonio timeline [-h] --work DIR project "))
+        self.assertIn("project the project file", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the takes and the timeline", described
         )
 
     def test_character_help_lists_every_action_and_its_arguments(self) -> None:
@@ -302,6 +310,65 @@ class SpeakCommandTest(unittest.TestCase):
         for argv, missing in (
             (["speak"], "--engines, --work, project"),
             (["speak", "--eng", "e.yml", "--work", "w", "p.yml"], "--engines"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class TimelineCommandTest(unittest.TestCase):
+    directory: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        self.project = self.directory / "project.yml"
+        self.project.write_text(VALID, encoding="utf-8")
+        self.work = self.directory / "work"
+
+    def command(self) -> tuple[object, str, str]:
+        return run_main(["timeline", "--work", str(self.work), str(self.project)])
+
+    def takes(self, duration: float) -> None:
+        self.work.mkdir(exist_ok=True)
+        manifest = {"l01": {"take": "takes/l01.wav", "duration": duration}}
+        (self.work / "takes.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def test_timeline_writes_the_frames_and_names_the_first_changed_scene(self) -> None:
+        timeline = self.work / "timeline.json"
+        self.takes(1.0)
+        self.assertEqual(
+            self.command(), (0, f"{timeline}: 54 frames at 30 fps, scene intro changed first\n", "")
+        )
+        self.assertEqual(json.loads(timeline.read_text(encoding="utf-8"))["frames"], 54)
+        self.assertEqual(
+            self.command(), (0, f"{timeline}: 54 frames at 30 fps, no scene changed\n", "")
+        )
+
+    def test_project_problems_and_missing_takes_are_reported_with_the_project_path(
+        self,
+    ) -> None:
+        manifest = self.work / "takes.json"
+        self.assertEqual(
+            self.command(),
+            (
+                1,
+                "",
+                f"{self.project}: no take in {manifest} for l01; run animonio speak first\n",
+            ),
+        )
+        self.project.write_text(VALID.replace("fps: 30", "fps: 0"), encoding="utf-8")
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
+        )
+
+    def test_timeline_needs_work_and_a_project_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["timeline"], "--work, project"),
+            (["timeline", "--wo", "w", "p.yml"], "--work"),
         ):
             with self.subTest(argv=argv):
                 code, _, stderr = run_main(argv)
