@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from animonio import __version__, textfile
+from animonio.captions.build import build
 from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.freeze import freeze
@@ -18,7 +19,7 @@ from animonio.speech.speak import speak
 from animonio.timeline.layout import TimelineError, write
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 DESCRIPTION = "Render animated videos with text-to-speech narration from a project file."
 
@@ -91,6 +92,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="the work directory that holds the takes and the timeline",
     )
     timeline.add_argument("project", type=Path, help="the project file")
+    captions = strict(
+        commands.add_parser(
+            "captions", help="time every word of every take and write SRT and WebVTT captions"
+        )
+    )
+    captions.add_argument(
+        "--engines", type=Path, required=True, metavar="FILE", help="the engines file"
+    )
+    captions.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the takes, the timeline, and the captions",
+    )
+    captions.add_argument("project", type=Path, help="the project file")
     add_character_commands(commands)
     return parser
 
@@ -100,12 +117,18 @@ def report(path: Path, error: SpecError) -> int:
     return 1
 
 
-def validate(project: Path) -> int:
+def validate(arguments: argparse.Namespace) -> int:
+    project = arguments.project
     try:
         load(project)
     except SpecError as error:
         return report(project, error)
     sys.stdout.write(f"{project}: valid\n")
+    return 0
+
+
+def export(arguments: argparse.Namespace) -> int:
+    textfile.write(arguments.output, schema.render())
     return 0
 
 
@@ -142,6 +165,35 @@ def lay_out(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def caption(arguments: argparse.Namespace) -> int:
+    try:
+        engines = load_engines(arguments.engines)
+    except SpecError as error:
+        return report(arguments.engines, error)
+    try:
+        project = load(arguments.project)
+    except SpecError as error:
+        return report(arguments.project, error)
+    try:
+        captioned = build(project, engines, arguments.work)
+    except SpecError as error:
+        return report(arguments.engines, error)
+    except (SpeechError, TimelineError) as error:
+        sys.stderr.write(f"{arguments.project}: {error}\n")
+        return 1
+    limit = project.alignment.max_word_error_rate
+    sys.stderr.writelines(
+        f"{arguments.project}: line {bad.line}: likely bad take, word error rate "
+        f"{bad.word_error_rate:.2f} above {limit:.2f}, heard {bad.heard!r}\n"
+        for bad in captioned.bad
+    )
+    sys.stdout.write(
+        f"{captioned.srt}, {captioned.vtt}: "
+        f"{captioned.transcribed} transcribed, {captioned.cached} from the cache\n"
+    )
+    return 0
+
+
 def character(arguments: argparse.Namespace) -> int:
     try:
         found = load_character(arguments.characters, arguments.id)
@@ -158,19 +210,21 @@ def character(arguments: argparse.Namespace) -> int:
     return 0
 
 
+COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "validate": validate,
+    "schema": export,
+    "speak": speak_lines,
+    "timeline": lay_out,
+    "captions": caption,
+    "character": character,
+}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
-    if arguments.command == "validate":
-        return validate(arguments.project)
-    if arguments.command == "schema":
-        textfile.write(arguments.output, schema.render())
+    command = COMMANDS.get(arguments.command)
+    if command is None:
+        parser.print_help()
         return 0
-    if arguments.command == "speak":
-        return speak_lines(arguments)
-    if arguments.command == "timeline":
-        return lay_out(arguments)
-    if arguments.command == "character":
-        return character(arguments)
-    parser.print_help()
-    return 0
+    return command(arguments)
