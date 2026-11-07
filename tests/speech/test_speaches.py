@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from animonio.captions.align import script_words
+from animonio.spec.load import load
 from animonio.speech import audio
 from tests.repository import ROOT
 from tests.unit.speech.fakes import closed_port
@@ -20,6 +22,7 @@ SPEECH_IMAGE = yaml.safe_load(ROLE_VARS.read_text(encoding="utf-8"))["animonio_s
 MODELS_VOLUME = "animonio-test-speech-models"
 MODELS_DIRECTORY = "/home/ubuntu/.cache/huggingface/hub"
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
+WHISPER = "Systran/faster-whisper-tiny.en"
 STARTUP_SECONDS = 180
 DOWNLOAD_SECONDS = 1800
 RATE = 24000
@@ -70,6 +73,12 @@ def wait_until_healthy(port: int) -> None:
     raise AssertionError(message)
 
 
+def milliseconds(stamp: str) -> int:
+    hours, minutes, rest = stamp.split(":")
+    seconds, millis = rest.split(",")
+    return ((int(hours) * 60 + int(minutes)) * 60 + int(seconds)) * 1000 + int(millis)
+
+
 def longest_pause(samples: tuple[int, ...]) -> int:
     return max(
         (
@@ -100,10 +109,11 @@ class SpeachesTest(unittest.TestCase):
         cls.addClassCleanup(docker, "rm", "--force", container)
         port = int(docker("port", container, "8000/tcp").splitlines()[0].rpartition(":")[2])
         wait_until_healthy(port)
-        status, body = request(port, "POST", f"/v1/models/{KOKORO}", DOWNLOAD_SECONDS)
-        if status not in {http.client.OK, http.client.CREATED}:
-            message = f"downloading {KOKORO} answered HTTP {status}: {body.decode()}"
-            raise AssertionError(message)
+        for model in (KOKORO, WHISPER):
+            status, body = request(port, "POST", f"/v1/models/{model}", DOWNLOAD_SECONDS)
+            if status not in {http.client.OK, http.client.CREATED}:
+                message = f"downloading {model} answered HTTP {status}: {body.decode()}"
+                raise AssertionError(message)
         cls.url = f"http://127.0.0.1:{port}"
 
     def setUp(self) -> None:
@@ -113,30 +123,30 @@ class SpeachesTest(unittest.TestCase):
         self.project = self.directory / "project.yml"
         self.project.write_text(PROJECT, encoding="utf-8")
 
-    def engines(self, url: str, model: str = KOKORO) -> Path:
+    def engines(self, url: str, model: str = KOKORO, whisper: str = WHISPER) -> Path:
         path = self.directory / "engines.yml"
         path.write_text(
-            f"engines:\n  speech: {{url: '{url}', timeout: 300, models: {{kokoro: '{model}'}}}}\n",
+            f"engines:\n  speech: {{url: '{url}', timeout: 300, "
+            f"models: {{kokoro: '{model}', whisper: '{whisper}'}}}}\n"
+            "transcription: {engine: speech, model: whisper}\n",
             encoding="utf-8",
         )
         return path
 
-    def speak(self, engines: Path) -> subprocess.CompletedProcess[str]:
+    def run_command(self, command: str, *options: str) -> subprocess.CompletedProcess[str]:
         work = self.directory / "work"
         return subprocess.run(
-            [
-                str(CONSOLE_SCRIPT),
-                "speak",
-                "--engines",
-                str(engines),
-                "--work",
-                str(work),
-                str(self.project),
-            ],
+            [str(CONSOLE_SCRIPT), command, *options, "--work", str(work), str(self.project)],
             capture_output=True,
             check=False,
             text=True,
         )
+
+    def speak(self, engines: Path) -> subprocess.CompletedProcess[str]:
+        return self.run_command("speak", "--engines", str(engines))
+
+    def captions(self, engines: Path) -> subprocess.CompletedProcess[str]:
+        return self.run_command("captions", "--engines", str(engines))
 
     def test_every_line_becomes_a_trimmed_wav_take_with_its_duration(self) -> None:
         result = self.speak(self.engines(self.url))
@@ -177,3 +187,59 @@ class SpeachesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(": the engine answered HTTP 404: ", result.stderr)
         self.assertIn("is not installed locally", result.stderr)
+
+    def test_every_word_is_timed_in_script_spelling_and_captioned_inside_its_line(self) -> None:
+        engines = self.engines(self.url)
+        self.assertEqual(self.speak(engines).returncode, 0)
+        self.assertEqual(self.run_command("timeline").returncode, 0)
+        result = self.captions(engines)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.endswith(": 2 transcribed, 0 from the cache\n"), result)
+        work = self.directory / "work"
+        takes = json.loads((work / "takes.json").read_text(encoding="utf-8"))
+        words = json.loads((work / "words.json").read_text(encoding="utf-8"))
+        project = load(self.project)
+        for line in project.scenes[0].lines:
+            with self.subTest(line=line.id):
+                timed = words[line.id]["words"]
+                self.assertEqual([word["text"] for word in timed], script_words(line.text))
+                for word in timed:
+                    self.assertLessEqual(0, word["start"])
+                    self.assertLessEqual(word["start"], word["end"])
+                    self.assertLessEqual(word["end"], round(takes[line.id]["duration"], 3))
+        timeline = json.loads((work / "timeline.json").read_text(encoding="utf-8"))
+        spans = [
+            (line["start"] * 1000 / timeline["fps"], line["end"] * 1000 / timeline["fps"])
+            for line in timeline["scenes"][0]["lines"]
+        ]
+        for cue in (work / "captions.srt").read_text(encoding="utf-8").split("\n\n"):
+            start, end = (milliseconds(stamp) for stamp in cue.splitlines()[1].split(" --> "))
+            with self.subTest(cue=cue):
+                self.assertTrue(any(low - 1 <= start <= end <= high + 1 for low, high in spans))
+        offline = self.captions(self.engines(f"http://127.0.0.1:{closed_port()}"))
+        self.assertTrue(offline.stdout.endswith(": 0 transcribed, 2 from the cache\n"), offline)
+
+    def test_a_take_that_no_longer_says_its_line_is_reported_as_a_likely_bad_take(self) -> None:
+        engines = self.engines(self.url)
+        self.assertEqual(self.speak(engines).returncode, 0)
+        self.assertEqual(self.run_command("timeline").returncode, 0)
+        changed = PROJECT.replace("Hi, I am Max.", "Bye for now, see you soon.")
+        self.project.write_text(changed, encoding="utf-8")
+        result = self.captions(engines)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"{self.project}: line l02: likely bad take, word error rate ", result.stderr)
+
+    def test_a_transcription_model_the_engine_has_not_installed_fails_naming_the_line(
+        self,
+    ) -> None:
+        self.assertEqual(self.speak(self.engines(self.url)).returncode, 0)
+        self.assertEqual(self.run_command("timeline").returncode, 0)
+        result = self.captions(self.engines(self.url, whisper="Systran/not-installed"))
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(
+            result.stderr.startswith(
+                f"{self.project}: line l01: transcription at {self.url}: "
+                "the engine answered HTTP 404: "
+            ),
+            result.stderr,
+        )
