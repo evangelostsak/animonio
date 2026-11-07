@@ -7,6 +7,7 @@ ID_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 CHARACTER_REF_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$"
 NAME_PATTERN = r"^\S+$"
 TEXT_PATTERN = r"\S"
+LANGUAGE_PATTERN = r"^[a-z]{2}$"
 
 Id = Annotated[str, Field(pattern=ID_PATTERN)]
 Name = Annotated[str, Field(pattern=NAME_PATTERN)]
@@ -79,6 +80,29 @@ class Timeline(Strict):
         if self.scene_gap <= self.line_gap:
             raise PydanticCustomError("scene_gap", "needs a scene_gap larger than its line_gap")
         return self
+
+
+class Alignment(Strict):
+    language: Annotated[
+        Annotated[str, Field(pattern=LANGUAGE_PATTERN)] | None,
+        Field(
+            description=(
+                "ISO 639-1 code of the narration language, such as en, passed to the "
+                "transcriber; null lets it detect the language."
+            )
+        ),
+    ] = None
+    max_word_error_rate: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=1,
+            description=(
+                "Highest word error rate of a take against its line before it is reported "
+                "as a likely bad take."
+            ),
+        ),
+    ] = 0.3
 
 
 class Character(Strict):
@@ -235,6 +259,9 @@ class Project(Strict):
     music: Annotated[
         Music | None, Field(description="Background music; null means a voice-only mix.")
     ] = None
+    alignment: Annotated[
+        Alignment, Field(description="Transcription of every take into timed script words.")
+    ] = Alignment()
     captions: Annotated[
         Captions, Field(description="Layout of the caption files and burned-in captions.")
     ] = Captions()

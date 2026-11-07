@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from animonio.spec.models import (
     CHARACTER_REF_PATTERN,
     ID_PATTERN,
+    Alignment,
     Captions,
     CharacterElement,
     ImageElement,
@@ -188,6 +189,38 @@ class TimelineTest(unittest.TestCase):
                     errors(with_section("timeline", gaps)), [(("timeline",), "scene_gap")]
                 )
         self.assertEqual(errors(with_section("timeline", {"line_gap": 0.79})), [])
+
+
+class AlignmentTest(unittest.TestCase):
+    def test_the_language_is_detected_and_bad_takes_start_above_30_percent_by_default(
+        self,
+    ) -> None:
+        self.assertEqual(
+            Project.model_validate(minimal()).alignment,
+            Alignment(language=None, max_word_error_rate=0.3),
+        )
+
+    def test_the_language_is_a_two_letter_code(self) -> None:
+        self.assertEqual(errors(with_section("alignment", {"language": "de"})), [])
+        for language in ("eng", "EN", "e", "e1"):
+            with self.subTest(language=language):
+                self.assertEqual(
+                    errors(with_section("alignment", {"language": language})),
+                    [(("alignment", "language"), "string_pattern_mismatch")],
+                )
+
+    def test_the_word_error_rate_limit_is_between_0_and_1(self) -> None:
+        for rate in (0, 1):
+            with self.subTest(rate=rate):
+                self.assertEqual(
+                    errors(with_section("alignment", {"max_word_error_rate": rate})), []
+                )
+        for outside, kind in ((-0.1, "greater_than_equal"), (1.1, "less_than_equal")):
+            with self.subTest(rate=outside):
+                self.assertEqual(
+                    errors(with_section("alignment", {"max_word_error_rate": outside})),
+                    [(("alignment", "max_word_error_rate"), kind)],
+                )
 
 
 class IdTest(unittest.TestCase):

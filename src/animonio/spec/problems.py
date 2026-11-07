@@ -5,7 +5,13 @@ from typing import TYPE_CHECKING
 
 from animonio.spec.character import FILE_PATTERN, SHA256_PATTERN
 from animonio.spec.engines import URL_PATTERN
-from animonio.spec.models import CHARACTER_REF_PATTERN, ID_PATTERN, NAME_PATTERN, TEXT_PATTERN
+from animonio.spec.models import (
+    CHARACTER_REF_PATTERN,
+    ID_PATTERN,
+    LANGUAGE_PATTERN,
+    NAME_PATTERN,
+    TEXT_PATTERN,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -27,6 +33,7 @@ PATTERN_MESSAGES = {
     CHARACTER_REF_PATTERN: "must name a frozen character version as <id>@v<N>, such as max@v2",
     NAME_PATTERN: "must be one word without spaces",
     TEXT_PATTERN: "must not be blank",
+    LANGUAGE_PATTERN: "must be a two-letter ISO 639-1 language code, such as en",
     SHA256_PATTERN: "must be a SHA-256 digest of 64 lowercase hex digits",
     FILE_PATTERN: "must be a relative path of lowercase names, such as layers/mouth/a.svg",
     URL_PATTERN: "must be a plain http URL without a query, such as http://speech:8000",

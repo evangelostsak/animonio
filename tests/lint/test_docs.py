@@ -34,6 +34,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Timeline": models.Timeline,
         "Characters": models.Character,
         "Music": models.Music,
+        "Alignment": models.Alignment,
         "Captions": models.Captions,
         "Scenes": models.Scene,
         "Lines": models.Line,
@@ -51,7 +52,11 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Model Versions": character.ModelVersion,
         "Manifest": character.Manifest,
     },
-    SPEECH: {"Engines": engines.Engines, "Engine": engines.Engine},
+    SPEECH: {
+        "Engines": engines.Engines,
+        "Engine": engines.Engine,
+        "Transcription": engines.Transcription,
+    },
 }
 ELEMENTS = (models.CharacterElement, models.ImageElement, models.TextElement)
 

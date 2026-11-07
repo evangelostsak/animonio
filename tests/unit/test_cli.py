@@ -18,9 +18,10 @@ from animonio.character.frozen import verify
 from animonio.character.load import load
 from animonio.spec import schema
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
-from tests.unit.speech.fakes import FakeEngine, closed_port
+from tests.unit.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
+WHISPER = "Systran/faster-whisper-tiny.en"
 RESERVED_ARGUMENTS = {"--", "--help", "--version"}
 VALID = """\
 format: {width: 1920, height: 1080, fps: 30}
@@ -81,6 +82,9 @@ class MainTest(unittest.TestCase):
         self.assertIn("schema write the JSON Schema of the project file format", listed)
         self.assertIn("speak speak every line of a project file into its take", listed)
         self.assertIn("timeline lay out every line and scene from the takes", listed)
+        self.assertIn(
+            "captions time every word of every take and write SRT and WebVTT captions", listed
+        )
         self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
@@ -106,6 +110,17 @@ class MainTest(unittest.TestCase):
         self.assertIn("project the project file", described)
         self.assertIn(
             "--work DIR the work directory that holds the takes and the timeline", described
+        )
+        _, captions, _ = run_main(["captions", "--help"])
+        described = words(captions)
+        self.assertTrue(
+            described.startswith("usage: animonio captions [-h] --engines FILE --work DIR project ")
+        )
+        self.assertIn("project the project file", described)
+        self.assertIn("--engines FILE the engines file", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the takes, the timeline, and the captions",
+            described,
         )
 
     def test_character_help_lists_every_action_and_its_arguments(self) -> None:
@@ -369,6 +384,130 @@ class TimelineCommandTest(unittest.TestCase):
         for argv, missing in (
             (["timeline"], "--work, project"),
             (["timeline", "--wo", "w", "p.yml"], "--work"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class CaptionsCommandTest(unittest.TestCase):
+    directory: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        self.project = self.directory / "project.yml"
+        self.project.write_text(VALID, encoding="utf-8")
+        self.work = self.directory / "work"
+        (self.work / "takes").mkdir(parents=True)
+        (self.work / "takes" / "l01.wav").write_bytes(wav((0, 900, -900, 0)))
+        manifest = {"l01": {"take": "takes/l01.wav", "duration": 1.0}}
+        (self.work / "takes.json").write_text(json.dumps(manifest), encoding="utf-8")
+        timeline = {
+            "fps": 30,
+            "frames": 54,
+            "scenes": [
+                {
+                    "id": "intro",
+                    "start": 0,
+                    "end": 54,
+                    "lines": [{"id": "l01", "start": 12, "end": 42}],
+                }
+            ],
+        }
+        (self.work / "timeline.json").write_text(json.dumps(timeline), encoding="utf-8")
+
+    def engines(self, url: str, transcription: str = "{engine: speech, model: whisper}") -> Path:
+        path = self.directory / "engines.yml"
+        path.write_text(
+            f"engines:\n  speech: {{url: '{url}', timeout: 5, models: {{whisper: {WHISPER}}}}}\n"
+            f"transcription: {transcription}\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def command(self, engines: Path) -> tuple[object, str, str]:
+        return run_main(
+            ["captions", "--engines", str(engines), "--work", str(self.work), str(self.project)]
+        )
+
+    def test_captions_are_written_and_transcripts_come_from_the_cache_next_time(self) -> None:
+        written = f"{self.work / 'captions.srt'}, {self.work / 'captions.vtt'}"
+        with FakeEngine(always(Reply(200, verbose((" Hi.", 0.0, 1.0))))) as fake:
+            first = self.command(self.engines(fake.url))
+        self.assertEqual(first, (0, f"{written}: 1 transcribed, 0 from the cache\n", ""))
+        self.assertEqual(
+            (self.work / "captions.srt").read_text(encoding="utf-8"),
+            "1\n00:00:00,400 --> 00:00:01,400\nHi.\n",
+        )
+        again = self.command(self.engines(f"http://127.0.0.1:{closed_port()}"))
+        self.assertEqual(again, (0, f"{written}: 0 transcribed, 1 from the cache\n", ""))
+
+    def test_a_likely_bad_take_is_reported_without_failing_the_run(self) -> None:
+        with FakeEngine(always(Reply(200, verbose((" Bye.", 0.0, 1.0))))) as fake:
+            code, _, stderr = self.command(self.engines(fake.url))
+        self.assertEqual(
+            (code, stderr),
+            (
+                0,
+                (
+                    f"{self.project}: line l01: likely bad take, word error rate 1.00 above 0.30, "
+                    "heard 'Bye.'\n"
+                ),
+            ),
+        )
+
+    def test_engines_file_problems_are_reported_with_the_engines_path(self) -> None:
+        for transcription, problem in (
+            ("null", "transcription: is required to time the words of the takes"),
+            (
+                "{engine: speech, model: large}",
+                "transcription.model: unknown model 'large', expected one of: whisper",
+            ),
+            ("{engine: speech}", "transcription.model: is required"),
+        ):
+            with self.subTest(problem=problem):
+                engines = self.engines("http://speech:8000", transcription)
+                self.assertEqual(self.command(engines), (1, "", f"{engines}: {problem}\n"))
+
+    def test_project_run_and_engine_problems_are_reported_with_the_project_path(self) -> None:
+        url = f"http://127.0.0.1:{closed_port()}"
+        engines = self.engines(url)
+        self.assertEqual(
+            self.command(engines),
+            (
+                1,
+                "",
+                (
+                    f"{self.project}: line l01: transcription at {url}: "
+                    "cannot reach the engine: Connection refused\n"
+                ),
+            ),
+        )
+        (self.work / "timeline.json").unlink()
+        self.assertEqual(
+            self.command(engines),
+            (
+                1,
+                "",
+                (
+                    f"{self.project}: no timeline in {self.work / 'timeline.json'} for l01; "
+                    "run animonio timeline first\n"
+                ),
+            ),
+        )
+        self.project.write_text(VALID.replace("fps: 30", "fps: 0"), encoding="utf-8")
+        self.assertEqual(
+            self.command(engines),
+            (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
+        )
+
+    def test_captions_need_engines_work_and_a_project_and_reject_abbreviations(self) -> None:
+        for argv, missing in (
+            (["captions"], "--engines, --work, project"),
+            (["captions", "--eng", "e.yml", "--work", "w", "p.yml"], "--engines"),
         ):
             with self.subTest(argv=argv):
                 code, _, stderr = run_main(argv)
