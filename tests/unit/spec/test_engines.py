@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from animonio.spec.engines import Engine, Engines
+from animonio.spec.engines import Engine, Engines, Transcription
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 
@@ -86,4 +86,27 @@ class EnginesTest(unittest.TestCase):
     def test_unknown_fields_are_rejected(self) -> None:
         self.assertEqual(
             errors(engine(api_key="x")), [("engines", "speech", "api_key", "extra_forbidden")]
+        )
+
+
+class TranscriptionTest(unittest.TestCase):
+    def test_without_a_transcription_takes_are_not_transcribed(self) -> None:
+        self.assertIsNone(Engines.model_validate(engine()).transcription)
+
+    def test_a_transcription_names_an_engine_and_a_model(self) -> None:
+        document = {**engine(), "transcription": {"engine": "speech", "model": "whisper"}}
+        self.assertEqual(
+            Engines.model_validate(document).transcription,
+            Transcription(engine="speech", model="whisper"),
+        )
+        self.assertEqual(
+            errors({**engine(), "transcription": {}}),
+            [("transcription", "engine", "missing"), ("transcription", "model", "missing")],
+        )
+        self.assertEqual(
+            errors({**engine(), "transcription": {"engine": "Speech", "model": "faster whisper"}}),
+            [
+                ("transcription", "engine", "string_pattern_mismatch"),
+                ("transcription", "model", "string_pattern_mismatch"),
+            ],
         )
