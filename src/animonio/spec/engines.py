@@ -12,7 +12,10 @@ class Engine(Strict):
         str,
         Field(
             pattern=URL_PATTERN,
-            description="Base URL of the engine, which the path /v1/audio/speech is appended to.",
+            description=(
+                "Base URL of the engine, which the API paths such as /v1/audio/speech "
+                "are appended to."
+            ),
         ),
     ]
     timeout: Annotated[
@@ -24,6 +27,13 @@ class Engine(Strict):
     ]
 
 
+class Transcription(Strict):
+    engine: Annotated[Id, Field(description="Id of the engine that transcribes every take.")]
+    model: Annotated[
+        Name, Field(description="Model name, among that engine's models, that transcribes.")
+    ]
+
+
 class Engines(Strict):
     model_config = ConfigDict(title="Animonio engines")
 
@@ -31,3 +41,12 @@ class Engines(Strict):
         dict[Id, Engine],
         Field(min_length=1, description="Speech engines by the id that voices name."),
     ]
+    transcription: Annotated[
+        Transcription | None,
+        Field(
+            description=(
+                "Engine and model that time the words of every take; "
+                "null means animonio captions cannot run."
+            )
+        ),
+    ] = None
