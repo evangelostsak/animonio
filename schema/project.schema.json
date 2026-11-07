@@ -1,6 +1,35 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "Alignment": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO 639-1 code of the narration language, such as en, passed to the transcriber; null lets it detect the language.",
+          "title": "Language"
+        },
+        "max_word_error_rate": {
+          "default": 0.3,
+          "description": "Highest word error rate of a take against its line before it is reported as a likely bad take.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Max Word Error Rate",
+          "type": "number"
+        }
+      },
+      "title": "Alignment",
+      "type": "object"
+    },
     "Captions": {
       "additionalProperties": false,
       "properties": {
@@ -763,6 +792,14 @@
       ],
       "default": null,
       "description": "Background music; null means a voice-only mix."
+    },
+    "alignment": {
+      "$ref": "#/$defs/Alignment",
+      "default": {
+        "language": null,
+        "max_word_error_rate": 0.3
+      },
+      "description": "Transcription of every take into timed script words."
     },
     "captions": {
       "$ref": "#/$defs/Captions",
