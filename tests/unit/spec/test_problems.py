@@ -112,11 +112,13 @@ class DescribeTest(unittest.TestCase):
         document["voices"]["narrator"]["voice"] = "af heart"
         document["characters"] = {"max": {"ref": "max", "voice": "narrator"}}
         document["scenes"][0]["lines"][0]["text"] = " "
+        document["alignment"] = {"language": "eng"}
         self.assertEqual(
             problems(document),
             [
                 "voices.narrator.voice: must be one word without spaces",
                 f"characters.max.ref: {REF_MESSAGE}",
+                "alignment.language: must be a two-letter ISO 639-1 language code, such as en",
                 f"scenes[0].id: {ID_MESSAGE}",
                 "scenes[0].lines[0].text: must not be blank",
             ],
