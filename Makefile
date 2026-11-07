@@ -160,7 +160,7 @@ test-performance: ## Run performance budget tests on this host
 	$(call run_suite,performance)
 
 .PHONY: test-speech
-test-speech: ## Run animonio speak against a real speaches container serving Kokoro (needs Docker)
+test-speech: ## Run animonio speak and captions against a real speaches container serving Kokoro and faster-whisper (needs Docker)
 	$(call run_suite,speech)
 
 .PHONY: build
