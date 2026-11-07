@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import socket
 import struct
 import threading
@@ -52,6 +53,25 @@ def streamed_wav(pcm: bytes) -> bytes:
     )
 
 
+def form(raw: bytes, kind: str) -> dict[str, Any]:
+    boundary = kind.partition("boundary=")[2].encode()
+    fields: dict[str, Any] = {}
+    for part in raw.split(b"--" + boundary)[1:-1]:
+        head, _, value = part.removeprefix(b"\r\n").removesuffix(b"\r\n").partition(b"\r\n\r\n")
+        name = re.search(r'name="([^"]*)"', head.decode())
+        fields[name[1] if name else ""] = value if b"filename=" in head else value.decode()
+    return fields
+
+
+def verbose(*words: tuple[str, float, float]) -> bytes:
+    return json.dumps(
+        {
+            "text": "".join(word for word, _, _ in words),
+            "words": [{"word": word, "start": start, "end": end} for word, start, end in words],
+        }
+    ).encode()
+
+
 def closed_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -80,6 +100,7 @@ class FakeEngine:
     reply: Callable[[dict[str, Any]], Reply] = spoken
     requests: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     content_types: list[str | None] = field(default_factory=list)
+    bodies: list[bytes] = field(default_factory=list)
     released: threading.Event = field(default_factory=threading.Event)
 
     def __post_init__(self) -> None:
@@ -87,9 +108,12 @@ class FakeEngine:
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                kind = self.headers["Content-Type"]
+                body = form(raw, kind) if kind.startswith("multipart/") else json.loads(raw)
                 engine.requests.append((self.path, body))
-                engine.content_types.append(self.headers["Content-Type"])
+                engine.content_types.append(kind)
+                engine.bodies.append(raw)
                 reply = engine.reply(body)
                 if engine.released.wait(reply.delay):
                     return
