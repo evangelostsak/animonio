@@ -11,6 +11,8 @@ from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.freeze import freeze
 from animonio.character.load import load as load_character
+from animonio.lipsync.rhubarb import LipSyncError
+from animonio.lipsync.sync import sync
 from animonio.spec import schema
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
@@ -108,6 +110,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="the work directory that holds the takes, the timeline, and the captions",
     )
     captions.add_argument("project", type=Path, help="the project file")
+    lipsync = strict(
+        commands.add_parser(
+            "lipsync", help="time the mouth shapes of every line a cutout or puppet speaks"
+        )
+    )
+    lipsync.add_argument(
+        "--characters",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the directory that holds the characters",
+    )
+    lipsync.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the takes and the mouth cues",
+    )
+    lipsync.add_argument("project", type=Path, help="the project file")
     add_character_commands(commands)
     return parser
 
@@ -194,12 +216,32 @@ def caption(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def character_problems(error: CharacterError) -> int:
+    sys.stderr.writelines(f"{problem}\n" for problem in error.problems)
+    return 1
+
+
+def lip_sync(arguments: argparse.Namespace) -> int:
+    try:
+        synced = sync(load(arguments.project), arguments.characters, arguments.work)
+    except SpecError as error:
+        return report(arguments.project, error)
+    except CharacterError as error:
+        return character_problems(error)
+    except LipSyncError as error:
+        sys.stderr.write(f"{arguments.project}: {error}\n")
+        return 1
+    sys.stdout.write(
+        f"{synced.directory}: {synced.analysed} analysed, {synced.cached} from the cache\n"
+    )
+    return 0
+
+
 def character(arguments: argparse.Namespace) -> int:
     try:
         found = load_character(arguments.characters, arguments.id)
     except CharacterError as error:
-        sys.stderr.writelines(f"{problem}\n" for problem in error.problems)
-        return 1
+        return character_problems(error)
     if arguments.action == "sheet":
         textfile.write(arguments.output, sheet.render(found))
     elif arguments.action == "freeze":
@@ -216,6 +258,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "speak": speak_lines,
     "timeline": lay_out,
     "captions": caption,
+    "lipsync": lip_sync,
     "character": character,
 }
 
