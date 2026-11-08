@@ -11,6 +11,22 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
+FROM base AS rhubarb
+ARG RHUBARB_VERSION=1.14.0
+ARG RHUBARB_SHA256=a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667
+ARG RHUBARB_RELEASE=Rhubarb-Lip-Sync-${RHUBARB_VERSION}-Linux
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl unzip \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL --output /tmp/rhubarb.zip \
+    "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v${RHUBARB_VERSION}/${RHUBARB_RELEASE}.zip" \
+ && printf '%s  %s\n' "${RHUBARB_SHA256}" /tmp/rhubarb.zip > /tmp/rhubarb.sha256 \
+ && sha256sum --check --strict /tmp/rhubarb.sha256 \
+ && unzip -q /tmp/rhubarb.zip "${RHUBARB_RELEASE}/rhubarb" "${RHUBARB_RELEASE}/res/*" \
+    "${RHUBARB_RELEASE}/LICENSE.md" -d /tmp \
+ && mv "/tmp/${RHUBARB_RELEASE}" /opt/rhubarb
+
 FROM base AS python
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
@@ -37,13 +53,14 @@ RUN /opt/venv/bin/ansible-galaxy collection install --requirements-file requirem
 FROM base AS app
 # hadolint ignore=DL3008
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg libstdc++6 \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 animonio \
  && useradd --system --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin animonio
 COPY --from=python /opt/python /opt/python
 COPY --from=app-build /opt/venv /opt/venv
-ENV PATH=/opt/venv/bin:$PATH \
+COPY --from=rhubarb /opt/rhubarb /opt/rhubarb
+ENV PATH=/opt/venv/bin:/opt/rhubarb:$PATH \
     HYPERFRAMES_NO_TELEMETRY=1 \
     DO_NOT_TRACK=1
 USER 10001:10001
