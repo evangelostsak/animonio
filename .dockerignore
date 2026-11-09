@@ -1,6 +1,8 @@
 *
 !LICENSE
 !README.md
+!package-lock.json
+!package.json
 !pyproject.toml
 !requirements.yml
 !src/
