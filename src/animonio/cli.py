@@ -6,19 +6,21 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from animonio import __version__, textfile
-from animonio.captions.build import build
 from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.freeze import freeze
 from animonio.character.load import load as load_character
-from animonio.lipsync.rhubarb import LipSyncError
-from animonio.lipsync.sync import sync
 from animonio.spec import schema
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
-from animonio.speech.client import SpeechError
-from animonio.speech.speak import speak
-from animonio.timeline.layout import TimelineError, write
+from animonio.stages.captions.build import build
+from animonio.stages.compose.build import compose
+from animonio.stages.compose.inputs import ComposeError
+from animonio.stages.lipsync.rhubarb import LipSyncError
+from animonio.stages.lipsync.sync import sync
+from animonio.stages.speech.client import SpeechError
+from animonio.stages.speech.speak import speak
+from animonio.stages.timeline.layout import TimelineError, write
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -130,6 +132,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="the work directory that holds the takes and the mouth cues",
     )
     lipsync.add_argument("project", type=Path, help="the project file")
+    composer = strict(
+        commands.add_parser(
+            "compose", help="write the HTML composition that the renderer turns into frames"
+        )
+    )
+    composer.add_argument(
+        "--characters",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the directory that holds the characters",
+    )
+    composer.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the timeline, the cues, and the composition",
+    )
+    composer.add_argument("project", type=Path, help="the project file")
     add_character_commands(commands)
     return parser
 
@@ -237,6 +259,21 @@ def lip_sync(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def composition(arguments: argparse.Namespace) -> int:
+    project = arguments.project
+    try:
+        composed = compose(load(project), project.parent, arguments.characters, arguments.work)
+    except SpecError as error:
+        return report(project, error)
+    except CharacterError as error:
+        return character_problems(error)
+    except (TimelineError, ComposeError) as error:
+        sys.stderr.write(f"{project}: {error}\n")
+        return 1
+    sys.stdout.write(f"{composed.directory}: {composed.frames} frames at {composed.fps} fps\n")
+    return 0
+
+
 def character(arguments: argparse.Namespace) -> int:
     try:
         found = load_character(arguments.characters, arguments.id)
@@ -259,6 +296,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "timeline": lay_out,
     "captions": caption,
     "lipsync": lip_sync,
+    "compose": composition,
     "character": character,
 }
 
