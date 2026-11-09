@@ -7,7 +7,7 @@ from pathlib import Path
 from animonio.character.freeze import freeze
 from animonio.character.layers import REQUIRED
 from animonio.character.load import load
-from animonio.lipsync.rhubarb import VERSION
+from animonio.stages.lipsync.rhubarb import VERSION
 from tests.image.containers import image, mounted
 from tests.unit.character.drawings import definition, write_character
 
