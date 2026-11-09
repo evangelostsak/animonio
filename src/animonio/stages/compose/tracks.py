@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from animonio.stages.compose.motion import ENTERS, EXITS, HIDDEN, REST, SECONDS, State
+from animonio.stages.compose.schedule import Schedule, breath
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+type Keys[V] = list[tuple[int, V]]
+
+BODY = "body"
+EYES_OPEN = "eyes-open"
+EYES_CLOSED = "eyes-closed"
+RESTING_MOUTHS = ("mouth/x", "mouth/a")
+
+
+@dataclass(frozen=True)
+class Video:
+    fps: int
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class Spoken:
+    start: int
+    end: int
+    shapes: tuple[tuple[float, str], ...]
+
+
+def steps[V](keys: Iterable[tuple[int, V]]) -> Keys[V]:
+    latest = dict(keys)
+    kept: Keys[V] = []
+    for frame in sorted(latest):
+        if not kept or kept[-1][1] != latest[frame]:
+            kept.append((frame, latest[frame]))
+    return kept
+
+
+def placed(state: State, video: Video) -> list[float]:
+    # Exception: adding 0.0 turns -0.0 into 0.0, so offsets never print as "-0.0".
+    return [
+        round(state.opacity, 4),
+        round(state.x * video.width, 2) + 0.0,
+        round(state.y * video.height, 2) + 0.0,
+        round(state.scale, 4),
+    ]
+
+
+def motion(
+    start: int, end: int, enter: str | None, leave: str | None, video: Video
+) -> Keys[list[float]]:
+    span = min(round(SECONDS * video.fps), (end - start) // 2)
+    keys = [(0, HIDDEN), (start, REST)]
+    if enter is not None:
+        keys += [(start + index, ENTERS[enter]((index + 1) / span)) for index in range(span)]
+    if leave is not None:
+        keys += [(end - span + index, EXITS[leave](index / span)) for index in range(span)]
+    keys.append((end, HIDDEN))
+    return steps((frame, placed(state, video)) for frame, state in keys)
+
+
+def pose_layer(pose: str | None) -> str:
+    return BODY if pose is None else f"poses/{pose}"
+
+
+def poses(first: str | None, switches: Iterable[tuple[int, str | None]]) -> Keys[str]:
+    return steps([(0, pose_layer(first)), *((frame, pose_layer(pose)) for frame, pose in switches)])
+
+
+def eyes(timing: Schedule) -> Keys[str]:
+    keys = [(0, EYES_OPEN)]
+    for closed, opened in timing.blinks:
+        keys += [(closed, EYES_CLOSED), (opened, EYES_OPEN)]
+    return steps(keys)
+
+
+def resting_mouth(layers: Iterable[str]) -> str:
+    return next(mouth for mouth in RESTING_MOUTHS if mouth in layers)
+
+
+def mouth_layer(shape: str) -> str:
+    return f"mouth/{shape.lower()}"
+
+
+def mouths(lines: Sequence[Spoken], rest: str, fps: int) -> Keys[str]:
+    keys = [(0, rest)]
+    for line in lines:
+        keys += [
+            (line.start + round(start * fps), mouth_layer(shape)) for start, shape in line.shapes
+        ]
+        keys.append((line.end, rest))
+    return steps(keys)
+
+
+def breathing(timing: Schedule, start: int, end: int, fps: int) -> Keys[float]:
+    return steps(
+        [(0, 1.0), *((frame, round(breath(timing, frame, fps), 4)) for frame in range(start, end))]
+    )
