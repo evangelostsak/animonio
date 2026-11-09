@@ -6,10 +6,10 @@ from typing import Any
 from animonio.spec.engines import Engines
 from animonio.spec.models import Project, Voice
 from animonio.spec.problems import Problem, SpecError
-from animonio.speech import audio
-from animonio.speech.client import SpeechError
-from animonio.speech.speak import engine_problems, key, speak
-from tests.unit.speech.fakes import FakeEngine, Reply, always, closed_port, wav
+from animonio.stages.speech import audio
+from animonio.stages.speech.client import SpeechError
+from animonio.stages.speech.speak import engine_problems, key, speak
+from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, wav
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 LOUD = (0, 0, 900, 0, 0, 0, 0, -900, 0)
