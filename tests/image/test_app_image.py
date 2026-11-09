@@ -1,6 +1,7 @@
 import unittest
 
 from animonio import __version__
+from animonio.lipsync.rhubarb import NAME, VERSION
 from tests.image.containers import image, run
 
 
@@ -24,6 +25,11 @@ class AppImageTest(unittest.TestCase):
         result = run(self.image_name, "ffmpeg", "-hide_banner", "-version")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("ffmpeg version "))
+
+    def test_rhubarb_is_the_release_lip_sync_needs(self) -> None:
+        result = run(self.image_name, "rhubarb", "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), f"{NAME} version {VERSION}")
 
     def test_runs_as_the_unprivileged_animonio_user(self) -> None:
         result = run(self.image_name, "id")

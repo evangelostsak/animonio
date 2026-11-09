@@ -3,9 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from animonio.character.errors import FileProblem, file_problem
+from animonio.character.errors import CharacterError, FileProblem, file_problem
 from animonio.character.freeze import MANIFEST, freeze
-from animonio.character.frozen import read_manifest, verify
+from animonio.character.frozen import load_version, read_manifest, verify
 from animonio.character.load import load
 from animonio.spec.problems import Problem
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
@@ -121,3 +121,29 @@ class VerifyTest(FrozenTest):
     def test_directories_are_not_unlisted_files(self) -> None:
         (self.version / "layers" / "empty").mkdir()
         self.assertEqual(verify(self.store, "max@v1"), [])
+
+
+class LoadVersionTest(FrozenTest):
+    def test_a_verified_version_is_loaded_from_its_own_files(self) -> None:
+        frozen = load(self.store, "max").definition
+        (self.store / "max" / "character.yml").write_text("kind: changed\n", encoding="utf-8")
+        character = load_version(self.store, "max@v1")
+        self.assertEqual((character.id, character.directory), ("max", self.version))
+        self.assertEqual(character.definition, frozen)
+        self.assertEqual(
+            character.layers,
+            {name: self.version / "layers" / f"{name}.svg" for name in EVERY_LAYER},
+        )
+
+    def test_a_version_that_fails_verification_is_not_loaded(self) -> None:
+        self.writable("layers/head.svg").write_bytes(b"<svg/>")
+        with self.assertRaises(CharacterError) as raised:
+            load_version(self.store, "max@v1")
+        self.assertEqual(
+            raised.exception.problems,
+            [
+                file_problem(
+                    self.version / "layers/head.svg", "no longer matches its hash in manifest.yml"
+                )
+            ],
+        )

@@ -5,8 +5,10 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from animonio.character.errors import file_problem, located
+from animonio.character import layers
+from animonio.character.errors import CharacterError, file_problem, located
 from animonio.character.freeze import MANIFEST, digest
+from animonio.character.load import DEFINITION, Character, definition
 from animonio.spec.character import Manifest
 from animonio.spec.load import parse
 from animonio.spec.models import CHARACTER_REF_PATTERN
@@ -55,3 +57,14 @@ def verify(store: Path, ref: str) -> list[FileProblem]:
         and extra.relative_to(directory).as_posix() not in manifest.files
     ]
     return problems
+
+
+def load_version(store: Path, ref: str) -> Character:
+    problems = verify(store, ref)
+    if problems:
+        raise CharacterError(problems)
+    character_id, number = ref.split("@v")
+    directory = store / character_id / f"v{number}"
+    character = definition(directory / DEFINITION)
+    found, _ = layers.find(directory, character.layer_format)
+    return Character(character_id, directory, character, found)

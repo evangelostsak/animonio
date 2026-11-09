@@ -14,10 +14,12 @@ from hypothesis import strategies as st
 
 from animonio import __version__, cli
 from animonio.character import sheet
+from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
 from animonio.character.load import load
 from animonio.spec import schema
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.lipsync.fakes import FakeRhubarb, absent, answer
 from tests.unit.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
@@ -85,6 +87,9 @@ class MainTest(unittest.TestCase):
         self.assertIn(
             "captions time every word of every take and write SRT and WebVTT captions", listed
         )
+        self.assertIn(
+            "lipsync time the mouth shapes of every line a cutout or puppet speaks", listed
+        )
         self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
@@ -121,6 +126,18 @@ class MainTest(unittest.TestCase):
         self.assertIn(
             "--work DIR the work directory that holds the takes, the timeline, and the captions",
             described,
+        )
+        _, lipsync, _ = run_main(["lipsync", "--help"])
+        described = words(lipsync)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio lipsync [-h] --characters DIR --work DIR project "
+            )
+        )
+        self.assertIn("project the project file", described)
+        self.assertIn("--characters DIR the directory that holds the characters", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the takes and the mouth cues", described
         )
 
     def test_character_help_lists_every_action_and_its_arguments(self) -> None:
@@ -508,6 +525,81 @@ class CaptionsCommandTest(unittest.TestCase):
         for argv, missing in (
             (["captions"], "--engines, --work, project"),
             (["captions", "--eng", "e.yml", "--work", "w", "p.yml"], "--engines"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class LipsyncCommandTest(unittest.TestCase):
+    directory: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        self.store = self.directory / "characters"
+        write_character(self.store, "max", definition(), EVERY_LAYER)
+        freeze(load(self.store, "max"))
+        self.project = self.directory / "project.yml"
+        self.project.write_text(
+            VALID.replace("voice: narrator, text", "speaker: max, text")
+            + "characters:\n  max: {ref: max@v1, voice: narrator}\n",
+            encoding="utf-8",
+        )
+        self.work = self.directory / "work"
+        (self.work / "takes").mkdir(parents=True)
+        (self.work / "takes" / "l01.wav").write_bytes(b"take")
+        self.fake = FakeRhubarb(self.directory / "bin")
+        self.fake.plan(default=answer((0.0, 0.5, "X")))
+
+    def command(self) -> tuple[object, str, str]:
+        return run_main(
+            [
+                "lipsync",
+                "--characters",
+                str(self.store),
+                "--work",
+                str(self.work),
+                str(self.project),
+            ]
+        )
+
+    def test_mouth_cues_are_written_and_come_from_the_cache_next_time(self) -> None:
+        cues = self.work / "cues"
+        with self.fake:
+            self.assertEqual(self.command(), (0, f"{cues}: 1 analysed, 0 from the cache\n", ""))
+        self.assertEqual(
+            json.loads((cues / "l01.json").read_text(encoding="utf-8"))["cues"],
+            [{"start": 0.0, "end": 0.5, "shape": "X"}],
+        )
+        with absent(self.directory / "empty"):
+            self.assertEqual(self.command(), (0, f"{cues}: 0 analysed, 1 from the cache\n", ""))
+
+    def test_project_character_and_rhubarb_problems_are_reported(self) -> None:
+        (self.work / "takes" / "l01.wav").write_bytes(b"another take")
+        with absent(self.directory / "empty"):
+            self.assertEqual(
+                self.command(),
+                (1, "", f"{self.project}: cannot run rhubarb: No such file or directory\n"),
+            )
+        version = self.store / "max" / "v1"
+        (version / "manifest.yml").unlink()
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{version / 'manifest.yml'}: cannot be read: No such file or directory\n"),
+        )
+        self.project.write_text(VALID.replace("fps: 30", "fps: 0"), encoding="utf-8")
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
+        )
+
+    def test_lipsync_needs_characters_work_and_a_project_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["lipsync"], "--characters, --work, project"),
+            (["lipsync", "--char", "c", "--work", "w", "p.yml"], "--characters"),
         ):
             with self.subTest(argv=argv):
                 code, _, stderr = run_main(argv)
