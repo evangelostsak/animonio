@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from animonio import textfile
-from animonio.captions import cues
-from animonio.captions.align import align
 from animonio.spec.checks import unknown
 from animonio.spec.problems import Problem, SpecError
-from animonio.speech.client import SpeechError, heard, transcribe
-from animonio.speech.speak import TAKES, store
-from animonio.timeline.layout import TIMELINE, TimelineError, durations
+from animonio.stages.captions import cues
+from animonio.stages.captions.align import align
+from animonio.stages.speech.client import SpeechError, heard, transcribe
+from animonio.stages.speech.speak import TAKES, store
+from animonio.stages.timeline.layout import TIMELINE, TimelineError, durations
 
 if TYPE_CHECKING:
     from pathlib import Path
