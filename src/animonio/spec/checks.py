@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from animonio.spec.models import CharacterElement, ImageElement
 from animonio.spec.problems import Problem
+from animonio.stages.compose.motion import ENTERS, EXITS
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -20,6 +21,12 @@ def unknown(path: str, kind: str, name: str | None, known: Collection[str]) -> l
     return [Problem(path, f"unknown {kind} {name!r}, expected one of: {listed}")]
 
 
+def animations(path: str, enter: str | None, leave: str | None) -> list[Problem]:
+    return unknown(f"{path}.enter", "enter animation", enter, ENTERS) + unknown(
+        f"{path}.exit", "exit animation", leave, EXITS
+    )
+
+
 def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]:
     problems = unknown(f"{path}.background", "asset", scene.background, project.assets)
     for index, line in enumerate(scene.lines):
@@ -33,8 +40,11 @@ def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]
             problems += unknown(
                 f"{at}.character", "character", element.character, project.characters
             )
+            for switch in element.poses:
+                problems += unknown(f"{at}.poses.{switch}", "line", switch, order)
         if isinstance(element, ImageElement):
             problems += unknown(f"{at}.asset", "asset", element.asset, project.assets)
+        problems += animations(at, element.enter, element.exit)
         problems += unknown(f"{at}.from_line", "line", element.from_line, order)
         problems += unknown(f"{at}.until_line", "line", element.until_line, order)
         first, last = element.from_line, element.until_line
@@ -49,6 +59,7 @@ def references(project: Project) -> list[Problem]:
         problems += unknown(f"characters.{name}.voice", "voice", character.voice, project.voices)
     if project.music is not None:
         problems += unknown("music.asset", "asset", project.music.asset, project.assets)
+    problems += animations("captions", project.captions.enter, project.captions.exit)
     for index, scene in enumerate(project.scenes):
         problems += scene_references(project, f"scenes[{index}]", scene)
     return problems

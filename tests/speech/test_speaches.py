@@ -10,11 +10,11 @@ from pathlib import Path
 
 import yaml
 
-from animonio.captions.align import script_words
 from animonio.spec.load import load
-from animonio.speech import audio
+from animonio.stages.captions.align import script_words
+from animonio.stages.speech import audio
 from tests.repository import ROOT
-from tests.unit.speech.fakes import closed_port
+from tests.unit.stages.speech.fakes import closed_port
 
 CONSOLE_SCRIPT = Path(sys.executable).parent / "animonio"
 ROLE_VARS = ROOT / "roles" / "animonio" / "vars" / "main.yml"

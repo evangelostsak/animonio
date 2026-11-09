@@ -1,7 +1,7 @@
 import unittest
 
 from animonio import __version__
-from animonio.lipsync.rhubarb import NAME, VERSION
+from animonio.stages.lipsync.rhubarb import NAME, VERSION
 from tests.image.containers import image, run
 
 

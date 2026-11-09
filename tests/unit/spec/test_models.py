@@ -349,11 +349,23 @@ class CaptionsTest(unittest.TestCase):
     def test_burn_in_is_a_boolean(self) -> None:
         project = Project.model_validate(with_section("captions", {"burn_in": True}))
         self.assertEqual(
-            project.captions, Captions(burn_in=True, max_chars_per_line=42, max_lines_per_cue=2)
+            project.captions,
+            Captions(
+                burn_in=True, max_chars_per_line=42, max_lines_per_cue=2, enter=None, exit=None
+            ),
         )
         self.assertEqual(
             errors(with_section("captions", {"burn_in": "yes"})),
             [(("captions", "burn_in"), "bool_type")],
+        )
+
+    def test_burned_in_captions_name_their_animations_by_id(self) -> None:
+        captions = {"enter": "fade-in", "exit": "fade-out"}
+        project = Project.model_validate(with_section("captions", captions))
+        self.assertEqual((project.captions.enter, project.captions.exit), ("fade-in", "fade-out"))
+        self.assertEqual(
+            errors(with_section("captions", {"enter": "Fade In"})),
+            [(("captions", "enter"), "string_pattern_mismatch")],
         )
 
 
@@ -382,6 +394,7 @@ class ElementTest(unittest.TestCase):
                 type="character",
                 character="max",
                 pose=None,
+                poses={},
                 x=0.5,
                 y=0.5,
                 enter=None,
@@ -389,6 +402,32 @@ class ElementTest(unittest.TestCase):
                 from_line=None,
                 until_line=None,
             ),
+        )
+
+    def test_a_character_switches_poses_by_line_id_or_back_to_its_default(self) -> None:
+        poses = {"l01": "wave", "l02": None}
+        element = (
+            Project.model_validate(
+                with_element({"type": "character", "character": "max", "poses": poses})
+            )
+            .scenes[0]
+            .elements[0]
+        )
+        self.assertEqual(element, CharacterElement(type="character", character="max", poses=poses))
+        self.assertEqual(
+            errors(
+                with_element({"type": "character", "character": "max", "poses": {"L1": "Wave"}})
+            ),
+            [
+                (
+                    ("scenes", 0, "elements", 0, "character", "poses", "L1", "[key]"),
+                    "string_pattern_mismatch",
+                ),
+                (
+                    ("scenes", 0, "elements", 0, "character", "poses", "L1"),
+                    "string_pattern_mismatch",
+                ),
+            ],
         )
 
     def test_position_is_a_fraction_of_the_frame(self) -> None:
