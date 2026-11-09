@@ -4,7 +4,10 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from animonio.captions.build import (
+from animonio.spec.engines import Engines, Transcription
+from animonio.spec.models import Project
+from animonio.spec.problems import Problem, SpecError
+from animonio.stages.captions.build import (
     BadTake,
     Captioned,
     build,
@@ -13,12 +16,9 @@ from animonio.captions.build import (
     milliseconds,
     transcription_problems,
 )
-from animonio.spec.engines import Engines, Transcription
-from animonio.spec.models import Project
-from animonio.spec.problems import Problem, SpecError
-from animonio.speech.client import SpeechError
-from animonio.timeline.layout import TimelineError
-from tests.unit.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
+from animonio.stages.speech.client import SpeechError
+from animonio.stages.timeline.layout import TimelineError
+from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 WHISPER = "Systran/faster-whisper-tiny.en"
