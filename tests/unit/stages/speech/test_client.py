@@ -3,8 +3,15 @@ import unittest
 from typing import Any
 
 from animonio.spec.engines import Engine
-from animonio.speech.client import Heard, SpeechError, heard, reason, synthesize, transcribe
-from tests.unit.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
+from animonio.stages.speech.client import (
+    Heard,
+    SpeechError,
+    heard,
+    reason,
+    synthesize,
+    transcribe,
+)
+from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
 
 MODEL = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 WHISPER = "Systran/faster-whisper-tiny.en"
