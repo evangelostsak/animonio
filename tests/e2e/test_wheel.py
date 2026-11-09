@@ -35,6 +35,19 @@ class WheelTest(unittest.TestCase):
         self.assertIn("animonio/py.typed", names)
         self.assertFalse(any(name.startswith("tests/") for name in names))
 
+    def test_wheel_ships_the_composition_sources_and_the_font(self) -> None:
+        names = set(zipfile.ZipFile(self.wheel).namelist())
+        static = "animonio/stages/compose/static"
+        for name in (
+            "index.html",
+            "composition.css",
+            "player.js",
+            "fonts/noto-sans-regular.ttf",
+            "fonts/ofl.txt",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(f"{static}/{name}", names)
+
     def test_wheel_installs_with_the_locked_dependencies_and_runs(self) -> None:
         environment = Path(self.workspace.name) / "venv"
         requirements = Path(self.workspace.name) / "requirements.txt"
