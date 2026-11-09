@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from animonio import textfile
 from animonio.character.frozen import load_version
 from animonio.character.layers import EXTENDED_MOUTHS
-from animonio.lipsync.rhubarb import (
+from animonio.stages.lipsync.rhubarb import (
     RECOGNIZER,
     VERSION,
     LipSyncError,
@@ -16,7 +16,7 @@ from animonio.lipsync.rhubarb import (
     check_version,
     mouth_cues,
 )
-from animonio.speech.speak import TAKES, store
+from animonio.stages.speech.speak import TAKES, store
 
 if TYPE_CHECKING:
     from pathlib import Path
