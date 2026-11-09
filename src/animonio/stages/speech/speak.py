@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, cast
 from animonio import textfile
 from animonio.spec.checks import unknown
 from animonio.spec.problems import SpecError
-from animonio.speech import audio
-from animonio.speech.audio import AudioError
-from animonio.speech.client import SpeechError, synthesize
+from animonio.stages.speech import audio
+from animonio.stages.speech.audio import AudioError
+from animonio.stages.speech.client import SpeechError, synthesize
 
 if TYPE_CHECKING:
     from pathlib import Path
