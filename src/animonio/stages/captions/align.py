@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from animonio.speech.client import Heard
+    from animonio.stages.speech.client import Heard
 
 
 @dataclass(frozen=True)
