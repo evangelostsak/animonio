@@ -3,7 +3,7 @@ import unittest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from animonio.captions.align import (
+from animonio.stages.captions.align import (
     Aligned,
     Word,
     align,
@@ -12,7 +12,7 @@ from animonio.captions.align import (
     script_words,
     spread,
 )
-from animonio.speech.client import Heard
+from animonio.stages.speech.client import Heard
 
 TEXT = st.lists(
     st.text(alphabet="abcXYZ,.!?-'", min_size=1, max_size=8), min_size=1, max_size=8
