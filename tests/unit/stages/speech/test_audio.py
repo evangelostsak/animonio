@@ -7,8 +7,8 @@ import wave
 from hypothesis import given
 from hypothesis import strategies as st
 
-from animonio.speech.audio import Audio, AudioError, decode, encode, trim
-from tests.unit.speech.fakes import RATE, pcm_wav, streamed_wav, wav
+from animonio.stages.speech.audio import Audio, AudioError, decode, encode, trim
+from tests.unit.stages.speech.fakes import RATE, pcm_wav, streamed_wav, wav
 
 PCM_FLOAT = struct.pack("<HHIIHH", 3, 1, RATE, RATE * 4, 4, 32)
 
