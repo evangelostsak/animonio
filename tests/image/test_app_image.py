@@ -1,7 +1,10 @@
+import hashlib
 import unittest
 
 from animonio import __version__
+from animonio.stages.compose.glyphs import FONT
 from animonio.stages.lipsync.rhubarb import NAME, VERSION
+from animonio.stages.render.hyperframes import VERSION as HYPERFRAMES
 from tests.image.containers import image, run
 
 
@@ -31,13 +34,46 @@ class AppImageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), f"{NAME} version {VERSION}")
 
+    def test_node_is_the_pinned_release(self) -> None:
+        result = run(self.image_name, "node", "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "v24.22.2\n")
+
+    def test_hyperframes_is_the_release_the_renderer_needs(self) -> None:
+        result = run(self.image_name, "hyperframes", "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), HYPERFRAMES)
+
+    def test_hyperframes_renders_with_the_pinned_chrome_headless_shell(self) -> None:
+        browser = run(self.image_name, "printenv", "HYPERFRAMES_BROWSER_PATH").stdout.strip()
+        self.assertEqual(browser, "/opt/chrome/chrome-headless-shell")
+        result = run(self.image_name, browser, "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "Google Chrome for Testing 152.0.7977.30")
+
+    def test_compositions_draw_text_with_the_bundled_font(self) -> None:
+        digest = "import hashlib; print(hashlib.sha256(FONT.read_bytes()).hexdigest())"
+        result = run(
+            self.image_name,
+            "python",
+            "-c",
+            f"from animonio.stages.compose.glyphs import FONT; {digest}",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), hashlib.sha256(FONT.read_bytes()).hexdigest())
+
     def test_runs_as_the_unprivileged_animonio_user(self) -> None:
         result = run(self.image_name, "id")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("uid=10001(animonio) gid=10001(animonio) "))
 
-    def test_telemetry_is_disabled(self) -> None:
-        for variable in ("HYPERFRAMES_NO_TELEMETRY", "DO_NOT_TRACK"):
+    def test_telemetry_and_self_updates_are_disabled(self) -> None:
+        for variable in (
+            "HYPERFRAMES_NO_TELEMETRY",
+            "DO_NOT_TRACK",
+            "HYPERFRAMES_NO_UPDATE_CHECK",
+            "HYPERFRAMES_NO_AUTO_INSTALL",
+        ):
             with self.subTest(variable=variable):
                 self.assertEqual(run(self.image_name, "printenv", variable).stdout, "1\n")
 
