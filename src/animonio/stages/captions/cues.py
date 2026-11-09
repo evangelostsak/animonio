@@ -4,7 +4,7 @@ import itertools
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from animonio.captions.align import Word
+from animonio.stages.captions.align import Word
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
