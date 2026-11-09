@@ -17,9 +17,10 @@
 
   const nodes = data.nodes.map((node) => {
     const element = document.getElementById(node.id);
+    const layers = [...element.querySelectorAll("[data-slot]")];
     const slots = Object.entries(node.slots ?? {}).map(([slot, keys]) => [
       keys,
-      [...element.querySelectorAll(`[data-slot="${slot}"]`)],
+      layers.filter((layer) => layer.dataset.slot === slot),
     ]);
     return { node, element, slots, rig: element.querySelector(".rig") };
   });
@@ -34,7 +35,7 @@
       for (const [keys, layers] of slots) {
         const shown = at(keys, frame);
         for (const layer of layers) {
-          layer.hidden = layer.dataset.layer !== shown;
+          layer.hidden = layer.dataset.part !== shown;
         }
       }
       if (node.breath) {

@@ -1,0 +1,9 @@
+{
+  "name": "animonio-renderer",
+  "private": true,
+  "description": "The HyperFrames CLI that the app image renders compositions with",
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "hyperframes": "0.9.26"
+  }
+}

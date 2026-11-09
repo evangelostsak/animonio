@@ -21,6 +21,7 @@ from animonio.spec import schema
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.stages.compose.studio import Studio, document
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
+from tests.unit.stages.render.fakes import Answer, FakeHyperFrames, progress
 from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
@@ -94,6 +95,7 @@ class MainTest(unittest.TestCase):
         self.assertIn(
             "compose write the HTML composition that the renderer turns into frames", listed
         )
+        self.assertIn("video render the composition into a silent H.264 video", listed)
         self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
@@ -154,6 +156,19 @@ class MainTest(unittest.TestCase):
         self.assertIn("--characters DIR the directory that holds the characters", described)
         self.assertIn(
             "--work DIR the work directory that holds the timeline, the cues, and the composition",
+            described,
+        )
+        _, video, _ = run_main(["video", "--help"])
+        described = words(video)
+        self.assertTrue(
+            described.startswith("usage: animonio video [-h] --workers N --work DIR project ")
+        )
+        self.assertIn("project the project file", described)
+        self.assertIn(
+            "--workers N the number of browsers that render frames in parallel", described
+        )
+        self.assertIn(
+            "--work DIR the work directory that holds the timeline, the composition, and the video",
             described,
         )
 
@@ -677,6 +692,72 @@ class ComposeCommandTest(unittest.TestCase):
         for argv, missing in (
             (["compose"], "--characters, --work, project"),
             (["compose", "--char", "c", "--work", "w", "p.yml"], "--characters"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class VideoCommandTest(unittest.TestCase):
+    studio: Studio
+    fake: FakeHyperFrames
+
+    def setUp(self) -> None:
+        self.studio = Studio()
+        self.addCleanup(self.studio.workspace.cleanup)
+        self.studio.project(document())
+        self.project = self.studio.source / "project.yml"
+        composition = self.studio.work / "composition"
+        composition.mkdir()
+        (composition / "index.html").write_text("<html></html>", encoding="utf-8")
+        self.fake = self.enterContext(FakeHyperFrames(self.studio.work.parent / "bin"))
+
+    def command(self, workers: str) -> tuple[object, str, str]:
+        return run_main(
+            ["video", "--workers", workers, "--work", str(self.studio.work), str(self.project)]
+        )
+
+    def test_the_video_is_rendered_with_progress_by_the_configured_workers(self) -> None:
+        stdout = progress("capture", 40, 80) + progress("capture", 80, 80)
+        self.fake.plan(render=Answer(stdout, "", 0))
+        video = self.studio.work / "video.mp4"
+        reported = "".join(f"{self.project}: {done} of 80 frames rendered\n" for done in (40, 80))
+        self.assertEqual(self.command("4"), (0, f"{video}: 80 frames at 10 fps\n", reported))
+        render = self.fake.calls[1]
+        self.assertEqual(render["cache"], str(self.studio.work / "cache" / "hyperframes"))
+        self.assertEqual(render["arguments"][8:10], ["--workers", "4"])
+
+    def test_project_timeline_and_renderer_problems_are_reported(self) -> None:
+        self.fake.plan(render=Answer("", "Render failed: lint\n", 1))
+        failed = "hyperframes exited with status 1: Render failed: lint"
+        self.assertEqual(self.command("1"), (1, "", f"{self.project}: {failed}\n"))
+        timeline = self.studio.work / "timeline.json"
+        timeline.unlink()
+        self.assertEqual(
+            self.command("1"),
+            (1, "", f"{self.project}: no timeline at {timeline}; run animonio timeline first\n"),
+        )
+        self.project.write_text(VALID.replace("fps: 30", "fps: 0"), encoding="utf-8")
+        self.assertEqual(
+            self.command("1"),
+            (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
+        )
+
+    def test_workers_must_be_a_whole_number_above_zero(self) -> None:
+        for workers in ("0", "-2", "two", "1.5", ""):
+            with self.subTest(workers=workers):
+                code, stdout, stderr = self.command(workers)
+                self.assertEqual((code, stdout), (2, ""))
+                self.assertIn(
+                    f"argument --workers: {workers!r} is not a whole number above 0", stderr
+                )
+        self.assertEqual(self.fake.calls, [])
+
+    def test_video_needs_workers_work_and_a_project_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["video"], "--workers, --work, project"),
+            (["video", "--work", "w", "--worker", "2", "p.yml"], "--workers"),
         ):
             with self.subTest(argv=argv):
                 code, _, stderr = run_main(argv)

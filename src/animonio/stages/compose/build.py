@@ -187,7 +187,7 @@ def character_part(context: Context, spot: Spot, element: CharacterElement) -> P
     for name, slot in stack:
         published = f"{folder}/{name}.{character.definition.layer_format}"
         files[published] = character.layers[name]
-        switched = "" if slot is None else f' data-slot="{slot}" data-layer="{name}"'
+        switched = "" if slot is None else f' data-slot="{slot}" data-part="{name}"'
         images.append(f'<img class="layer"{switched} src="{published}" alt="">')
     canvas = character.definition.canvas
     markup = (

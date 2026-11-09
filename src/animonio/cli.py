@@ -18,6 +18,9 @@ from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.lipsync.rhubarb import LipSyncError
 from animonio.stages.lipsync.sync import sync
+from animonio.stages.render.hyperframes import HyperFrames
+from animonio.stages.render.port import RenderError
+from animonio.stages.render.video import CACHE, render
 from animonio.stages.speech.client import SpeechError
 from animonio.stages.speech.speak import speak
 from animonio.stages.timeline.layout import TimelineError, write
@@ -31,6 +34,13 @@ DESCRIPTION = "Render animated videos with text-to-speech narration from a proje
 def strict(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     parser.allow_abbrev = False  # pragma: no mutate
     return parser
+
+
+def positive(value: str) -> int:
+    if not value.isdecimal() or int(value) < 1:
+        message = f"{value!r} is not a whole number above 0"
+        raise argparse.ArgumentTypeError(message)
+    return int(value)
 
 
 def add_character_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -152,6 +162,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="the work directory that holds the timeline, the cues, and the composition",
     )
     composer.add_argument("project", type=Path, help="the project file")
+    video = strict(
+        commands.add_parser("video", help="render the composition into a silent H.264 video")
+    )
+    video.add_argument(
+        "--workers",
+        type=positive,
+        required=True,
+        metavar="N",
+        help="the number of browsers that render frames in parallel",
+    )
+    video.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the timeline, the composition, and the video",
+    )
+    video.add_argument("project", type=Path, help="the project file")
     add_character_commands(commands)
     return parser
 
@@ -274,6 +302,24 @@ def composition(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def film(arguments: argparse.Namespace) -> int:
+    project, work = arguments.project, arguments.work
+
+    def progress(done: int, total: int) -> None:
+        sys.stderr.write(f"{project}: {done} of {total} frames rendered\n")
+
+    renderer = HyperFrames(arguments.workers, work / CACHE)
+    try:
+        rendered = render(load(project), work, renderer, progress)
+    except SpecError as error:
+        return report(project, error)
+    except (TimelineError, RenderError) as error:
+        sys.stderr.write(f"{project}: {error}\n")
+        return 1
+    sys.stdout.write(f"{rendered.path}: {rendered.frames} frames at {rendered.fps} fps\n")
+    return 0
+
+
 def character(arguments: argparse.Namespace) -> int:
     try:
         found = load_character(arguments.characters, arguments.id)
@@ -297,6 +343,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "captions": caption,
     "lipsync": lip_sync,
     "compose": composition,
+    "video": film,
     "character": character,
 }
 

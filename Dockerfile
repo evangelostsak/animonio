@@ -1,5 +1,12 @@
 FROM ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv
 
+FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS node
+
+FROM node AS hyperframes
+WORKDIR /opt/hyperframes
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad AS base
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV LANG=C.UTF-8 \
@@ -11,21 +18,33 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-FROM base AS rhubarb
-ARG RHUBARB_VERSION=1.14.0
-ARG RHUBARB_SHA256=a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667
-ARG RHUBARB_RELEASE=Rhubarb-Lip-Sync-${RHUBARB_VERSION}-Linux
+FROM base AS download
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl unzip \
- && rm -rf /var/lib/apt/lists/* \
- && curl -fsSL --output /tmp/rhubarb.zip \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM download AS rhubarb
+ARG RHUBARB_VERSION=1.14.0
+ARG RHUBARB_SHA256=a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667
+ARG RHUBARB_RELEASE=Rhubarb-Lip-Sync-${RHUBARB_VERSION}-Linux
+RUN curl -fsSL --output /tmp/rhubarb.zip \
     "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v${RHUBARB_VERSION}/${RHUBARB_RELEASE}.zip" \
  && printf '%s  %s\n' "${RHUBARB_SHA256}" /tmp/rhubarb.zip > /tmp/rhubarb.sha256 \
  && sha256sum --check --strict /tmp/rhubarb.sha256 \
  && unzip -q /tmp/rhubarb.zip "${RHUBARB_RELEASE}/rhubarb" "${RHUBARB_RELEASE}/res/*" \
     "${RHUBARB_RELEASE}/LICENSE.md" -d /tmp \
  && mv "/tmp/${RHUBARB_RELEASE}" /opt/rhubarb
+
+FROM download AS chrome
+ARG CHROME_VERSION=152.0.7977.30
+ARG CHROME_SHA256=1b150320178ecabe39726bcf3198ebb896ba2b7a07d870db1710914c42d55221
+RUN curl -fsSL --output /tmp/chrome.zip \
+    "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-headless-shell-linux64.zip" \
+ && printf '%s  %s\n' "${CHROME_SHA256}" /tmp/chrome.zip > /tmp/chrome.sha256 \
+ && sha256sum --check --strict /tmp/chrome.sha256 \
+ && unzip -q /tmp/chrome.zip -d /tmp \
+ && mv /tmp/chrome-headless-shell-linux64 /opt/chrome
 
 FROM base AS python
 COPY --from=uv /uv /usr/local/bin/uv
@@ -54,13 +73,22 @@ FROM base AS app
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg libstdc++6 \
+    libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libdbus-1-3 libexpat1 libgbm1 \
+    libglib2.0-0t64 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
+    libxkbcommon0 libxrandr2 \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 animonio \
  && useradd --system --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin animonio
 COPY --from=python /opt/python /opt/python
 COPY --from=app-build /opt/venv /opt/venv
 COPY --from=rhubarb /opt/rhubarb /opt/rhubarb
-ENV PATH=/opt/venv/bin:/opt/rhubarb:$PATH \
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=hyperframes /opt/hyperframes /opt/hyperframes
+COPY --from=chrome /opt/chrome /opt/chrome
+ENV PATH=/opt/venv/bin:/opt/rhubarb:/opt/hyperframes/node_modules/.bin:$PATH \
+    HYPERFRAMES_BROWSER_PATH=/opt/chrome/chrome-headless-shell \
+    HYPERFRAMES_NO_AUTO_INSTALL=1 \
+    HYPERFRAMES_NO_UPDATE_CHECK=1 \
     HYPERFRAMES_NO_TELEMETRY=1 \
     DO_NOT_TRACK=1
 USER 10001:10001
