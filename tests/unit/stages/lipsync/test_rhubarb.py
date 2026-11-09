@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from animonio.lipsync.rhubarb import (
+from animonio.stages.lipsync.rhubarb import (
     LipSyncError,
     MouthCue,
     analyse,
@@ -10,7 +10,7 @@ from animonio.lipsync.rhubarb import (
     mouth_cues,
     run,
 )
-from tests.unit.lipsync.fakes import FakeRhubarb, absent, answer
+from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
 
 HI = answer((0.0, 0.05, "X"), (0.05, 0.27, "D"), (0.27, 0.31, "C"), (0.31, 0.43, "B"))
 
