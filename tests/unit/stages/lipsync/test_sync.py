@@ -9,11 +9,11 @@ from animonio.character.errors import CharacterError, file_problem
 from animonio.character.freeze import freeze
 from animonio.character.layers import REQUIRED
 from animonio.character.load import load
-from animonio.lipsync.rhubarb import LipSyncError
-from animonio.lipsync.sync import Synced, extended_shapes, key, sync
 from animonio.spec.models import Project
+from animonio.stages.lipsync.rhubarb import LipSyncError
+from animonio.stages.lipsync.sync import Synced, extended_shapes, key, sync
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
-from tests.unit.lipsync.fakes import FakeRhubarb, absent, answer
+from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
 
 GOLDEN = "c5d8068f628ef5f6ef23cd499ce2c2fb5bac27b60048c461eb730833fb8848de"
 CHARACTERS = {
