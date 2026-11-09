@@ -54,6 +54,34 @@
           "minimum": 1,
           "title": "Max Lines Per Cue",
           "type": "integer"
+        },
+        "enter": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that brings every burned-in caption in; null cuts it in.",
+          "title": "Enter"
+        },
+        "exit": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that takes every burned-in caption out; null cuts it out.",
+          "title": "Exit"
         }
       },
       "title": "Captions",
@@ -182,6 +210,25 @@
           "default": null,
           "description": "Pose the character starts in; null means its default pose.",
           "title": "Pose"
+        },
+        "poses": {
+          "default": {},
+          "description": "Pose the character switches to at the start of each named scene line; null returns to its default pose.",
+          "patternProperties": {
+            "^[a-z0-9]+(-[a-z0-9]+)*$": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "title": "Poses",
+          "type": "object"
         }
       },
       "required": [
@@ -806,7 +853,9 @@
       "default": {
         "burn_in": false,
         "max_chars_per_line": 42,
-        "max_lines_per_cue": 2
+        "max_lines_per_cue": 2,
+        "enter": null,
+        "exit": null
       },
       "description": "Layout of the caption files and burned-in captions."
     },
