@@ -19,8 +19,9 @@ from animonio.character.frozen import verify
 from animonio.character.load import load
 from animonio.spec import schema
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
-from tests.unit.lipsync.fakes import FakeRhubarb, absent, answer
-from tests.unit.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
+from tests.unit.stages.compose.studio import Studio, document
+from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
+from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 WHISPER = "Systran/faster-whisper-tiny.en"
@@ -90,6 +91,9 @@ class MainTest(unittest.TestCase):
         self.assertIn(
             "lipsync time the mouth shapes of every line a cutout or puppet speaks", listed
         )
+        self.assertIn(
+            "compose write the HTML composition that the renderer turns into frames", listed
+        )
         self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
@@ -138,6 +142,19 @@ class MainTest(unittest.TestCase):
         self.assertIn("--characters DIR the directory that holds the characters", described)
         self.assertIn(
             "--work DIR the work directory that holds the takes and the mouth cues", described
+        )
+        _, composer, _ = run_main(["compose", "--help"])
+        described = words(composer)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio compose [-h] --characters DIR --work DIR project "
+            )
+        )
+        self.assertIn("project the project file", described)
+        self.assertIn("--characters DIR the directory that holds the characters", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the timeline, the cues, and the composition",
+            described,
         )
 
     def test_character_help_lists_every_action_and_its_arguments(self) -> None:
@@ -600,6 +617,66 @@ class LipsyncCommandTest(unittest.TestCase):
         for argv, missing in (
             (["lipsync"], "--characters, --work, project"),
             (["lipsync", "--char", "c", "--work", "w", "p.yml"], "--characters"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class ComposeCommandTest(unittest.TestCase):
+    studio: Studio
+
+    def setUp(self) -> None:
+        self.studio = Studio()
+        self.addCleanup(self.studio.workspace.cleanup)
+        self.studio.project(document())
+        self.project = self.studio.source / "project.yml"
+
+    def command(self) -> tuple[object, str, str]:
+        return run_main(
+            [
+                "compose",
+                "--characters",
+                str(self.studio.characters),
+                "--work",
+                str(self.studio.work),
+                str(self.project),
+            ]
+        )
+
+    def test_the_composition_is_written_with_its_length(self) -> None:
+        directory = self.studio.work / "composition"
+        self.assertEqual(self.command(), (0, f"{directory}: 80 frames at 10 fps\n", ""))
+        self.assertTrue((directory / "assets" / "logo.png").is_file())
+
+    def test_project_character_timeline_and_input_problems_are_reported(self) -> None:
+        cues = self.studio.work / "cues" / "intro-1.json"
+        cues.unlink()
+        missing = f"line intro-1: no mouth cues at {cues}; run animonio lipsync first"
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {missing}\n"))
+        version = self.studio.characters / "ada" / "v1"
+        (version / "manifest.yml").unlink()
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{version / 'manifest.yml'}: cannot be read: No such file or directory\n"),
+        )
+        timeline = self.studio.work / "timeline.json"
+        timeline.unlink()
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{self.project}: no timeline at {timeline}; run animonio timeline first\n"),
+        )
+        self.project.write_text(VALID.replace("fps: 30", "fps: 0"), encoding="utf-8")
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
+        )
+
+    def test_compose_needs_characters_work_and_a_project_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["compose"], "--characters, --work, project"),
+            (["compose", "--char", "c", "--work", "w", "p.yml"], "--characters"),
         ):
             with self.subTest(argv=argv):
                 code, _, stderr = run_main(argv)
