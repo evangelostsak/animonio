@@ -4,9 +4,9 @@ import unittest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from animonio.captions.align import Word
-from animonio.captions.cues import Cue, cues, joined, pieces, rows, srt, timestamp, vtt
 from animonio.spec.models import Captions
+from animonio.stages.captions.align import Word
+from animonio.stages.captions.cues import Cue, cues, joined, pieces, rows, srt, timestamp, vtt
 
 LINE = "Hi, I am Max and I love invoices."
 TIMES = (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 1.75, 2.5)
