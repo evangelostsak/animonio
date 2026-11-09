@@ -25,7 +25,7 @@ from animonio.stages.timeline.layout import LineTime, SceneTime, TimelineError
 from tests.unit.character.drawings import definition, write_character
 from tests.unit.stages.compose.studio import LOGO, PAPER, Studio, document
 
-GOLDEN = "832f1bf2cd745b3c7a41c892231be8e3e0a021ff5d1a6644015a6d13153582dc"
+GOLDEN = "f44f1f575edd7e4e305581e92345c7290aa5b1c5285f5ef577598dbf7c6f7122"
 DATA = re.compile(r'<script id="animonio-data" type="application/json">(.*?)</script>')
 REFERENCE = re.compile(r'(?:src|href)="([^"]+)"')
 STYLE = re.compile(r'style="([^"]*)"')
@@ -242,7 +242,7 @@ class CharacterTest(ComposeTest):
     def test_layers_stack_body_head_eyes_and_mouth_with_one_shown_per_slot(self) -> None:
         self.compose()
         folder = "characters/ada/v1/layers"
-        switched = '<img class="layer" data-slot="{}" data-layer="{}" src="{}/{}.svg" alt="">'
+        switched = '<img class="layer" data-slot="{}" data-part="{}" src="{}/{}.svg" alt="">'
         self.assertIn(
             '<div id="element-outro-0" class="element character" style="left: 50%; top: 50%">'
             '<div class="rig" style="width: 64px; height: 96px">'
