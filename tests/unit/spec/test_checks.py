@@ -166,6 +166,44 @@ class ReferencesTest(unittest.TestCase):
         document = with_scene(elements=[{"type": "text", "text": "a", "from_line": "l01"}])
         self.assertEqual(references(project(document)), [])
 
+    def test_pose_switches_name_lines_of_the_scene(self) -> None:
+        document = with_scene(
+            background="paper",
+            elements=[
+                {"type": "character", "character": "max", "poses": {"l01": "wave", "l09": None}}
+            ],
+        )
+        document["characters"] = {"max": {"ref": "max@v1", "voice": "narrator"}}
+        self.assertEqual(
+            messages(references(project(document))),
+            [
+                f"scenes[0].background: unknown asset 'paper', {NONE}",
+                "scenes[0].elements[0].poses.l09: unknown line 'l09', expected one of: l01",
+            ],
+        )
+
+    def test_animations_name_the_motion_library(self) -> None:
+        enters = "enter animation {}, expected one of: fade-in, pop-in, rise, slide-in-left, "
+        enters += "slide-in-right"
+        exits = "exit animation {}, expected one of: fade-out, pop-out, sink, slide-out-left, "
+        exits += "slide-out-right"
+        document = with_scene(
+            elements=[
+                {"type": "text", "text": "a", "enter": "rise", "exit": "sink"},
+                {"type": "text", "text": "b", "enter": "fade-out", "exit": "fade-in"},
+            ]
+        )
+        document["captions"] = {"enter": "zoom", "exit": "spin"}
+        self.assertEqual(
+            messages(references(project(document))),
+            [
+                "captions.enter: unknown " + enters.format("'zoom'"),
+                "captions.exit: unknown " + exits.format("'spin'"),
+                "scenes[0].elements[1].enter: unknown " + enters.format("'fade-out'"),
+                "scenes[0].elements[1].exit: unknown " + exits.format("'fade-in'"),
+            ],
+        )
+
 
 class DuplicatesTest(unittest.TestCase):
     def test_first_use_records_where_a_name_was_seen(self) -> None:
