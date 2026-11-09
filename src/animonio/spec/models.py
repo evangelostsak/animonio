@@ -141,6 +141,22 @@ class Captions(Strict):
     max_lines_per_cue: Annotated[
         int, Field(ge=1, le=3, description="Most lines in one caption cue.")
     ] = 2
+    enter: Annotated[
+        Id | None,
+        Field(
+            description=(
+                "Motion-library animation that brings every burned-in caption in; null cuts it in."
+            )
+        ),
+    ] = None
+    exit: Annotated[
+        Id | None,
+        Field(
+            description=(
+                "Motion-library animation that takes every burned-in caption out; null cuts it out."
+            )
+        ),
+    ] = None
 
 
 class Placement(Strict):
@@ -176,6 +192,15 @@ class CharacterElement(Placement):
     pose: Annotated[
         Id | None, Field(description="Pose the character starts in; null means its default pose.")
     ] = None
+    poses: Annotated[
+        dict[Id, Id | None],
+        Field(
+            description=(
+                "Pose the character switches to at the start of each named scene line; "
+                "null returns to its default pose."
+            )
+        ),
+    ] = {}
 
 
 class ImageElement(Placement):
