@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from animonio.stages.audio import graph
-from animonio.stages.audio.ffmpeg import MixError
+from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.audio.loudness import Loudness, measured, summary
 from animonio.stages.speech.speak import TAKES
 from animonio.stages.timeline.layout import read
@@ -27,6 +27,10 @@ REFERENCE = -23.0
 STEM_CODEC = ("-c:a", "pcm_f32le")
 MIX_CODEC = ("-c:a", "pcm_s16le")
 DISCARDED = ("-map", "[out]", "-f", "null", "-")
+
+
+class MixError(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -86,7 +90,7 @@ def placed(work: Path, laid: Layout) -> list[tuple[Path, int]]:
 def music_level(ffmpeg: FFmpeg, source: Path, gain_factor: float) -> float:
     try:
         loudness = measure(ffmpeg, inputs(source), graph.conformed("[0:a]"))
-    except MixError as error:
+    except FFmpegError as error:
         message = f"music {source}: {error}"
         raise MixError(message) from None
     return gain(REFERENCE + 20 * math.log10(gain_factor), loudness)
