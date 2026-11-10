@@ -13,6 +13,9 @@ from animonio.character.load import load as load_character
 from animonio.spec import schema
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
+from animonio.stages.audio import ffmpeg
+from animonio.stages.audio.ffmpeg import MixError
+from animonio.stages.audio.mix import mix
 from animonio.stages.captions.build import build
 from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import ComposeError
@@ -27,6 +30,8 @@ from animonio.stages.timeline.layout import TimelineError, write
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+    from animonio.stages.audio.mix import Mixed
 
 DESCRIPTION = "Render animated videos with text-to-speech narration from a project file."
 
@@ -180,6 +185,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="the work directory that holds the timeline, the composition, and the video",
     )
     video.add_argument("project", type=Path, help="the project file")
+    mixer = strict(
+        commands.add_parser(
+            "mix", help="mix the takes and the music into one loudness-normalised track"
+        )
+    )
+    mixer.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the takes, the timeline, the stems, and the mix",
+    )
+    mixer.add_argument("project", type=Path, help="the project file")
     add_character_commands(commands)
     return parser
 
@@ -320,6 +338,38 @@ def film(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def margin(value: float | None) -> str:
+    return "not measurable" if value is None else f"{value:.1f} dB"
+
+
+def describe(mixed: Mixed) -> str:
+    summary = f"{mixed.path}: {mixed.frames} frames at {mixed.fps} fps"
+    loudness = mixed.loudness
+    if loudness is None:
+        return f"{summary}, silent\n"
+    summary += f", {loudness.integrated:.1f} LUFS, {loudness.true_peak:.1f} dBTP"
+    margins = mixed.margins
+    if margins is None:
+        return f"{summary}\n"
+    return (
+        f"{summary}; voice above the music: {margin(margins.speaking)} while speaking, "
+        f"{margin(margins.between)} between lines\n"
+    )
+
+
+def mixdown(arguments: argparse.Namespace) -> int:
+    project = arguments.project
+    try:
+        mixed = mix(load(project), project.parent, arguments.work, ffmpeg.run)
+    except SpecError as error:
+        return report(project, error)
+    except (TimelineError, MixError) as error:
+        sys.stderr.write(f"{project}: {error}\n")
+        return 1
+    sys.stdout.write(describe(mixed))
+    return 0
+
+
 def character(arguments: argparse.Namespace) -> int:
     try:
         found = load_character(arguments.characters, arguments.id)
@@ -344,6 +394,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "lipsync": lip_sync,
     "compose": composition,
     "video": film,
+    "mix": mixdown,
     "character": character,
 }
 

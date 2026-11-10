@@ -7,7 +7,7 @@ from typing import Any, ClassVar
 import yaml
 
 from animonio.stages.compose.build import COMPOSITION, compose
-from tests.image.containers import image, offline
+from tests.image.containers import checked, image, offline
 from tests.unit.stages.compose.studio import Studio, document
 
 DRIVER = """\
@@ -31,13 +31,6 @@ TITLE = {
         }
     ],
 }
-
-
-def checked(directory: Path, entrypoint: str, *arguments: str) -> str:
-    result = offline(image("ANIMONIO_APP_IMAGE"), directory, entrypoint, *arguments)
-    if result.returncode != 0:
-        raise AssertionError(result.stderr)
-    return result.stdout
 
 
 def streams(video: Path) -> list[dict[str, Any]]:

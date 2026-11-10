@@ -51,6 +51,13 @@ def offline(
     )
 
 
+def checked(directory: Path, entrypoint: str, *arguments: str) -> str:
+    result = offline(image("ANIMONIO_APP_IMAGE"), directory, entrypoint, *arguments)
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    return result.stdout
+
+
 def run(image_name: str, entrypoint: str, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["docker", "run", "--rm", "--entrypoint", entrypoint, image_name, *arguments],
