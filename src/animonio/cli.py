@@ -14,14 +14,18 @@ from animonio.spec import schema
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
 from animonio.stages.audio import ffmpeg
-from animonio.stages.audio.ffmpeg import MixError
-from animonio.stages.audio.mix import mix
+from animonio.stages.audio.ffmpeg import FFmpegError
+from animonio.stages.audio.mix import MixError, mix
 from animonio.stages.captions.build import build
 from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.lipsync.rhubarb import LipSyncError
 from animonio.stages.lipsync.sync import sync
-from animonio.stages.render.hyperframes import HyperFrames
+from animonio.stages.qa import probe
+from animonio.stages.qa.probe import ProbeError
+from animonio.stages.qa.sheet import SheetError, contact_sheet
+from animonio.stages.qa.verify import Tools, VerifyError, verify
+from animonio.stages.render.hyperframes import HyperFrames, snapshot
 from animonio.stages.render.port import RenderError
 from animonio.stages.render.video import CACHE, render
 from animonio.stages.speech.client import SpeechError
@@ -198,6 +202,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="the work directory that holds the takes, the timeline, the stems, and the mix",
     )
     mixer.add_argument("project", type=Path, help="the project file")
+    checker = strict(
+        commands.add_parser(
+            "verify", help="check a rendered video against its project and report every finding"
+        )
+    )
+    checker.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the timeline, the stems, and the composition",
+    )
+    checker.add_argument("video", type=Path, help="the MP4 file to check")
+    checker.add_argument("project", type=Path, help="the project file")
+    reviewer = strict(
+        commands.add_parser(
+            "sheet",
+            help="write a contact sheet with a thumbnail, the text, and the times of every line",
+        )
+    )
+    reviewer.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the timeline and receives the thumbnails",
+    )
+    reviewer.add_argument(
+        "--output", type=Path, required=True, metavar="FILE", help="the SVG file to write"
+    )
+    reviewer.add_argument("video", type=Path, help="the MP4 file to take the thumbnails from")
+    reviewer.add_argument("project", type=Path, help="the project file")
     add_character_commands(commands)
     return parser
 
@@ -363,10 +399,46 @@ def mixdown(arguments: argparse.Namespace) -> int:
         mixed = mix(load(project), project.parent, arguments.work, ffmpeg.run)
     except SpecError as error:
         return report(project, error)
-    except (TimelineError, MixError) as error:
+    except (TimelineError, MixError, FFmpegError) as error:
         sys.stderr.write(f"{project}: {error}\n")
         return 1
     sys.stdout.write(describe(mixed))
+    return 0
+
+
+def check(arguments: argparse.Namespace) -> int:
+    project, work, video = arguments.project, arguments.work, arguments.video
+
+    def capture(composition: Path, times: Sequence[float], output: Path) -> list[Path]:
+        return snapshot(composition, times, output, work / CACHE)
+
+    try:
+        findings = verify(load(project), work, video, Tools(ffmpeg.run, probe.run, capture))
+    except SpecError as error:
+        return report(project, error)
+    except (TimelineError, VerifyError, ProbeError, FFmpegError, RenderError) as error:
+        sys.stderr.write(f"{project}: {error}\n")
+        return 1
+    sys.stdout.writelines(f"{video}: {line}\n" for line in findings.measured)
+    sys.stderr.writelines(f"{video}: warning: {warning}\n" for warning in findings.warnings)
+    sys.stderr.writelines(f"{video}: failed: {failure}\n" for failure in findings.failures)
+    if findings.failures:
+        return 1
+    sys.stdout.write(f"{video}: verified\n")
+    return 0
+
+
+def review(arguments: argparse.Namespace) -> int:
+    project, output = arguments.project, arguments.output
+    try:
+        drawn, count = contact_sheet(load(project), arguments.work, arguments.video, ffmpeg.run)
+    except SpecError as error:
+        return report(project, error)
+    except (TimelineError, SheetError, FFmpegError) as error:
+        sys.stderr.write(f"{project}: {error}\n")
+        return 1
+    textfile.write(output, drawn)
+    sys.stdout.write(f"{output}: {count} lines\n")
     return 0
 
 
@@ -395,6 +467,8 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "compose": composition,
     "video": film,
     "mix": mixdown,
+    "verify": check,
+    "sheet": review,
     "character": character,
 }
 
