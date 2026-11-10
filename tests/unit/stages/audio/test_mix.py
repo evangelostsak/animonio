@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 from animonio.spec.models import Project
-from animonio.stages.audio.ffmpeg import MixError
 from animonio.stages.audio.graph import (
     ALONE,
     DUCKED,
@@ -23,7 +22,7 @@ from animonio.stages.audio.graph import (
     within,
 )
 from animonio.stages.audio.loudness import Loudness, Measured
-from animonio.stages.audio.mix import Margins, Mixed, mix
+from animonio.stages.audio.mix import Margins, Mixed, MixError, mix
 from animonio.stages.timeline.layout import TimelineError
 from tests.unit.stages.audio.fakes import BROKEN, Recorder
 from tests.unit.stages.audio.fakes import first_pass as printed_first_pass
