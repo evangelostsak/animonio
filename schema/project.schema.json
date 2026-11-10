@@ -702,6 +702,45 @@
       "title": "Timeline",
       "type": "object"
     },
+    "Verification": {
+      "additionalProperties": false,
+      "properties": {
+        "integrated_tolerance": {
+          "default": 1.0,
+          "description": "Most LU the integrated loudness may miss its target by.",
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Integrated Tolerance",
+          "type": "number"
+        },
+        "true_peak_tolerance": {
+          "default": 0.5,
+          "description": "Most dB the true peak may rise above its ceiling.",
+          "maximum": 10,
+          "minimum": 0,
+          "title": "True Peak Tolerance",
+          "type": "number"
+        },
+        "warn_silence": {
+          "default": 1.2,
+          "description": "Longest stretch without speech that passes without a warning, in seconds.",
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "title": "Warn Silence",
+          "type": "number"
+        },
+        "fail_silence": {
+          "default": 2.5,
+          "description": "Longest stretch without speech that passes, in seconds; longer than warn_silence.",
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "title": "Fail Silence",
+          "type": "number"
+        }
+      },
+      "title": "Verification",
+      "type": "object"
+    },
     "Voice": {
       "additionalProperties": false,
       "properties": {
@@ -858,6 +897,16 @@
         "exit": null
       },
       "description": "Layout of the caption files and burned-in captions."
+    },
+    "verification": {
+      "$ref": "#/$defs/Verification",
+      "default": {
+        "integrated_tolerance": 1.0,
+        "true_peak_tolerance": 0.5,
+        "warn_silence": 1.2,
+        "fail_silence": 2.5
+      },
+      "description": "Tolerances and thresholds of animonio verify."
     },
     "scenes": {
       "description": "Scenes in playing order.",
