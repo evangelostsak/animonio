@@ -20,11 +20,11 @@ arguments = sys.argv[1:]
 with (here / "calls.jsonl").open("a", encoding="utf-8") as calls:
     cache = os.environ.get("HYPERFRAMES_CACHE_DIR")
     calls.write(json.dumps({{"arguments": arguments, "cache": cache}}) + "\\n")
-answer = plan["version"] if arguments == ["--version"] else plan["render"]
+answer = plan["version"] if arguments == ["--version"] else plan[arguments[0]]
 sys.stdout.buffer.write(answer["stdout"].encode("latin-1"))
 sys.stdout.flush()
 sys.stderr.buffer.write(answer["stderr"].encode("latin-1"))
-if answer["status"] == 0 and "--output" in arguments:
+if answer["status"] == 0 and arguments[0] == "render":
     Path(arguments[arguments.index("--output") + 1]).write_bytes(b"video")
 sys.exit(answer["status"])
 """
@@ -60,8 +60,14 @@ class FakeHyperFrames:
         script.chmod(0o755)
         self.plan()
 
-    def plan(self, *, version: Answer = PINNED, render: Answer = SILENT) -> None:
-        document = {"version": asdict(version), "render": asdict(render)}
+    def plan(
+        self, *, version: Answer = PINNED, render: Answer = SILENT, snapshot: Answer = SILENT
+    ) -> None:
+        document = {
+            "version": asdict(version),
+            "render": asdict(render),
+            "snapshot": asdict(snapshot),
+        }
         (self.directory / "plan.json").write_text(json.dumps(document), encoding="utf-8")
 
     @property
