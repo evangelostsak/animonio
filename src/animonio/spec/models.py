@@ -163,6 +163,43 @@ class Captions(Strict):
     ] = None
 
 
+class Verification(Strict):
+    integrated_tolerance: Annotated[
+        float,
+        Field(ge=0, le=10, description="Most LU the integrated loudness may miss its target by."),
+    ] = 1.0
+    true_peak_tolerance: Annotated[
+        float,
+        Field(ge=0, le=10, description="Most dB the true peak may rise above its ceiling."),
+    ] = 0.5
+    warn_silence: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=60,
+            description="Longest stretch without speech that passes without a warning, in seconds.",
+        ),
+    ] = 1.2
+    fail_silence: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=60,
+            description=(
+                "Longest stretch without speech that passes, in seconds; longer than warn_silence."
+            ),
+        ),
+    ] = 2.5
+
+    @model_validator(mode="after")
+    def _fail_silence_is_longer(self) -> Self:
+        if self.fail_silence <= self.warn_silence:
+            raise PydanticCustomError(
+                "fail_silence", "needs a fail_silence longer than its warn_silence"
+            )
+        return self
+
+
 class Placement(Strict):
     x: Annotated[
         Fraction,
@@ -294,4 +331,7 @@ class Project(Strict):
     captions: Annotated[
         Captions, Field(description="Layout of the caption files and burned-in captions.")
     ] = Captions()
+    verification: Annotated[
+        Verification, Field(description="Tolerances and thresholds of animonio verify.")
+    ] = Verification()
     scenes: Annotated[list[Scene], Field(min_length=1, description="Scenes in playing order.")]
