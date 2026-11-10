@@ -18,7 +18,10 @@ from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
 from animonio.character.load import load
 from animonio.spec import schema
+from animonio.stages.audio import ffmpeg
+from animonio.stages.audio.loudness import Loudness
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.stages.audio.fakes import Recorder, first_pass
 from tests.unit.stages.compose.studio import Studio, document
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
 from tests.unit.stages.render.fakes import Answer, FakeHyperFrames, progress
@@ -27,6 +30,13 @@ from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_por
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 WHISPER = "Systran/faster-whisper-tiny.en"
 RESERVED_ARGUMENTS = {"--", "--help", "--version"}
+SPEECH = Loudness(-22.2, -5.0)
+MUSIC = Loudness(-8.5, -0.5)
+FINAL = Loudness(-16.0, -1.5)
+VOICE = Loudness(-23.0, -6.0)
+UNDER = Loudness(-40.5, -20.0)
+BETWEEN = Loudness(-37.0, -19.0)
+SILENCE = Loudness(-70.0, -float("inf"))
 VALID = """\
 format: {width: 1920, height: 1080, fps: 30}
 voices:
@@ -96,6 +106,7 @@ class MainTest(unittest.TestCase):
             "compose write the HTML composition that the renderer turns into frames", listed
         )
         self.assertIn("video render the composition into a silent H.264 video", listed)
+        self.assertIn("mix mix the takes and the music into one loudness-normalised track", listed)
         self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
@@ -169,6 +180,15 @@ class MainTest(unittest.TestCase):
         )
         self.assertIn(
             "--work DIR the work directory that holds the timeline, the composition, and the video",
+            described,
+        )
+        _, mixer, _ = run_main(["mix", "--help"])
+        described = words(mixer)
+        self.assertTrue(described.startswith("usage: animonio mix [-h] --work DIR project "))
+        self.assertIn("project the project file", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the takes, the timeline, the stems, "
+            "and the mix",
             described,
         )
 
@@ -758,6 +778,92 @@ class VideoCommandTest(unittest.TestCase):
         for argv, missing in (
             (["video"], "--workers, --work, project"),
             (["video", "--work", "w", "--worker", "2", "p.yml"], "--workers"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class MixCommandTest(unittest.TestCase):
+    directory: Path
+    work: Path
+    project: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        self.work = self.directory / "build"
+        (self.work / "takes").mkdir(parents=True)
+        (self.work / "takes" / "l01.wav").write_bytes(b"RIFF")
+        (self.directory / "bed.mp3").write_bytes(b"ID3")
+        self.project = self.directory / "project.yml"
+        self.write(VALID + "assets: {bed: bed.mp3}\nmusic: {asset: bed}\n", lines=True)
+
+    def write(self, text: str, *, lines: bool) -> None:
+        self.project.write_text(text, encoding="utf-8")
+        spoken = [{"id": "l01", "start": 12, "end": 60}] if lines else []
+        scene = {"id": "intro", "start": 0, "end": 90, "lines": spoken}
+        timeline = {"fps": 30, "frames": 90, "scenes": [scene]}
+        (self.work / "timeline.json").write_text(json.dumps(timeline), encoding="utf-8")
+
+    def command(self, recorder: Recorder) -> tuple[object, str, str]:
+        with mock.patch.object(ffmpeg, "run", recorder):
+            return run_main(["mix", "--work", str(self.work), str(self.project)])
+
+    def test_the_mix_is_reported_with_its_loudness_and_the_voice_over_the_music(self) -> None:
+        recorder = Recorder([SPEECH, MUSIC, FINAL, VOICE, UNDER, BETWEEN])
+        reported = (
+            f"{self.work / 'mix.wav'}: 90 frames at 30 fps, -16.0 LUFS, -1.5 dBTP; "
+            "voice above the music: 17.5 dB while speaking, 14.0 dB between lines\n"
+        )
+        self.assertEqual(self.command(recorder), (0, reported, ""))
+        self.assertEqual(recorder.calls[1][1], str(self.directory / "bed.mp3"))
+
+    def test_an_unmeasurable_margin_and_a_voice_only_mix_say_so(self) -> None:
+        recorder = Recorder([SPEECH, MUSIC, FINAL, VOICE, SILENCE, BETWEEN])
+        mixed = self.work / "mix.wav"
+        _, stdout, _ = self.command(recorder)
+        self.assertTrue(
+            stdout.endswith(": not measurable while speaking, 14.0 dB between lines\n"), stdout
+        )
+        self.write(VALID, lines=True)
+        self.assertEqual(
+            self.command(Recorder([SPEECH, FINAL])),
+            (0, f"{mixed}: 90 frames at 30 fps, -16.0 LUFS, -1.5 dBTP\n", ""),
+        )
+
+    def test_a_silent_mix_is_reported_as_silent(self) -> None:
+        spoken = '    lines:\n      - {id: l01, voice: narrator, text: "Hi."}\n'
+        self.write(VALID.replace(spoken, "    min_duration: 3.0\n"), lines=False)
+        silent = first_pass(input_i="-inf", input_tp="-inf", target_offset="inf")
+        self.assertEqual(
+            self.command(Recorder([SILENCE], first=silent)),
+            (0, f"{self.work / 'mix.wav'}: 90 frames at 30 fps, silent\n", ""),
+        )
+
+    def test_project_timeline_and_mix_problems_are_reported(self) -> None:
+        take = self.work / "takes" / "l01.wav"
+        take.unlink()
+        failed = f"line l01: no take at {take}; run animonio speak first"
+        self.assertEqual(self.command(Recorder([])), (1, "", f"{self.project}: {failed}\n"))
+        timeline = self.work / "timeline.json"
+        timeline.unlink()
+        self.assertEqual(
+            self.command(Recorder([])),
+            (1, "", f"{self.project}: no timeline at {timeline}; run animonio timeline first\n"),
+        )
+        self.project.write_text(VALID.replace("fps: 30", "fps: 0"), encoding="utf-8")
+        self.assertEqual(
+            self.command(Recorder([])),
+            (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
+        )
+
+    def test_mix_needs_work_and_a_project_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["mix"], "--work, project"),
+            (["mix", "--wor", "w", "p.yml"], "--work"),
         ):
             with self.subTest(argv=argv):
                 code, _, stderr = run_main(argv)
