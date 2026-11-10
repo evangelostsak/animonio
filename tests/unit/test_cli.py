@@ -19,11 +19,23 @@ from animonio.character.frozen import verify
 from animonio.character.load import load
 from animonio.spec import schema
 from animonio.stages.audio import ffmpeg
+from animonio.stages.audio.ffmpeg import FFmpeg, FFmpegError
 from animonio.stages.audio.loudness import Loudness
+from animonio.stages.qa import probe
+from animonio.stages.qa.probe import ProbeError
+from animonio.stages.render.port import RenderError
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
-from tests.unit.stages.audio.fakes import Recorder, first_pass
-from tests.unit.stages.compose.studio import Studio, document
+from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
+from tests.unit.stages.compose.studio import TIMELINE, Studio, document
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
+from tests.unit.stages.qa.fakes import (
+    FakeCapture,
+    FakeFFmpeg,
+    audio,
+    described,
+    silences,
+)
+from tests.unit.stages.qa.fakes import video as stream
 from tests.unit.stages.render.fakes import Answer, FakeHyperFrames, progress
 from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
 
@@ -37,6 +49,18 @@ VOICE = Loudness(-23.0, -6.0)
 UNDER = Loudness(-40.5, -20.0)
 BETWEEN = Loudness(-37.0, -19.0)
 SILENCE = Loudness(-70.0, -float("inf"))
+STUDIO = """\
+format: {width: 64, height: 48, fps: 10}
+voices:
+  narrator: {engine: speech, model: kokoro, voice: af_heart}
+scenes:
+  - id: intro
+    lines:
+      - {id: intro-1, voice: narrator, text: "Hi, I am Max."}
+      - {id: intro-2, voice: narrator, text: "Max shows you around."}
+  - id: outro
+    min_duration: 2.0
+"""
 VALID = """\
 format: {width: 1920, height: 1080, fps: 30}
 voices:
@@ -107,6 +131,13 @@ class MainTest(unittest.TestCase):
         )
         self.assertIn("video render the composition into a silent H.264 video", listed)
         self.assertIn("mix mix the takes and the music into one loudness-normalised track", listed)
+        self.assertIn(
+            "verify check a rendered video against its project and report every finding", listed
+        )
+        self.assertIn(
+            "sheet write a contact sheet with a thumbnail, the text, and the times of every line",
+            listed,
+        )
         self.assertIn("character validate, review, and freeze characters", listed)
 
     def test_command_help_describes_its_arguments(self) -> None:
@@ -182,6 +213,8 @@ class MainTest(unittest.TestCase):
             "--work DIR the work directory that holds the timeline, the composition, and the video",
             described,
         )
+
+    def test_mix_verify_and_sheet_help_describes_their_arguments(self) -> None:
         _, mixer, _ = run_main(["mix", "--help"])
         described = words(mixer)
         self.assertTrue(described.startswith("usage: animonio mix [-h] --work DIR project "))
@@ -189,6 +222,31 @@ class MainTest(unittest.TestCase):
         self.assertIn(
             "--work DIR the work directory that holds the takes, the timeline, the stems, "
             "and the mix",
+            described,
+        )
+        _, checker, _ = run_main(["verify", "--help"])
+        described = words(checker)
+        self.assertTrue(
+            described.startswith("usage: animonio verify [-h] --work DIR video project ")
+        )
+        self.assertIn("video the MP4 file to check project the project file", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the timeline, the stems, and the composition",
+            described,
+        )
+        _, reviewer, _ = run_main(["sheet", "--help"])
+        described = words(reviewer)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio sheet [-h] --work DIR --output FILE video project "
+            )
+        )
+        self.assertIn(
+            "video the MP4 file to take the thumbnails from project the project file", described
+        )
+        self.assertIn("--output FILE the SVG file to write", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the timeline and receives the thumbnails",
             described,
         )
 
@@ -844,6 +902,10 @@ class MixCommandTest(unittest.TestCase):
         )
 
     def test_project_timeline_and_mix_problems_are_reported(self) -> None:
+        self.assertEqual(
+            self.command(Recorder([], broken="-filter_complex")),
+            (1, "", f"{self.project}: {BROKEN}\n"),
+        )
         take = self.work / "takes" / "l01.wav"
         take.unlink()
         failed = f"line l01: no take at {take}; run animonio speak first"
@@ -869,6 +931,174 @@ class MixCommandTest(unittest.TestCase):
                 code, _, stderr = run_main(argv)
                 self.assertEqual(code, 2)
                 self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class RenderedTest(unittest.TestCase):
+    directory: Path
+    work: Path
+    project: Path
+    ffmpeg: FFmpeg
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        self.work = self.directory / "work"
+        (self.work / "stems").mkdir(parents=True)
+        (self.work / "composition").mkdir()
+        (self.work / "timeline.json").write_text(json.dumps(TIMELINE), encoding="utf-8")
+        (self.work / "stems" / "voice.wav").write_bytes(b"RIFF")
+        (self.work / "composition" / "index.html").write_text("<html></html>", encoding="utf-8")
+        self.project = self.directory / "project.yml"
+        self.project.write_text(STUDIO, encoding="utf-8")
+        self.video = self.directory / "out.mp4"
+        self.video.write_bytes(b"mp4")
+        self.ffmpeg = FakeFFmpeg(Loudness(-16.2, -1.6), silences((4.5, 8.0)))
+        self.description = described(stream(), audio())
+        self.capture = FakeCapture()
+        self.caches: list[Path] = []
+
+    def ffprobe(self, arguments: list[str]) -> str:
+        if not self.description:
+            raise ProbeError(arguments[-1])
+        return self.description
+
+    def snapshot(
+        self, composition: Path, times: list[float], output: Path, cache: Path
+    ) -> list[Path]:
+        self.caches.append(cache)
+        return self.capture(composition, times, output)
+
+    def patched(self, argv: list[str]) -> tuple[object, str, str]:
+        with (
+            mock.patch.object(ffmpeg, "run", self.ffmpeg),
+            mock.patch.object(probe, "run", self.ffprobe),
+            mock.patch.object(cli, "snapshot", self.snapshot),
+        ):
+            return run_main(argv)
+
+
+class VerifyCommandTest(RenderedTest):
+    def command(self) -> tuple[object, str, str]:
+        return self.patched(
+            ["verify", "--work", str(self.work), str(self.video), str(self.project)]
+        )
+
+    def test_a_video_that_passes_is_reported_with_its_measurements_and_warnings(self) -> None:
+        code, stdout, stderr = self.command()
+        self.assertEqual(code, 0)
+        reported = stdout.splitlines()
+        self.assertEqual(
+            reported[0], f"{self.video}: video h264 64x48 at 10/1 fps, 80 frames, 8.000 s"
+        )
+        self.assertEqual(len(reported), 6)
+        self.assertEqual(reported[-1], f"{self.video}: verified")
+        self.assertEqual(
+            stderr,
+            f"{self.video}: warning: no speech from 4.50 s to 6.00 s, 1.50 s, longer than 1.2 s\n",
+        )
+        self.assertEqual(self.caches, [self.work / "cache" / "hyperframes"] * 2)
+        self.assertEqual(
+            [composition for composition, _, _ in self.capture.calls],
+            [self.work / "composition"] * 2,
+        )
+
+    def test_a_failed_check_is_reported_and_fails_the_run(self) -> None:
+        self.description = described(stream(codec_name="hevc"), audio())
+        code, stdout, stderr = self.command()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(stdout.splitlines()), 5)
+        self.assertNotIn("verified", stdout)
+        self.assertTrue(stderr.endswith(f"{self.video}: failed: video codec hevc, expected h264\n"))
+
+    def test_project_inputs_and_tool_problems_are_reported(self) -> None:
+        def broken_snapshot(*_: object) -> list[Path]:
+            message = "hyperframes exited with status 1: Page crashed"
+            raise RenderError(message)
+
+        def broken_ffmpeg(_: object) -> str:
+            raise FFmpegError(BROKEN)
+
+        with mock.patch.object(self, "snapshot", broken_snapshot):
+            self.assertEqual(
+                self.command(),
+                (1, "", f"{self.project}: hyperframes exited with status 1: Page crashed\n"),
+            )
+        self.ffmpeg = broken_ffmpeg
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {BROKEN}\n"))
+        self.description = ""
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {self.video}\n"))
+        index = self.work / "composition" / "index.html"
+        index.unlink()
+        failed = f"no composition at {index}; run animonio compose first"
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {failed}\n"))
+        timeline = self.work / "timeline.json"
+        timeline.unlink()
+        failed = f"no timeline at {timeline}; run animonio timeline first"
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {failed}\n"))
+        self.project.write_text(STUDIO.replace("fps: 10", "fps: 0"), encoding="utf-8")
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
+        )
+
+    def test_verify_needs_work_a_video_and_a_project_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["verify"], "--work, video, project"),
+            (["verify", "--wor", "w", "v.mp4", "p.yml"], "--work"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class SheetCommandTest(RenderedTest):
+    def command(self) -> tuple[object, str, str]:
+        output = self.directory / "sheet.svg"
+        argv = ["sheet", "--work", str(self.work), "--output", str(output)]
+        return self.patched([*argv, str(self.video), str(self.project)])
+
+    def test_the_sheet_is_written_with_a_card_per_line(self) -> None:
+        output = self.directory / "sheet.svg"
+        self.assertEqual(self.command(), (0, f"{output}: 2 lines\n", ""))
+        drawn = output.read_text(encoding="utf-8")
+        self.assertTrue(drawn.startswith('<svg xmlns="http://www.w3.org/2000/svg"'))
+        self.assertIn(">Max shows you around.</text>", drawn)
+
+    def test_project_timeline_and_tool_problems_are_reported(self) -> None:
+        def broken_ffmpeg(_: object) -> str:
+            raise FFmpegError(BROKEN)
+
+        self.ffmpeg = broken_ffmpeg
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {BROKEN}\n"))
+        scene = {"id": "title", "start": 0, "end": 20, "lines": []}
+        title = {"fps": 10, "frames": 20, "scenes": [scene]}
+        (self.work / "timeline.json").write_text(json.dumps(title), encoding="utf-8")
+        self.project.write_text(
+            "format: {width: 64, height: 48, fps: 10}\n"
+            "scenes:\n  - {id: title, min_duration: 2.0}\n",
+            encoding="utf-8",
+        )
+        failed = "the project has no lines to put on a contact sheet"
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {failed}\n"))
+        timeline = self.work / "timeline.json"
+        timeline.unlink()
+        failed = f"no timeline at {timeline}; run animonio timeline first"
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {failed}\n"))
+        self.project.write_text(STUDIO.replace("fps: 10", "fps: 0"), encoding="utf-8")
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
+        )
+        self.assertFalse((self.directory / "sheet.svg").exists())
+
+    def test_sheet_needs_work_an_output_a_video_and_a_project(self) -> None:
+        code, _, stderr = run_main(["sheet"])
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "the following arguments are required: --work, --output, video, project", stderr
+        )
 
 
 class CharacterCommandTest(unittest.TestCase):

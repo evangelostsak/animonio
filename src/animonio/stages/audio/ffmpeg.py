@@ -12,7 +12,7 @@ OPTIONS = ("-hide_banner", "-nostdin", "-nostats", "-y")
 type FFmpeg = Callable[[Sequence[str]], str]
 
 
-class MixError(Exception):
+class FFmpegError(Exception):
     pass
 
 
@@ -26,10 +26,10 @@ def run(arguments: Sequence[str]) -> str:
         result = subprocess.run([EXECUTABLE, *OPTIONS, *arguments], capture_output=True, check=True)
     except OSError as error:
         message = f"cannot run {EXECUTABLE}: {error.strerror}"
-        raise MixError(message) from None
+        raise FFmpegError(message) from None
     except subprocess.CalledProcessError as error:
         stderr = error.stderr.decode(errors="replace")
         lines = [line.strip() for line in stderr.splitlines() if line.strip()]
         message = f"{EXECUTABLE} exited with status {error.returncode}"
-        raise MixError(f"{message}: {lines[-1]}" if lines else message) from None
+        raise FFmpegError(f"{message}: {lines[-1]}" if lines else message) from None
     return result.stderr.decode(errors="replace")

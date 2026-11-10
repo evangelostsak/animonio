@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,7 @@ from animonio.stages.render.hyperframes import (
     capture,
     check_version,
     failure,
+    snapshot,
 )
 from animonio.stages.render.port import RenderError
 from tests.unit.stages.render.fakes import Answer, FakeHyperFrames, absent, progress
@@ -155,3 +157,63 @@ class RenderTest(HyperFramesTest):
             self.failure("render"), "hyperframes exited with status 1: Render failed: bad �"
         )
         self.assertFalse((self.directory / "video.mp4").exists())
+
+
+class SnapshotTest(HyperFramesTest):
+    TIMES = (89 / 30, 0.5, 0.0)
+
+    def shots(self, *names: str) -> str:
+        frames = [{"path": f"/shots/{name}", "time": 0.5} for name in names]
+        return json.dumps({"ok": True, "outputDir": "/shots", "frames": frames}) + "\n"
+
+    def snapshot(self) -> list[Path]:
+        composition, output = self.directory / "composition", self.directory / "shots"
+        return snapshot(composition, self.TIMES, output, self.directory / "cache")
+
+    def refused(self) -> str:
+        with self.assertRaises(RenderError) as raised:
+            self.snapshot()
+        return str(raised.exception)
+
+    def test_the_frames_are_captured_in_the_given_order_with_software_rendering(self) -> None:
+        names = ("at-2.967s.png", "at-0.5s.png", "at-0s.png")
+        self.fake.plan(snapshot=Answer(self.shots(*names), "Capturing 3 frames\n", 0))
+        self.assertEqual(self.snapshot(), [Path("/shots", name) for name in names])
+        self.assertEqual(
+            self.fake.calls[1],
+            {
+                "arguments": [
+                    "snapshot",
+                    str(self.directory / "composition"),
+                    "--at",
+                    "2.966666666666667,0.5,0.0",
+                    "--no-end",
+                    "--keep",
+                    "--no-browser-gpu",
+                    "--json",
+                    "--output",
+                    str(self.directory / "shots"),
+                ],
+                "cache": str(self.directory / "cache"),
+            },
+        )
+
+    def test_the_version_is_checked_before_capturing(self) -> None:
+        self.fake.plan(version=Answer("0.8.0\n", "", 0))
+        self.assertEqual(
+            self.refused(), f"hyperframes --version reports '0.8.0', but animonio needs {VERSION}"
+        )
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_a_failed_capture_reports_its_status_and_last_message_line(self) -> None:
+        self.fake.plan(snapshot=Answer("", "Fonts: 1 loaded\nPage crashed \xff\n", 1))
+        self.assertEqual(self.refused(), "hyperframes exited with status 1: Page crashed �")
+
+    def test_an_answer_without_every_frame_is_refused(self) -> None:
+        for stdout, message in (
+            ("Capturing\n", "hyperframes snapshot answered without its frames"),
+            (self.shots("at-0s.png"), "hyperframes snapshot captured 1 of 3 frames"),
+        ):
+            with self.subTest(stdout=stdout):
+                self.fake.plan(snapshot=Answer(stdout, "", 0))
+                self.assertEqual(self.refused(), message)

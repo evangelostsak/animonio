@@ -5,7 +5,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from animonio.stages.audio.ffmpeg import MixError
+from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.audio.loudness import EBUR128, Loudness
 from tests.unit.stages.render.fakes import absent
 
@@ -76,7 +76,7 @@ class Recorder:
     def __call__(self, arguments: Sequence[str]) -> str:
         self.calls.append(list(arguments))
         if self.broken in arguments:
-            raise MixError(BROKEN)
+            raise FFmpegError(BROKEN)
         chain = arguments[arguments.index("-filter_complex") + 1]
         if chain.endswith(f"{EBUR128}[out]"):
             return summary(self.levels.pop(0))

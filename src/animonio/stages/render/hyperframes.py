@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ValidationError
@@ -11,7 +12,7 @@ from pydantic import BaseModel, ValidationError
 from animonio.stages.render.port import RenderError
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Sequence
 
     from animonio.stages.render.port import Progress
 
@@ -24,6 +25,18 @@ class Capture(BaseModel):
     code: Literal["capture"]
     done: int
     total: int
+
+
+class Shot(BaseModel):
+    path: str
+
+
+class Shots(BaseModel):
+    frames: list[Shot]
+
+
+def environment(cache: Path) -> dict[str, str]:
+    return {**os.environ, "HYPERFRAMES_CACHE_DIR": str(cache)}
 
 
 def failure(status: int, stderr: str) -> RenderError:
@@ -81,13 +94,12 @@ class HyperFrames:
 
     def render(self, composition: Path, output: Path, progress: Progress) -> None:
         check_version()
-        environment = {**os.environ, "HYPERFRAMES_CACHE_DIR": str(self.cache)}
         with tempfile.TemporaryFile() as errors:
             with subprocess.Popen(
                 self.command(composition, output),
                 stdout=subprocess.PIPE,
                 stderr=errors,
-                env=environment,
+                env=environment(self.cache),
             ) as process:
                 for line in process.stdout or ():
                     report = capture(line.decode(errors="replace"))
@@ -97,3 +109,41 @@ class HyperFrames:
             stderr = errors.read().decode(errors="replace")
         if process.returncode != 0:
             raise failure(process.returncode, stderr)
+
+
+def snapshot(composition: Path, times: Sequence[float], output: Path, cache: Path) -> list[Path]:
+    """Args:
+    composition: the directory whose index.html is the root composition.
+    times: the instants to capture, in seconds, in the order the browser seeks to them.
+    output: the directory that receives one PNG file per instant.
+    cache: the cache and lock directory of HyperFrames.
+
+    Returns the PNG files in the order of times.
+    """
+    check_version()
+    arguments = [
+        EXECUTABLE,
+        "snapshot",
+        str(composition),
+        "--at",
+        ",".join(str(time) for time in times),
+        "--no-end",
+        "--keep",
+        "--no-browser-gpu",
+        "--json",
+        "--output",
+        str(output),
+    ]
+    try:
+        result = subprocess.run(arguments, capture_output=True, check=True, env=environment(cache))
+    except subprocess.CalledProcessError as error:
+        raise failure(error.returncode, error.stderr.decode(errors="replace")) from None
+    try:
+        shots = Shots.model_validate_json(result.stdout)
+    except ValidationError:
+        message = f"{EXECUTABLE} snapshot answered without its frames"
+        raise RenderError(message) from None
+    if len(shots.frames) != len(times):
+        message = f"{EXECUTABLE} snapshot captured {len(shots.frames)} of {len(times)} frames"
+        raise RenderError(message)
+    return [Path(shot.path) for shot in shots.frames]

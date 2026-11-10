@@ -9,16 +9,12 @@ from typing import Any, ClassVar
 import yaml
 
 from animonio.spec.load import load
-from animonio.spec.models import Speech
 from animonio.stages.audio.loudness import Loudness, summary
-from animonio.stages.speech.audio import decode, encode, trim
+from animonio.stages.speech.audio import encode
 from animonio.stages.timeline.layout import Layout, write
 from tests.image.containers import checked, image, offline
+from tests.image.stages.media import TAKE, chord
 
-REFERENCE = Path(__file__).with_name("reference-take.wav")
-TRIMMED = Speech()
-TAKE = trim(decode(REFERENCE.read_bytes()), TRIMMED.silence_dbfs, TRIMMED.max_pause)
-CHORD = "+".join(f"0.2*sin(2*PI*{pitch}*t)" for pitch in (220, 277, 330))
 REPORT = re.compile(
     r"(?P<path>\S+): (?P<frames>\d+) frames at (?P<fps>\d+) fps, (?P<integrated>\S+) LUFS, "
     r"(?P<true_peak>\S+) dBTP(?:; voice above the music: (?P<speaking>\S+) dB while speaking, "
@@ -118,9 +114,7 @@ class MixCommandTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.workspace = tempfile.TemporaryDirectory()
         root = Path(cls.workspace.name)
-        music = root / "music.mp3"
-        chord = f"aevalsrc={CHORD}|{CHORD}:s=44100:d=3"
-        checked(root, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", chord, str(music))
+        chord(root / "music.mp3")
         cls.dialogue = cls.mixed(root, "dialogue", DIALOGUE)
         cls.voice_only = cls.mixed(root, "voice-only", VOICE_ONLY)
         cls.music_only = cls.mixed(root, "music-only", MUSIC_ONLY)

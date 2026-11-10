@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from animonio.stages.audio.ffmpeg import MixError, run
+from animonio.stages.audio.ffmpeg import FFmpegError, run
 from tests.unit.stages.audio.fakes import FakeFFmpeg
 from tests.unit.stages.render.fakes import absent
 
@@ -18,7 +18,7 @@ class RunTest(unittest.TestCase):
         self.fake = self.enterContext(FakeFFmpeg(self.directory / "bin"))
 
     def failure(self) -> str:
-        with self.assertRaises(MixError) as raised:
+        with self.assertRaises(FFmpegError) as raised:
             run(["-i", "bed.mp3", "-f", "null", "-"])
         return str(raised.exception)
 

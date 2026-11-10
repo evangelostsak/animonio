@@ -18,6 +18,7 @@ from animonio.spec.models import (
     Speech,
     TextElement,
     Timeline,
+    Verification,
 )
 from tests.unit.spec.documents import errors, minimal, with_line, with_scene
 
@@ -367,6 +368,54 @@ class CaptionsTest(unittest.TestCase):
             errors(with_section("captions", {"enter": "Fade In"})),
             [(("captions", "enter"), "string_pattern_mismatch")],
         )
+
+
+class VerificationTest(unittest.TestCase):
+    def test_one_lu_half_a_db_and_speech_gaps_of_12_and_25_seconds_by_default(self) -> None:
+        self.assertEqual(
+            Project.model_validate(minimal()).verification,
+            Verification(
+                integrated_tolerance=1.0,
+                true_peak_tolerance=0.5,
+                warn_silence=1.2,
+                fail_silence=2.5,
+            ),
+        )
+
+    def test_tolerances_are_between_0_and_10(self) -> None:
+        tolerances = {"integrated_tolerance": 0, "true_peak_tolerance": 10}
+        self.assertEqual(errors(with_section("verification", tolerances)), [])
+        self.assertEqual(
+            errors(
+                with_section(
+                    "verification", {"integrated_tolerance": -0.1, "true_peak_tolerance": 10.5}
+                )
+            ),
+            [
+                (("verification", "integrated_tolerance"), "greater_than_equal"),
+                (("verification", "true_peak_tolerance"), "less_than_equal"),
+            ],
+        )
+
+    def test_silences_are_above_0_and_at_most_60_seconds(self) -> None:
+        silences = {"warn_silence": 0.01, "fail_silence": 60}
+        self.assertEqual(errors(with_section("verification", silences)), [])
+        self.assertEqual(
+            errors(with_section("verification", {"warn_silence": 0, "fail_silence": 60.5})),
+            [
+                (("verification", "warn_silence"), "greater_than"),
+                (("verification", "fail_silence"), "less_than_equal"),
+            ],
+        )
+
+    def test_the_failing_silence_is_longer_than_the_warning_one(self) -> None:
+        for silences in ({"warn_silence": 2.5}, {"warn_silence": 3, "fail_silence": 2}):
+            with self.subTest(silences=silences):
+                self.assertEqual(
+                    errors(with_section("verification", silences)),
+                    [(("verification",), "fail_silence")],
+                )
+        self.assertEqual(errors(with_section("verification", {"warn_silence": 2.49})), [])
 
 
 class ElementTest(unittest.TestCase):

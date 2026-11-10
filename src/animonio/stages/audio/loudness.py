@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
 
-from animonio.stages.audio.ffmpeg import EXECUTABLE, MixError
+from animonio.stages.audio.ffmpeg import EXECUTABLE, FFmpegError
 
 GATE = -70.0
 EBUR128 = "ebur128=peak=true:framelog=quiet"
@@ -35,7 +35,7 @@ def summary(stderr: str) -> Loudness:
     found = SUMMARY.findall(stderr)
     if not found:
         message = f"{EXECUTABLE} printed no loudness summary"
-        raise MixError(message)
+        raise FFmpegError(message)
     integrated, peak = found[-1]
     return Loudness(float(integrated), float(peak))
 
@@ -45,4 +45,4 @@ def measured(stderr: str) -> Measured:
         return Measured.model_validate_json(OBJECT.findall(stderr)[-1])
     except (IndexError, ValidationError):
         message = f"{EXECUTABLE} printed no loudness measurement"
-        raise MixError(message) from None
+        raise FFmpegError(message) from None
