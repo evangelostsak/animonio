@@ -36,6 +36,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Music": models.Music,
         "Alignment": models.Alignment,
         "Captions": models.Captions,
+        "Verification": models.Verification,
         "Scenes": models.Scene,
         "Lines": models.Line,
         "Common Element Fields": models.Placement,
