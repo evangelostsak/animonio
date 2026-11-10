@@ -460,7 +460,7 @@
         },
         "gain": {
           "default": 0.25,
-          "description": "Linear level of the music before ducking under the voice.",
+          "description": "Linear level of the music relative to the voice, before ducking under it.",
           "exclusiveMinimum": 0,
           "maximum": 1,
           "title": "Gain",
