@@ -119,7 +119,11 @@ class Music(Strict):
     asset: Annotated[Id, Field(description="Id of the audio asset.")]
     gain: Annotated[
         float,
-        Field(gt=0, le=1, description="Linear level of the music before ducking under the voice."),
+        Field(
+            gt=0,
+            le=1,
+            description="Linear level of the music relative to the voice, before ducking under it.",
+        ),
     ] = 0.25
     bpm: Annotated[
         float | None,
