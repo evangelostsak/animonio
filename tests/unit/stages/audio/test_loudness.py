@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from animonio.stages.audio.ffmpeg import MixError
+from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.audio.loudness import Loudness, Measured, measured, summary
 from tests.unit.stages.audio.fakes import first_pass
 from tests.unit.stages.audio.fakes import summary as printed
@@ -17,7 +17,7 @@ class SummaryTest(unittest.TestCase):
 
     def test_output_without_a_summary_is_refused(self) -> None:
         for stderr in ("", "Summary:\n  I: -16.0 LUFS\n", "  I: -16.0 LUFS\n  Peak: -1.5 dBFS\n"):
-            with self.subTest(stderr=stderr), self.assertRaises(MixError) as raised:
+            with self.subTest(stderr=stderr), self.assertRaises(FFmpegError) as raised:
                 summary(stderr)
             self.assertEqual(str(raised.exception), "ffmpeg printed no loudness summary")
 
@@ -48,6 +48,6 @@ class MeasuredTest(unittest.TestCase):
 
     def test_output_without_a_measurement_is_refused(self) -> None:
         for stderr in ("", "{}", first_pass(input_i="loud"), "} {"):
-            with self.subTest(stderr=stderr), self.assertRaises(MixError) as raised:
+            with self.subTest(stderr=stderr), self.assertRaises(FFmpegError) as raised:
                 measured(stderr)
             self.assertEqual(str(raised.exception), "ffmpeg printed no loudness measurement")
