@@ -4,6 +4,7 @@ import json
 import runpy
 import sys
 import tempfile
+import time
 import unittest
 from importlib.metadata import version
 from pathlib import Path
@@ -17,12 +18,16 @@ from animonio.character import sheet
 from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
 from animonio.character.load import load
+from animonio.pipeline.run import Console, Request
+from animonio.pipeline.stages import STAGES
+from animonio.pipeline.stages import Tools as PipelineTools
 from animonio.spec import schema
 from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpeg, FFmpegError
 from animonio.stages.audio.loudness import Loudness
 from animonio.stages.qa import probe
 from animonio.stages.qa.probe import ProbeError
+from animonio.stages.render.hyperframes import HyperFrames
 from animonio.stages.render.port import RenderError
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
@@ -138,7 +143,42 @@ class MainTest(unittest.TestCase):
             "sheet write a contact sheet with a thumbnail, the text, and the times of every line",
             listed,
         )
+        self.assertIn(
+            "render run every stage from the project file to a verified MP4 with captions, "
+            "a poster, and a report",
+            listed,
+        )
         self.assertIn("character validate, review, and freeze characters", listed)
+
+    def test_render_help_describes_its_arguments(self) -> None:
+        _, renderer, _ = run_main(["render", "--help"])
+        described = words(renderer)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio render [-h] --engines FILE --characters DIR --work DIR "
+                "--workers N --output FILE [--from STAGE] project "
+            )
+        )
+        self.assertIn("project the project file", described)
+        self.assertIn("--engines FILE the engines file", described)
+        self.assertIn("--characters DIR the directory that holds the characters", described)
+        self.assertIn(
+            "--work DIR the work directory that holds the output, stamp, and log of every stage",
+            described,
+        )
+        self.assertIn(
+            "--workers N the number of browsers that render frames in parallel", described
+        )
+        self.assertIn(
+            "--output FILE the MP4 file to deliver, with its captions, poster, and report next "
+            "to it",
+            described,
+        )
+        self.assertIn(
+            "--from STAGE run this stage and every later one even when unchanged: validate, "
+            "speak, align, lip-sync, timeline, compose, mix, render, mux, verify",
+            described,
+        )
 
     def test_command_help_describes_its_arguments(self) -> None:
         _, validate, _ = run_main(["validate", "--help"])
@@ -1099,6 +1139,115 @@ class SheetCommandTest(RenderedTest):
         self.assertIn(
             "the following arguments are required: --work, --output, video, project", stderr
         )
+
+
+class RenderCommandTest(unittest.TestCase):
+    directory: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        self.work = self.directory / "work"
+        self.output = self.directory / "out" / "intro.mp4"
+        self.project = self.directory / "project.yml"
+        self.calls: list[tuple[Request, PipelineTools, Console, object, object]] = []
+        self.snapshots: list[tuple[Path, list[float], Path, Path]] = []
+        self.succeeds = True
+
+    def render_project(
+        self,
+        request: Request,
+        tools: PipelineTools,
+        console: Console,
+        clock: object,
+        stages: object,
+    ) -> bool:
+        self.calls.append((request, tools, console, clock, stages))
+        console.say("said")
+        console.warn("warned")
+        console.progress(1, 2)
+        tools.capture(self.work / "composition", [0.5], self.work / "verify")
+        return self.succeeds
+
+    def snapshot(
+        self, composition: Path, times: list[float], output: Path, cache: Path
+    ) -> list[Path]:
+        self.snapshots.append((composition, times, output, cache))
+        return []
+
+    def command(self, *extra: str) -> tuple[object, str, str]:
+        argv = [
+            "render",
+            *("--engines", str(self.directory / "engines.yml")),
+            *("--characters", str(self.directory / "characters")),
+            *("--work", str(self.work), "--workers", "3", "--output", str(self.output)),
+            *extra,
+            str(self.project),
+        ]
+        with (
+            mock.patch.object(cli, "render_project", self.render_project),
+            mock.patch.object(cli, "snapshot", self.snapshot),
+        ):
+            return run_main(argv)
+
+    def test_the_render_runs_the_pipeline_with_the_real_tools_and_prints_as_it_goes(self) -> None:
+        reported = f"warned\n{self.project}: 1 of 2 frames rendered\n"
+        self.assertEqual(self.command(), (0, "said\n", reported))
+        ((request, tools, _, clock, stages),) = self.calls
+        self.assertEqual(
+            request,
+            Request(
+                self.project,
+                self.directory / "engines.yml",
+                self.directory / "characters",
+                self.work,
+                self.output,
+                None,
+            ),
+        )
+        cache = self.work / "cache" / "hyperframes"
+        self.assertEqual(
+            (tools.ffmpeg, tools.ffprobe, tools.ffmpeg_version, tools.renderer),
+            (ffmpeg.run, probe.run, ffmpeg.version, HyperFrames(3, cache)),
+        )
+        self.assertEqual(
+            self.snapshots, [(self.work / "composition", [0.5], self.work / "verify", cache)]
+        )
+        self.assertEqual((clock, stages), (time.monotonic, STAGES))
+
+    def test_a_failed_render_exits_with_one(self) -> None:
+        self.succeeds = False
+        self.assertEqual(self.command("--from", "lip-sync")[0], 1)
+        self.assertEqual(self.calls[0][0].start, "lip-sync")
+
+    def test_the_output_must_be_an_mp4_and_from_must_name_a_stage(self) -> None:
+        self.output = self.directory / "intro.mov"
+        code, stdout, stderr = self.command()
+        self.assertEqual((code, stdout), (2, ""))
+        self.assertIn(f"argument --output: '{self.output}' does not end in .mp4", stderr)
+        self.output = self.directory / "intro.mp4"
+        code, _, stderr = self.command("--from", "lipsync")
+        self.assertEqual(code, 2)
+        self.assertIn("argument --from: invalid choice: 'lipsync'", stderr)
+        self.assertEqual(self.calls, [])
+
+    def test_render_needs_every_path_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["render"], "--engines, --characters, --work, --workers, --output, project"),
+            (
+                [
+                    "render",
+                    *("--engines", "e.yml", "--characters", "c", "--work", "w", "--workers", "2"),
+                    *("--out", "o.mp4", "p.yml"),
+                ],
+                "--output",
+            ),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
 
 
 class CharacterCommandTest(unittest.TestCase):
