@@ -51,7 +51,7 @@ def local_playbook(tags: str, *arguments: str) -> subprocess.CompletedProcess[st
             "--tags",
             tags,
             *arguments,
-            "playbook.yml",
+            "playbooks/site.yml",
         ],
         capture_output=True,
         check=False,
