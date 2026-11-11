@@ -63,7 +63,7 @@ jobs:
     name: End-to-end
     needs: [lint, test]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,7 +76,9 @@ jobs:
           enable-cache: true
       - name: Install the locked environment
         run: make install
-      - name: Run the end-to-end suite
+      - name: Build the app and controller images
+        run: make build
+      - name: Render every example inside the app image
         run: make test-e2e
       - name: Upload end-to-end reports
         if: always()
