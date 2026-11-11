@@ -220,6 +220,47 @@ class MakefileBehaviourTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FILE is required: run 'make vault-encrypt FILE=<value>'", result.stderr)
 
+    def test_render_without_project_or_output_fails_naming_it(self) -> None:
+        for arguments, missing in (
+            ((), "PROJECT is required: run 'make render PROJECT=<value>'"),
+            (
+                ("PROJECT=examples/a/project.yml",),
+                "OUTPUT is required: run 'make render OUTPUT=<value>'",
+            ),
+        ):
+            with self.subTest(arguments=arguments):
+                result = make("render", *arguments)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(missing, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_render_copies_the_project_in_renders_in_the_worker_and_copies_the_files_out(
+        self,
+    ) -> None:
+        result = make(
+            "--dry-run", "render", "PROJECT=examples/a/project.yml", "OUTPUT=build/renders/a.mp4"
+        )
+        worker = f"docker compose --project-directory {STACK_DIRECTORY} exec -T worker"
+        lines = [line.strip() for line in result.stdout.replace("\\\n", " ").splitlines()]
+        flat = " ".join(" ".join(lines).split())
+        self.assertIn(f"{worker} rm -rf /var/lib/animonio/input/examples-a ", flat)
+        self.assertIn(
+            "tar --create --file - --directory examples/a/ . | ANIMONIO_CONTROLLER_IMAGE=", flat
+        )
+        self.assertIn(
+            f"{worker} animonio render --engines /etc/animonio/engines.yml "
+            "--characters /var/lib/animonio/input/examples-a/characters "
+            "--work /var/lib/animonio/work/examples-a --workers 2 "
+            "--output /var/lib/animonio/output/examples-a/a.mp4 "
+            "/var/lib/animonio/input/examples-a/project/project.yml || status=$?;",
+            flat,
+        )
+        self.assertIn(
+            f"{worker} tar --create --file - --directory /var/lib/animonio/output/examples-a . "
+            "| tar --extract --file - --directory build/renders/; exit $status",
+            flat,
+        )
+
     def test_inventory_new_without_name_fails_naming_it(self) -> None:
         result = make("inventory-new")
         self.assertNotEqual(result.returncode, 0)
