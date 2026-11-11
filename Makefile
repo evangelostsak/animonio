@@ -13,6 +13,7 @@ APP_IMAGE = animonio/app:$(IMAGE_TAG)
 CONTROLLER_IMAGE = animonio/controller:$(IMAGE_TAG)
 TRIVY_IMAGE := aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
 INVENTORY_SCHEMA := inventories/schema.yml
+PLAYBOOK := playbooks/site.yml
 ANSIBLE_COLLECTIONS := $(CURDIR)/build/ansible/collections
 ANSIBLE_LOCAL := ANSIBLE_HOME=$(CURDIR)/build/ansible ANSIBLE_COLLECTIONS_PATH=$(ANSIBLE_COLLECTIONS)
 TAGS_ARGS = $(if $(TAGS),--tags $(TAGS))
@@ -58,7 +59,7 @@ endef
 
 define run_playbook
 	$(CONTROLLER_ANSIBLE) $(SSH_AGENT_ARGS) --entrypoint ansible-playbook $(CONTROLLER_IMAGE) \
-		--inventory $(INVENTORY) $(strip $(TAGS_ARGS) $(1)) playbook.yml
+		--inventory $(INVENTORY) $(strip $(TAGS_ARGS) $(1)) $(PLAYBOOK)
 endef
 
 define run_suite
@@ -120,7 +121,7 @@ lint-yaml: ## Lint tracked YAML with yamllint
 .PHONY: lint-ansible
 lint-ansible: ## Lint Ansible content with ansible-lint
 	$(call require_tool,ansible-lint)
-	$(ANSIBLE_LOCAL) $(RUN) ansible-playbook --syntax-check --inventory localhost, playbook.yml
+	$(ANSIBLE_LOCAL) $(RUN) ansible-playbook --syntax-check --inventory localhost, $(PLAYBOOK)
 	$(if $(filter true,$(STAGED)),$(FILES) '*.yml' '*.yaml' | $(EXISTING) | $(ANSIBLE_LOCAL) xargs -0 -r,$(ANSIBLE_LOCAL)) $(RUN) ansible-lint --offline
 
 .PHONY: lint-markdown
@@ -182,7 +183,7 @@ up: build ## Build both images, start the controller, and deploy inventories/loc
 	docker image save --output $(APP_ARCHIVE) $(APP_IMAGE)
 	$(UP_COMPOSE) up --detach --wait controller
 	$(COMPOSE) exec -T controller ansible-playbook --inventory inventories/local \
-		--extra-vars '{"animonio_version": "$(IMAGE_TAG)", "animonio_gpu": $(GPU_ENABLED)}' playbook.yml
+		--extra-vars '{"animonio_version": "$(IMAGE_TAG)", "animonio_gpu": $(GPU_ENABLED)}' $(PLAYBOOK)
 
 .PHONY: down
 down: ## Stop the controller and keep its volumes, or remove them too with PURGE=true
