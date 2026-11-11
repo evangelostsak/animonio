@@ -78,7 +78,8 @@ RUN apt-get update \
     libxkbcommon0 libxrandr2 \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 animonio \
- && useradd --system --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin animonio
+ && useradd --system --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin animonio \
+ && install -d -o 10001 -g 10001 -m 0750 /var/lib/animonio
 COPY --from=python /opt/python /opt/python
 COPY --from=app-build /opt/venv /opt/venv
 COPY --from=rhubarb /opt/rhubarb /opt/rhubarb
