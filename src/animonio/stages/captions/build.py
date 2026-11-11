@@ -9,15 +9,16 @@ from animonio import textfile
 from animonio.spec.checks import unknown
 from animonio.spec.problems import Problem, SpecError
 from animonio.stages.captions import cues
-from animonio.stages.captions.align import align
+from animonio.stages.captions.align import Word, align
 from animonio.stages.speech.client import SpeechError, heard, transcribe
 from animonio.stages.speech.speak import TAKES, store
 from animonio.stages.timeline.layout import TIMELINE, TimelineError, durations
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
-    from animonio.spec.engines import Engines, Transcription
+    from animonio.spec.engines import Engine, Engines, Transcription
     from animonio.spec.models import Project
 
 CACHE = "cache/transcripts"
@@ -41,6 +42,22 @@ class Captioned:
     transcribed: int
     cached: int
     bad: tuple[BadTake, ...]
+
+
+@dataclass(frozen=True)
+class Transcribed:
+    path: Path
+    words: dict[str, list[Word]]
+    transcribed: int
+    cached: int
+    bad: tuple[BadTake, ...]
+
+
+@dataclass(frozen=True)
+class Transcriber:
+    chosen: Transcription
+    engine: Engine
+    model: str
 
 
 def transcription_problems(engines: Engines) -> list[Problem]:
@@ -85,24 +102,29 @@ def key(chosen: Transcription, engine_model: str, language: str | None, take: by
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 
-def build(project: Project, engines: Engines, work: Path) -> Captioned:
+def transcriber(engines: Engines) -> Transcriber:
     problems = transcription_problems(engines)
     if problems:
         raise SpecError(problems)
     chosen = cast("Transcription", engines.transcription)  # pragma: no mutate
     engine = engines.engines[chosen.engine]
-    model = engine.models[chosen.model]
-    lengths, spans = durations(project, work), line_spans(project, work)
+    return Transcriber(chosen, engine, engine.models[chosen.model])
+
+
+def transcribe_takes(
+    project: Project, using: Transcriber, lengths: Mapping[str, float], work: Path
+) -> Transcribed:
+    engine, model = using.engine, using.model
     language = project.alignment.language
     cache = work / CACHE
     cache.mkdir(parents=True, exist_ok=True)
     document: dict[str, object] = {}
-    every: list[cues.Cue] = []
+    timed: dict[str, list[Word]] = {}
     bad: list[BadTake] = []
     transcribed = 0
     for line in (line for scene in project.scenes for line in scene.lines):
         take = (work / TAKES / f"{line.id}.wav").read_bytes()
-        raw = cache / f"{key(chosen, model, language, take)}.json"
+        raw = cache / f"{key(using.chosen, model, language, take)}.json"
         cached = raw.is_file()
         try:
             data = raw.read_bytes() if cached else transcribe(engine, model, language, take)
@@ -115,18 +137,53 @@ def build(project: Project, engines: Engines, work: Path) -> Captioned:
             transcribed += 1
         aligned = align(line.text, words, lengths[line.id])
         said = " ".join(word.word.strip() for word in words)
+        timed[line.id] = [
+            Word(word.text, round(word.start, 3), round(word.end, 3)) for word in aligned.words
+        ]
         document[line.id] = {
             "heard": said,
             "word_error_rate": round(aligned.word_error_rate, 3),
             "words": [
-                {"text": word.text, "start": round(word.start, 3), "end": round(word.end, 3)}
-                for word in aligned.words
+                {"text": word.text, "start": word.start, "end": word.end} for word in timed[line.id]
             ],
         }
         if aligned.word_error_rate > project.alignment.max_word_error_rate:
             bad.append(BadTake(line.id, aligned.word_error_rate, said))
-        every += cues.cues(aligned.words, *spans[line.id], project.captions)
     textfile.write(work / WORDS, json.dumps(document, indent=2) + "\n")
+    return Transcribed(work / WORDS, timed, transcribed, len(document) - transcribed, tuple(bad))
+
+
+def align_takes(project: Project, engines: Engines, work: Path) -> Transcribed:
+    """Args:
+    project: the project whose takes are transcribed and aligned to its lines.
+    engines: the engines file whose transcription engine and model time the words.
+    work: the work directory that holds the takes and receives the transcript cache and
+        words.json.
+
+    Returns the timed words of every line in script spelling, rounded to milliseconds.
+    """
+    return transcribe_takes(project, transcriber(engines), durations(project, work), work)
+
+
+def write_captions(
+    project: Project,
+    work: Path,
+    spans: Mapping[str, tuple[int, int]],
+    words: Mapping[str, Sequence[Word]],
+) -> tuple[Path, Path]:
+    every = [
+        cue
+        for line in (line for scene in project.scenes for line in scene.lines)
+        for cue in cues.cues(words[line.id], *spans[line.id], project.captions)
+    ]
     textfile.write(work / SRT, cues.srt(every))
     textfile.write(work / VTT, cues.vtt(every))
-    return Captioned(work / SRT, work / VTT, transcribed, len(document) - transcribed, tuple(bad))
+    return work / SRT, work / VTT
+
+
+def build(project: Project, engines: Engines, work: Path) -> Captioned:
+    using = transcriber(engines)
+    lengths, spans = durations(project, work), line_spans(project, work)
+    timed = transcribe_takes(project, using, lengths, work)
+    srt, vtt = write_captions(project, work, spans, timed.words)
+    return Captioned(srt, vtt, timed.transcribed, timed.cached, timed.bad)
