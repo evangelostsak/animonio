@@ -46,7 +46,7 @@ def local_deploy(tags: str, overrides: dict[str, object]) -> subprocess.Complete
         tags,
         "--extra-vars",
         json.dumps(variables),
-        "playbook.yml",
+        "playbooks/site.yml",
     )
 
 
