@@ -12,10 +12,15 @@ from tests.deploy.servers import (
     docker,
     start_server,
 )
-from tests.repository import recap
+from tests.repository import ROOT, recap
 
 HOST = "debian-13"
 STACK = "/opt/animonio"
+COMPOSE = ("docker", "compose", "--project-directory", STACK)
+EXAMPLE = ROOT / "examples" / "narrated-explainer"
+SHIPPED = "/srv/example"
+RENDERS = "/var/lib/animonio/deploy-test"
+INPUT = f"{RENDERS}/project"
 ARCHIVE = "/srv/animonio-app.tar"
 REPOSITORY = "animonio.invalid/app"
 PREVIOUS_VERSION = "0.0.1"
@@ -34,6 +39,8 @@ class AnimonioRoleTest(unittest.TestCase):
     before: dict[str, dict[str, str]]
     after: dict[str, dict[str, str]]
     pulled: dict[str, dict[str, str]]
+    rendered: subprocess.CompletedProcess[str]
+    report: str
 
     @classmethod
     def containers(cls) -> dict[str, dict[str, str]]:
@@ -89,6 +96,27 @@ class AnimonioRoleTest(unittest.TestCase):
         )
         cls.pull = deployment.deploy(pulled)
         cls.pulled = cls.containers()
+        cls.render_example()
+
+    @classmethod
+    def render_example(cls) -> None:
+        docker("cp", str(EXAMPLE), f"{cls.server.container}:{SHIPPED}")
+        cls.server.run(*COMPOSE, "exec", "-T", "worker", "mkdir", "-p", RENDERS)
+        cls.server.run(*COMPOSE, "cp", SHIPPED, f"worker:{INPUT}")
+        output = f"{RENDERS}/out/example.mp4"
+        cls.rendered = subprocess.run(
+            [
+                *("docker", "exec", cls.server.container, *COMPOSE, "exec", "-T", "worker"),
+                *("animonio", "render", "--engines", "/etc/animonio/engines.yml"),
+                *("--characters", f"{RENDERS}/characters", "--work", f"{RENDERS}/work"),
+                *("--workers", "2", "--output", output, f"{INPUT}/project.yml"),
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+        report = output.removesuffix(".mp4") + ".render.json"
+        cls.report = cls.server.run(*COMPOSE, "exec", "-T", "worker", "cat", report)
 
     @classmethod
     def publish_to_local_registry(cls) -> None:
@@ -124,9 +152,16 @@ class AnimonioRoleTest(unittest.TestCase):
     def test_worker_runs_the_vault_version_loaded_from_the_unreachable_registry(self) -> None:
         self.assertEqual(self.before["worker"]["Image"], f"{REPOSITORY}:{self.version}")
 
-    def test_stack_directory_holds_only_the_compose_file_and_env(self) -> None:
-        names = self.server.run("find", STACK, "-mindepth", "1", "-printf", "%f\n").split()
-        self.assertEqual(sorted(names), [".env", "compose.yml"])
+    def test_stack_directory_holds_the_compose_file_the_env_and_the_engines_file(self) -> None:
+        names = self.server.run("find", STACK, "-mindepth", "1", "-printf", "%P\n").split()
+        self.assertEqual(sorted(names), [".env", "compose.yml", "config", "config/engines.yml"])
+
+    def test_the_worker_renders_an_example_through_the_speech_service(self) -> None:
+        self.assertEqual(self.rendered.returncode, 0, self.rendered.stderr[-4000:])
+        report = json.loads(self.report)
+        self.assertEqual(report["status"], "succeeded")
+        self.assertEqual(report["verification"]["failures"], [])
+        self.assertEqual({stage["status"] for stage in report["stages"]}, {"ran"})
 
     def test_env_file_is_readable_only_by_root(self) -> None:
         mode = self.server.run("stat", "--format", "%a %U %G", f"{STACK}/.env")
