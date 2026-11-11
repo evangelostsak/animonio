@@ -55,15 +55,19 @@ class HyperFramesTest(unittest.TestCase):
 
 
 class FailureTest(unittest.TestCase):
-    def test_the_last_message_line_explains_a_failure(self) -> None:
+    def test_the_last_message_line_explains_a_failure_that_keeps_its_output(self) -> None:
         stderr = "Checking browser...\n  EACCES: permission denied, mkdir '/.cache'  \n\n"
+        failed = failure(1, stderr)
         self.assertEqual(
-            str(failure(1, stderr)),
+            str(failed),
             "hyperframes exited with status 1: EACCES: permission denied, mkdir '/.cache'",
         )
+        self.assertEqual(failed.output, stderr)
 
     def test_a_failure_without_a_message_reports_its_status(self) -> None:
-        self.assertEqual(str(failure(3, " \n")), "hyperframes exited with status 3")
+        failed = failure(3, " \n")
+        self.assertEqual(str(failed), "hyperframes exited with status 3")
+        self.assertEqual(failed.output, " \n")
 
 
 class CheckVersionTest(HyperFramesTest):
