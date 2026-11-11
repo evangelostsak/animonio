@@ -10,7 +10,13 @@ type Progress = Callable[[int, int], None]
 
 
 class RenderError(Exception):
-    pass
+    def __init__(self, message: str, output: str = "") -> None:
+        """Args:
+        message: what went wrong, in one line.
+        output: everything the failed renderer printed on standard error, for the stage log.
+        """
+        super().__init__(message)
+        self.output = output
 
 
 class Renderer(Protocol):
