@@ -21,6 +21,12 @@ COMPOSE = ANIMONIO_CONTROLLER_IMAGE=$(CONTROLLER_IMAGE) docker compose
 STACK_COMPOSE = $(COMPOSE) exec -T controller docker compose --project-directory /opt/animonio
 PURGE_ARGS = $(if $(filter-out true false,$(PURGE)),$(error PURGE must be true or false; got $(PURGE)),$(if $(filter true,$(PURGE)),--volumes))
 GPU_ENABLED = $(if $(filter true,$(GPU)),true,false)
+WORKER = $(STACK_COMPOSE) exec -T worker
+RENDER_ROOT := /var/lib/animonio
+RENDER_WORKERS := 2
+RENDER_NAME = $(subst /,-,$(patsubst %/,%,$(dir $(PROJECT))))
+RENDER_INPUT = $(RENDER_ROOT)/input/$(RENDER_NAME)
+RENDER_OUTPUT = $(RENDER_ROOT)/output/$(RENDER_NAME)
 UP_COMPOSE = $(strip $(COMPOSE) $(if $(filter true,$(GPU)),--file compose.yml --file compose-gpu.yml))
 CONTROLLER_ANSIBLE = docker run --rm --volume $(CURDIR):/workspace:ro --workdir /workspace \
 	--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
@@ -148,7 +154,9 @@ test-lint: ## Run repository rule tests
 	$(call run_suite,lint)
 
 .PHONY: test-e2e
-test-e2e: ## Run end-to-end tests
+test-e2e: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
+test-e2e: ## Build the wheel and render every example inside the app image against a speaches container (needs make build)
+	$(call require_image,$(APP_IMAGE))
 	$(call run_suite,e2e)
 
 .PHONY: test-external
@@ -191,6 +199,25 @@ logs: ## Follow the logs of the application services inside the controller
 .PHONY: ps
 ps: ## List the application services inside the controller
 	$(STACK_COMPOSE) ps --all
+
+.PHONY: render
+render: ## Render PROJECT through the running local stack into OUTPUT, with its captions, poster, and report next to it (PROJECT, OUTPUT)
+	$(call require_var,PROJECT)
+	$(call require_var,OUTPUT)
+	$(WORKER) rm -rf $(RENDER_INPUT) $(RENDER_OUTPUT)
+	$(WORKER) mkdir -p $(RENDER_INPUT)/project $(RENDER_INPUT)/characters $(RENDER_OUTPUT)
+	tar --create --file - --directory $(dir $(PROJECT)) . \
+		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT)/project
+	$(if $(wildcard characters),tar --create --file - --directory characters . \
+		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT)/characters)
+	status=0; $(WORKER) animonio render --engines /etc/animonio/engines.yml \
+		--characters $(RENDER_INPUT)/characters --work $(RENDER_ROOT)/work/$(RENDER_NAME) \
+		--workers $(RENDER_WORKERS) --output $(RENDER_OUTPUT)/$(notdir $(OUTPUT)) \
+		$(RENDER_INPUT)/project/$(notdir $(PROJECT)) || status=$$?; \
+	mkdir -p $(dir $(OUTPUT)); \
+	$(WORKER) tar --create --file - --directory $(RENDER_OUTPUT) . \
+		| tar --extract --file - --directory $(dir $(OUTPUT)); \
+	exit $$status
 
 .PHONY: nvidia-toolkit-install
 nvidia-toolkit-install: ## Install the nvidia role's pinned NVIDIA Container Toolkit on this workstation with sudo, for make up GPU=true
