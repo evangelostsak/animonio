@@ -70,6 +70,22 @@
     group: root
     mode: "0600"
 
+- name: Create the configuration directory the worker reads
+  ansible.builtin.file:
+    path: "{{ animonio_config_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Render the engines file the worker speaks and transcribes through
+  ansible.builtin.template:
+    src: engines.yml.j2
+    dest: "{{ animonio_config_directory }}/engines.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Start the stack and wait until every service is healthy
   community.docker.docker_compose_v2:
     project_src: "{{ animonio_stack_directory }}"
@@ -78,3 +94,50 @@
     remove_orphans: true
     wait: true
     wait_timeout: "{{ animonio_wait_timeout }}"
+
+- name: Ask the speech engine which models it holds
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --project-directory
+      - "{{ animonio_stack_directory }}"
+      - exec
+      - -T
+      - speech
+      - curl
+      - --silent
+      - --output
+      - /dev/null
+      - --write-out
+      - "%{http_code}"
+      - "http://127.0.0.1:8000/v1/models/{{ item }}"
+  loop: "{{ animonio_speech_models.values() | list }}"
+  register: animonio_speech_models_held
+  changed_when: false
+  failed_when: animonio_speech_models_held.stdout not in ['200', '404']
+
+- name: Download the speech models the engine lacks
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --project-directory
+      - "{{ animonio_stack_directory }}"
+      - exec
+      - -T
+      - speech
+      - curl
+      - --fail
+      - --silent
+      - --show-error
+      - --max-time
+      - "{{ animonio_download_timeout }}"
+      - --request
+      - POST
+      - "http://127.0.0.1:8000/v1/models/{{ item.item }}"
+  loop: "{{ animonio_speech_models_held.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stdout == '404'
+  changed_when: true
