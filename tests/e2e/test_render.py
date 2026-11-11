@@ -1,0 +1,273 @@
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+import uuid
+from pathlib import Path
+from typing import Any, ClassVar
+
+import yaml
+
+from tests.repository import ROOT
+
+APP_IMAGE = os.environ["ANIMONIO_APP_IMAGE"]
+ROLE_VARS = ROOT / "roles" / "animonio" / "vars" / "main.yml"
+SPEECH_IMAGE = yaml.safe_load(ROLE_VARS.read_text(encoding="utf-8"))["animonio_speech_image"]
+MODELS_VOLUME = "animonio-test-speech-models"
+MODELS_DIRECTORY = "/home/ubuntu/.cache/huggingface/hub"
+MODELS = ("speaches-ai/Kokoro-82M-v1.0-ONNX", "Systran/faster-whisper-tiny.en")
+ENGINES = {
+    "engines": {
+        "speech": {
+            "url": "http://speech:8000",
+            "timeout": 600,
+            "models": {"kokoro": MODELS[0], "whisper": MODELS[1]},
+        }
+    },
+    "transcription": {"engine": "speech", "model": "whisper"},
+}
+EXAMPLES = sorted(path.parent.name for path in (ROOT / "examples").glob("*/project.yml"))
+STAGES = ["validate", "speak", "align", "lip-sync", "timeline", "compose", "mix"]
+LATER = ["render", "mux", "verify"]
+STARTUP_SECONDS = 180
+DOWNLOAD_SECONDS = 1800
+RENDER_SECONDS = 1800
+CHORD = "+".join(f"0.2*sin(2*PI*{pitch}*t)" for pitch in (220, 277, 330))
+
+
+def docker(*arguments: str) -> str:
+    return subprocess.run(
+        ["docker", *arguments], capture_output=True, check=True, text=True
+    ).stdout.strip()
+
+
+def speech_ready(container: str) -> None:
+    deadline = time.monotonic() + STARTUP_SECONDS
+    while time.monotonic() < deadline:
+        health = subprocess.run(
+            [
+                "docker",
+                "exec",
+                container,
+                "curl",
+                "--fail",
+                "--silent",
+                "http://127.0.0.1:8000/health",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if health.returncode == 0:
+            return
+        time.sleep(1)
+    message = f"speaches did not become healthy within {STARTUP_SECONDS} s"
+    raise AssertionError(message)
+
+
+def download(container: str, model: str) -> None:
+    docker(
+        "exec",
+        container,
+        "curl",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--max-time",
+        str(DOWNLOAD_SECONDS),
+        "--request",
+        "POST",
+        f"http://127.0.0.1:8000/v1/models/{model}",
+    )
+
+
+@unittest.skipUnless(EXAMPLES, "examples/ holds no project")
+class RenderTest(unittest.TestCase):
+    root: ClassVar[Path]
+    network: ClassVar[str]
+    first: ClassVar[dict[str, subprocess.CompletedProcess[str]]]
+    runs: ClassVar[dict[str, subprocess.CompletedProcess[str]]]
+    video_stamp: ClassVar[int]
+    second_stamp: ClassVar[int]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(workspace.cleanup)
+        cls.root = Path(workspace.name)
+        cls.network = f"animonio-e2e-{uuid.uuid4().hex[:12]}"
+        docker("network", "create", cls.network)
+        cls.addClassCleanup(docker, "network", "rm", cls.network)
+        speech = docker(
+            "run",
+            *("--detach", "--rm", "--network", cls.network, "--network-alias", "speech"),
+            *("--volume", f"{MODELS_VOLUME}:{MODELS_DIRECTORY}"),
+            SPEECH_IMAGE,
+        )
+        cls.addClassCleanup(docker, "rm", "--force", speech)
+        speech_ready(speech)
+        for model in MODELS:
+            download(speech, model)
+        shutil.copytree(ROOT / "examples", cls.root / "examples")
+        (cls.root / "characters").mkdir()
+        (cls.root / "engines.yml").write_text(yaml.safe_dump(ENGINES), encoding="utf-8")
+        cls.first = {name: cls.render(name, name, cls.network) for name in EXAMPLES}
+        cls.runs = {}
+        example = EXAMPLES[0]
+        cls.video_stamp = cls.video(example).stat().st_mtime_ns
+        cls.runs["again"] = cls.render(example, "again", "none")
+        cls.second_stamp = cls.video(example).stat().st_mtime_ns
+        cls.add_music(example)
+        cls.runs["music"] = cls.render(example, "music", "none")
+        cls.runs["from"] = cls.render(example, "from", "none", "--from", "mux")
+        strict = {"verification": {"warn_silence": 0.1, "fail_silence": 0.2}}
+        cls.edit(example, strict)
+        cls.runs["strict"] = cls.render(example, "strict", "none")
+        cls.edit(example, {"verification": {}})
+        cls.reword(example)
+        cls.runs["offline"] = cls.render(example, "offline", "none")
+
+    @classmethod
+    def video(cls, example: str) -> Path:
+        return cls.root / "work" / example / "video.mp4"
+
+    @classmethod
+    def project(cls, example: str) -> Path:
+        return cls.root / "examples" / example / "project.yml"
+
+    @classmethod
+    def output(cls, name: str) -> Path:
+        return cls.root / "out" / f"{name}.mp4"
+
+    @classmethod
+    def render(
+        cls, example: str, name: str, network: str, *options: str
+    ) -> subprocess.CompletedProcess[str]:
+        root = cls.root
+        return subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                *("--network", network, "--user", f"{os.getuid()}:{os.getgid()}"),
+                *("--volume", f"{root}:{root}"),
+                APP_IMAGE,
+                "render",
+                *("--engines", str(root / "engines.yml")),
+                *("--characters", str(root / "characters")),
+                *("--work", str(root / "work" / example), "--workers", "2"),
+                *("--output", str(cls.output(name)), *options),
+                str(cls.project(example)),
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=RENDER_SECONDS,
+        )
+
+    @classmethod
+    def add_music(cls, example: str) -> None:
+        folder = cls.root / "examples" / example
+        source = f"aevalsrc={CHORD}|{CHORD}:s=44100:d=4"
+        subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                *("--network", "none", "--user", f"{os.getuid()}:{os.getgid()}"),
+                *("--volume", f"{folder}:{folder}", "--entrypoint", "ffmpeg", APP_IMAGE),
+                *("-v", "error", "-f", "lavfi", "-i", source, str(folder / "bed.wav")),
+            ],
+            capture_output=True,
+            check=True,
+        )
+        project = yaml.safe_load(cls.project(example).read_text(encoding="utf-8"))
+        project["assets"]["bed"] = "bed.wav"
+        cls.edit(example, {"assets": project["assets"], "music": {"asset": "bed", "gain": 0.25}})
+
+    @classmethod
+    def edit(cls, example: str, fields: dict[str, Any]) -> None:
+        path = cls.project(example)
+        project = yaml.safe_load(path.read_text(encoding="utf-8"))
+        project.update(fields)
+        path.write_text(yaml.safe_dump(project, sort_keys=False), encoding="utf-8")
+
+    @classmethod
+    def reword(cls, example: str) -> None:
+        path = cls.project(example)
+        project = yaml.safe_load(path.read_text(encoding="utf-8"))
+        line = next(scene["lines"][0] for scene in project["scenes"] if scene.get("lines"))
+        line["text"] = f"{line['text']} Again."
+        path.write_text(yaml.safe_dump(project, sort_keys=False), encoding="utf-8")
+
+    def report(self, name: str) -> dict[str, Any]:
+        loaded: dict[str, Any] = json.loads(
+            self.output(name).with_suffix(".render.json").read_text(encoding="utf-8")
+        )
+        return loaded
+
+    def statuses(self, name: str) -> dict[str, str]:
+        return {stage["name"]: stage["status"] for stage in self.report(name)["stages"]}
+
+    def test_every_example_renders_from_an_empty_work_directory_and_verifies(self) -> None:
+        for example, result in self.first.items():
+            with self.subTest(example=example):
+                self.assertEqual(result.returncode, 0, result.stderr[-4000:])
+                report = self.report(example)
+                self.assertEqual(report["status"], "succeeded")
+                self.assertEqual(self.statuses(example), dict.fromkeys([*STAGES, *LATER], "ran"))
+                self.assertEqual(report["verification"]["failures"], [])
+                output = self.output(example)
+                self.assertEqual(output.read_bytes()[4:8], b"ftyp")
+                self.assertTrue(output.with_suffix(".png").read_bytes().startswith(b"\x89PNG"))
+                self.assertTrue(
+                    output.with_suffix(".vtt").read_text(encoding="utf-8").startswith("WEBVTT")
+                )
+                self.assertIn(" --> ", output.with_suffix(".srt").read_text(encoding="utf-8"))
+                self.assertEqual(report["versions"]["hyperframes"], "0.9.26")
+                self.assertTrue(report["versions"]["ffmpeg"])
+
+    def test_a_second_render_without_changes_calls_neither_the_engine_nor_the_renderer(
+        self,
+    ) -> None:
+        again = self.runs["again"]
+        self.assertEqual(again.returncode, 0, again.stderr[-4000:])
+        self.assertEqual(
+            self.statuses("again"),
+            {"validate": "ran", **dict.fromkeys([*STAGES[1:], *LATER], "skipped")},
+        )
+        self.assertEqual(self.second_stamp, self.video_stamp)
+
+    def test_a_change_to_the_music_alone_reruns_mix_mux_and_verify_without_rendering(self) -> None:
+        music = self.runs["music"]
+        self.assertEqual(music.returncode, 0, music.stderr[-4000:])
+        ran = [name for name, status in self.statuses("music").items() if status == "ran"]
+        self.assertEqual(ran, ["validate", "mix", "mux", "verify"])
+
+    def test_from_forces_that_stage_and_every_later_one(self) -> None:
+        forced = self.runs["from"]
+        self.assertEqual(forced.returncode, 0, forced.stderr[-4000:])
+        ran = [name for name, status in self.statuses("from").items() if status == "ran"]
+        self.assertEqual(ran, ["validate", "mux", "verify"])
+
+    def test_a_failed_verification_marks_the_render_failed_and_withholds_the_mp4(self) -> None:
+        strict = self.runs["strict"]
+        self.assertEqual(strict.returncode, 1, strict.stderr[-4000:])
+        report = self.report("strict")
+        self.assertEqual(report["status"], "failed")
+        self.assertTrue(report["verification"]["failures"])
+        self.assertEqual(report["withheld"], str(self.root / "work" / EXAMPLES[0] / "output.mp4"))
+        self.assertFalse(self.output("strict").exists())
+        self.assertIn(": verify failed: no speech from ", strict.stderr)
+
+    def test_a_failed_stage_names_the_stage_its_input_and_its_log(self) -> None:
+        offline = self.runs["offline"]
+        self.assertEqual(offline.returncode, 1)
+        log = self.root / "work" / EXAMPLES[0] / "logs" / "speak.log"
+        self.assertIn(f"{self.project(EXAMPLES[0])}: speak failed: line ", offline.stderr)
+        self.assertIn("at http://speech:8000: cannot reach the engine: ", offline.stderr)
+        self.assertIn(f"; log: {log}\n", offline.stderr)
+        self.assertEqual(self.report("offline")["failure"]["stage"], "speak")
+        self.assertFalse(self.output("offline").exists())

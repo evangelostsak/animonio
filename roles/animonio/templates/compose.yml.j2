@@ -28,6 +28,10 @@ services:
     init: true
     # Exception: the worker idles until the job queue gives it a command; renders reach it through docker compose exec.
     entrypoint: [sleep, infinity]
+    volumes:
+      - work:/var/lib/animonio
+      # Exception: the folder is mounted, not the file, so a re-rendered engines file reaches the running worker.
+      - ./config:/etc/animonio:ro
     healthcheck:
       test: [CMD, animonio, --version]
       interval: 30s
@@ -38,3 +42,4 @@ services:
 {{ gpu_access('worker') }}
 volumes:
   speech-models:
+  work:

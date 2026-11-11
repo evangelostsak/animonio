@@ -1,7 +1,9 @@
 import json
 import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from animonio import __version__
 from tests.deploy.controller import (
@@ -14,7 +16,7 @@ from tests.deploy.controller import (
     project_resources,
     start_fresh,
 )
-from tests.repository import recap
+from tests.repository import ROOT, recap
 
 
 class LocalEnvironmentTest(unittest.TestCase):
@@ -25,6 +27,8 @@ class LocalEnvironmentTest(unittest.TestCase):
     services: subprocess.CompletedProcess[str]
     containers: dict[str, dict[str, str]]
     cli: subprocess.CompletedProcess[str]
+    output: Path
+    rendered: subprocess.CompletedProcess[str]
     nvidia_files: subprocess.CompletedProcess[str]
     packages: subprocess.CompletedProcess[str]
     down: subprocess.CompletedProcess[str]
@@ -41,6 +45,15 @@ class LocalEnvironmentTest(unittest.TestCase):
         listing = in_stack("ps", "--all", "--format", "json").stdout.splitlines()
         cls.containers = {entry["Service"]: entry for entry in map(json.loads, listing)}
         cls.cli = in_stack("exec", "-T", "worker", "animonio", "--version")
+        (ROOT / "build").mkdir(exist_ok=True)
+        renders = tempfile.TemporaryDirectory(dir=ROOT / "build")
+        cls.addClassCleanup(renders.cleanup)
+        cls.output = Path(renders.name) / "explainer.mp4"
+        cls.rendered = make(
+            "render",
+            "PROJECT=examples/narrated-explainer/project.yml",
+            f"OUTPUT={cls.output.relative_to(ROOT)}",
+        )
         cls.nvidia_files = in_controller("find", "/etc", "-name", "*nvidia*")
         cls.packages = in_controller("dpkg-query", "--show", "--showformat", "${Package}\n")
         cls.down = make("down", "PURGE=true")
@@ -79,6 +92,15 @@ class LocalEnvironmentTest(unittest.TestCase):
     def test_worker_runs_the_animonio_cli(self) -> None:
         self.assertEqual(self.cli.returncode, 0, self.cli.stderr)
         self.assertEqual(self.cli.stdout, f"animonio {__version__}\n")
+
+    def test_make_render_delivers_a_verified_example_into_the_working_tree(self) -> None:
+        self.assertEqual(self.rendered.returncode, 0, self.rendered.stdout[-4000:])
+        for suffix in (".mp4", ".srt", ".vtt", ".png"):
+            with self.subTest(suffix=suffix):
+                self.assertTrue(self.output.with_suffix(suffix).is_file())
+        report = json.loads(self.output.with_suffix(".render.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["status"], "succeeded")
+        self.assertEqual(report["verification"]["failures"], [])
 
     def test_worker_runs_the_app_image_built_from_the_checkout(self) -> None:
         self.assertEqual(self.containers["worker"]["Image"], os.environ["ANIMONIO_APP_IMAGE"])

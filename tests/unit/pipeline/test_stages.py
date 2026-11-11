@@ -1,0 +1,289 @@
+import unittest
+from typing import Any
+
+from animonio.pipeline.cache import digest, tree
+from animonio.pipeline.run import render_project
+from animonio.pipeline.stages import STAGES, Job, Stage, drawn_assets
+from animonio.pipeline.validate import validate
+from animonio.spec.models import Project
+from tests.unit.pipeline.studio import (
+    FFMPEG_VERSION,
+    KOKORO,
+    LINES,
+    WHISPER,
+    Clock,
+    Engine,
+    Studio,
+    document,
+)
+from tests.unit.stages.speech.fakes import FakeEngine
+
+NARRATOR = {"engine": "speech", "model": "kokoro", "voice": "af_heart", "settings": {}}
+SPEECH = {"silence_dbfs": -50.0, "max_pause": 0.5}
+LOUDNESS = {"integrated_lufs": -16.0, "true_peak_dbtp": -1.5}
+CAPTIONS = {
+    "burn_in": True,
+    "max_chars_per_line": 42,
+    "max_lines_per_cue": 2,
+    "enter": None,
+    "exit": None,
+}
+FORMAT = {"width": 64, "height": 48, "fps": 10}
+
+
+class StagesTest(unittest.TestCase):
+    studio: Studio
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.studio = Studio()
+        cls.addClassCleanup(cls.studio.workspace.cleanup)
+        with FakeEngine(Engine({})) as engine:
+            cls.studio.write_engines(engine.url)
+            studio = cls.studio
+            render_project(studio.request(None), studio.tools(), studio.console(), Clock(), STAGES)
+
+    def job(self, **fields: Any) -> Job:
+        studio = self.studio
+        if fields:
+            studio.write_project({**document(), **fields})
+            self.addCleanup(studio.write_project, document())
+        valid = validate(studio.project, studio.engines, studio.characters, lambda: FFMPEG_VERSION)
+        return Job(
+            valid.project,
+            studio.project,
+            valid.engines,
+            studio.characters,
+            studio.work,
+            studio.tools(),
+            FFMPEG_VERSION,
+            lambda *_: None,
+        )
+
+    def stage(self, name: str) -> Stage:
+        (found,) = (stage for stage in STAGES if stage.name == name)
+        return found
+
+    def digest(self, relative: str) -> str | None:
+        return digest(self.studio.work / relative)
+
+    def takes(self) -> dict[str, str | None]:
+        return {
+            "takes.json": self.digest("takes.json"),
+            "takes/intro-1.wav": self.digest("takes/intro-1.wav"),
+            "takes/intro-2.wav": self.digest("takes/intro-2.wav"),
+        }
+
+    def frozen(self) -> dict[str, dict[str, str | None]]:
+        manifest = self.studio.characters / "ada" / "v1" / "manifest.yml"
+        return {"ada": {"ref": "ada@v1", "manifest": digest(manifest)}}
+
+
+class OrderTest(StagesTest):
+    def test_the_stages_run_in_the_order_of_the_render_command(self) -> None:
+        self.assertEqual(
+            [stage.name for stage in STAGES],
+            ["speak", "align", "lip-sync", "timeline", "compose", "mix", "render", "mux", "verify"],
+        )
+
+    def test_every_stage_names_the_input_a_failure_points_at(self) -> None:
+        job, work = self.job(), self.studio.work
+        self.assertEqual(
+            {stage.name: stage.subject(job) for stage in STAGES},
+            {
+                "speak": self.studio.project,
+                "align": work / "takes",
+                "lip-sync": work / "takes",
+                "timeline": work / "takes.json",
+                "compose": self.studio.project,
+                "mix": self.studio.project,
+                "render": work / "composition",
+                "mux": work / "video.mp4",
+                "verify": work / "output.mp4",
+            },
+        )
+
+    def test_every_stage_lists_the_outputs_its_stamp_records(self) -> None:
+        job, work = self.job(), self.studio.work
+        self.assertEqual(
+            {stage.name: stage.outputs(job) for stage in STAGES},
+            {
+                "speak": [
+                    work / "takes.json",
+                    work / "takes/intro-1.wav",
+                    work / "takes/intro-2.wav",
+                ],
+                "align": [work / "words.json"],
+                "lip-sync": [work / "cues"],
+                "timeline": [work / "timeline.json"],
+                "compose": [work / "composition"],
+                "mix": [work / "mix.wav", work / "stems/voice.wav", work / "stems/music.wav"],
+                "render": [work / "video.mp4"],
+                "mux": [
+                    work / "output.mp4",
+                    work / "captions.srt",
+                    work / "captions.vtt",
+                    work / "poster.png",
+                ],
+                "verify": [work / "verification.json"],
+            },
+        )
+        silent = self.job(music=None)
+        self.assertEqual(
+            self.stage("mix").outputs(silent), [work / "mix.wav", work / "stems/voice.wav"]
+        )
+
+
+class InputsTest(StagesTest):
+    def test_speak_keys_on_every_line_its_voice_and_the_trimming(self) -> None:
+        self.assertEqual(
+            self.stage("speak").inputs(self.job()),
+            {
+                "lines": [
+                    {"id": line, "text": text, "voice": NARRATOR, "engine_model": KOKORO}
+                    for line, text in LINES.items()
+                ],
+                "speech": SPEECH,
+            },
+        )
+
+    def test_align_keys_on_the_takes_the_script_and_the_transcription(self) -> None:
+        self.assertEqual(
+            self.stage("align").inputs(self.job()),
+            {
+                "takes": self.takes(),
+                "lines": [{"id": line, "text": text} for line, text in LINES.items()],
+                "alignment": {"language": None, "max_word_error_rate": 0.3},
+                "transcription": {"engine": "speech", "model": "whisper", "engine_model": WHISPER},
+            },
+        )
+
+    def test_lip_sync_keys_on_the_takes_the_speakers_and_the_frozen_characters(self) -> None:
+        self.assertEqual(
+            self.stage("lip-sync").inputs(self.job()),
+            {
+                "rhubarb": "1.14.0",
+                "takes": self.takes(),
+                "lines": [
+                    {"id": "intro-1", "text": LINES["intro-1"], "speaker": "ada"},
+                    {"id": "intro-2", "text": LINES["intro-2"], "speaker": None},
+                ],
+                "characters": self.frozen(),
+            },
+        )
+
+    def test_the_timeline_keys_on_the_durations_the_spacing_and_the_tempo(self) -> None:
+        expected = {
+            "takes": self.digest("takes.json"),
+            "fps": 10,
+            "timeline": {"line_gap": 0.35, "scene_gap": 0.8},
+            "scenes": [
+                {
+                    "id": "intro",
+                    "min_duration": 0.0,
+                    "lines": [{"id": "intro-1", "hold": 0.0}, {"id": "intro-2", "hold": 0.5}],
+                },
+                {"id": "outro", "min_duration": 1.0, "lines": []},
+            ],
+            "bpm": None,
+        }
+        self.assertEqual(self.stage("timeline").inputs(self.job()), expected)
+        tempo = self.job(music={"asset": "bed", "gain": 0.25, "bpm": 120})
+        self.assertEqual(self.stage("timeline").inputs(tempo), {**expected, "bpm": 120})
+        self.assertEqual(self.stage("timeline").inputs(self.job(music=None)), expected)
+
+    def test_compose_keys_on_what_the_frames_draw_without_the_music(self) -> None:
+        job = self.job()
+        expected = {
+            "timeline": self.digest("timeline.json"),
+            "cues": tree(self.studio.work / "cues"),
+            "words": self.digest("words.json"),
+            "format": FORMAT,
+            "seed": 0,
+            "captions": CAPTIONS,
+            "scenes": [scene.model_dump(mode="json") for scene in job.project.scenes],
+            "characters": self.frozen(),
+            "assets": {
+                "paper": {
+                    "path": "paper.svg",
+                    "digest": digest(self.studio.source / "paper.svg"),
+                }
+            },
+        }
+        self.assertEqual(self.stage("compose").inputs(job), expected)
+        unburnt = self.job(captions={"burn_in": False})
+        self.assertIsNone(self.stage("compose").inputs(unburnt)["words"])
+
+    def test_the_mix_keys_on_the_takes_the_music_and_the_loudness(self) -> None:
+        expected = {
+            "timeline": self.digest("timeline.json"),
+            "takes": self.takes(),
+            "music": {"asset": "bed", "gain": 0.25, "bpm": None},
+            "music_file": digest(self.studio.source / "bed.wav"),
+            "loudness": LOUDNESS,
+            "ffmpeg": FFMPEG_VERSION,
+        }
+        self.assertEqual(self.stage("mix").inputs(self.job()), expected)
+        silent = self.stage("mix").inputs(self.job(music=None))
+        self.assertEqual((silent["music"], silent["music_file"]), (None, None))
+
+    def test_the_render_keys_on_the_composition_and_the_renderer(self) -> None:
+        self.assertEqual(
+            self.stage("render").inputs(self.job()),
+            {"composition": tree(self.studio.work / "composition"), "hyperframes": "0.9.26"},
+        )
+
+    def test_the_mux_keys_on_the_video_the_mix_and_the_captions(self) -> None:
+        self.assertEqual(
+            self.stage("mux").inputs(self.job()),
+            {
+                "video": self.digest("video.mp4"),
+                "mix": self.digest("mix.wav"),
+                "timeline": self.digest("timeline.json"),
+                "words": self.digest("words.json"),
+                "captions": CAPTIONS,
+                "ffmpeg": FFMPEG_VERSION,
+            },
+        )
+
+    def test_verify_keys_on_the_mp4_and_every_threshold_it_checks(self) -> None:
+        self.assertEqual(
+            self.stage("verify").inputs(self.job()),
+            {
+                "output": self.digest("output.mp4"),
+                "timeline": self.digest("timeline.json"),
+                "voice": self.digest("stems/voice.wav"),
+                "composition": tree(self.studio.work / "composition"),
+                "format": FORMAT,
+                "loudness": LOUDNESS,
+                "verification": {
+                    "integrated_tolerance": 1.0,
+                    "true_peak_tolerance": 0.5,
+                    "warn_silence": 1.2,
+                    "fail_silence": 2.5,
+                },
+                "silence_dbfs": -50.0,
+                "hyperframes": "0.9.26",
+                "ffmpeg": FFMPEG_VERSION,
+            },
+        )
+
+
+class DrawnAssetsTest(unittest.TestCase):
+    def test_backgrounds_and_images_are_drawn_but_music_is_not(self) -> None:
+        project = Project.model_validate(
+            {
+                **document(),
+                "assets": {"paper": "p.svg", "logo": "l.png", "bed": "b.wav"},
+                "scenes": [
+                    {
+                        "id": "intro",
+                        "elements": [{"type": "image", "asset": "logo"}],
+                        "lines": [{"id": "l01", "voice": "narrator", "text": "Hi."}],
+                    },
+                    {"id": "outro", "background": "paper", "min_duration": 1.0},
+                    {"id": "end", "background": "paper", "min_duration": 1.0},
+                ],
+            }
+        )
+        self.assertEqual(drawn_assets(project), ["logo", "paper"])

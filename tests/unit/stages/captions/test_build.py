@@ -7,9 +7,12 @@ from typing import Any
 from animonio.spec.engines import Engines, Transcription
 from animonio.spec.models import Project
 from animonio.spec.problems import Problem, SpecError
+from animonio.stages.captions.align import Word
 from animonio.stages.captions.build import (
     BadTake,
     Captioned,
+    Transcribed,
+    align_takes,
     build,
     key,
     line_spans,
@@ -144,6 +147,37 @@ class BuildTest(unittest.TestCase):
             "WEBVTT\n\n00:00:00.400 --> 00:00:01.400\nHi, I am Max.\n\n"
             "00:00:02.200 --> 00:00:02.700\nBye for now.\n",
         )
+
+    def test_aligning_alone_needs_no_timeline_and_returns_words_rounded_to_milliseconds(
+        self,
+    ) -> None:
+        (self.work / "timeline.json").unlink()
+        with FakeEngine(by_take) as fake:
+            timed = align_takes(project(), engines(fake.url), self.work)
+        self.assertEqual(
+            timed,
+            Transcribed(
+                self.work / "words.json",
+                {
+                    "l01": [
+                        Word("Hi,", 0.0, 0.25),
+                        Word("I", 0.25, 0.375),
+                        Word("am", 0.375, 0.5),
+                        Word("Max.", 0.5, 0.679),
+                    ],
+                    "l02": [
+                        Word("Bye", 0.0, 0.125),
+                        Word("for", 0.125, 0.25),
+                        Word("now.", 0.25, 0.5),
+                    ],
+                },
+                2,
+                0,
+                (BadTake("l02", 1 / 3, "By for now."),),
+            ),
+        )
+        self.assertTrue((self.work / "words.json").is_file())
+        self.assertFalse((self.work / "captions.srt").exists())
 
     def test_cached_transcripts_send_no_request_until_the_language_or_model_changes(self) -> None:
         with FakeEngine(by_take) as fake:

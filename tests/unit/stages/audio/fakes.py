@@ -19,6 +19,7 @@ here = Path(__file__).parent
 plan = json.loads((here / "plan.json").read_text(encoding="utf-8"))
 with (here / "calls.jsonl").open("a", encoding="utf-8") as calls:
     calls.write(json.dumps(sys.argv[1:]) + "\\n")
+sys.stdout.buffer.write(plan["stdout"].encode("latin-1"))
 sys.stderr.buffer.write(plan["stderr"].encode("latin-1"))
 sys.exit(plan["status"])
 """
@@ -97,8 +98,8 @@ class FakeFFmpeg:
         script.chmod(0o755)
         self.plan("", 0)
 
-    def plan(self, stderr: str, status: int) -> None:
-        document = {"stderr": stderr, "status": status}
+    def plan(self, stderr: str, status: int, stdout: str = "") -> None:
+        document = {"stdout": stdout, "stderr": stderr, "status": status}
         (self.directory / "plan.json").write_text(json.dumps(document), encoding="utf-8")
 
     @property

@@ -58,6 +58,25 @@ class Mixed:
     margins: Margins | None
 
 
+def margin(value: float | None) -> str:
+    return "not measurable" if value is None else f"{value:.1f} dB"
+
+
+def describe(mixed: Mixed) -> str:
+    text = f"{mixed.frames} frames at {mixed.fps} fps"
+    loudness = mixed.loudness
+    if loudness is None:
+        return f"{text}, silent"
+    text += f", {loudness.integrated:.1f} LUFS, {loudness.true_peak:.1f} dBTP"
+    margins = mixed.margins
+    if margins is None:
+        return text
+    return (
+        f"{text}; voice above the music: {margin(margins.speaking)} while speaking, "
+        f"{margin(margins.between)} between lines"
+    )
+
+
 def inputs(*paths: Path) -> list[str]:
     return [argument for path in paths for argument in ("-i", str(path))]
 

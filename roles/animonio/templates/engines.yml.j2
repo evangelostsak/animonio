@@ -1,0 +1,9 @@
+engines:
+  speech:
+    url: {{ animonio_speech_url }}
+    timeout: {{ animonio_speech_timeout }}
+    models:
+{% for name, model in animonio_speech_models.items() %}
+      {{ name }}: {{ model }}
+{% endfor %}
+transcription: {engine: speech, model: {{ animonio_transcription_model }}}
