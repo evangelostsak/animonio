@@ -14,3 +14,8 @@ def read(path: Path) -> str:
 
 def write(path: Path, text: str) -> None:
     path.write_text(text, encoding=ENCODING)  # pragma: no mutate
+
+
+def append(path: Path, text: str) -> None:
+    with path.open("a", encoding=ENCODING) as handle:  # pragma: no mutate
+        handle.write(text)
