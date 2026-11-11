@@ -14,6 +14,7 @@ from tests.repository import ROOT
 
 TARGET_CONTEXT = ROOT / "tests" / "deploy" / "target"
 BOOT_TIMEOUT_SECONDS = 300
+OUTPUT_TAIL = 4000
 SUPPORTED = {
     "debian-13": (
         "debian:trixie-slim",
@@ -49,13 +50,20 @@ Cleanup = Callable[[Callable[[], object]], None]
 
 
 def docker(*arguments: str, stdin: str | None = None) -> str:
-    return subprocess.run(
+    result = subprocess.run(
         ["docker", *arguments],
         capture_output=True,
-        check=True,
+        check=False,
         input=stdin,
         text=True,
-    ).stdout
+    )
+    if result.returncode != 0:
+        message = (
+            f"docker {' '.join(arguments[:2])} exited with status {result.returncode}:\n"
+            f"{result.stderr[-OUTPUT_TAIL:]}"
+        )
+        raise RuntimeError(message)
+    return result.stdout
 
 
 @dataclass(frozen=True)
