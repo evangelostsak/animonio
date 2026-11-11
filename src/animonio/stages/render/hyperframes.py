@@ -42,7 +42,7 @@ def environment(cache: Path) -> dict[str, str]:
 def failure(status: int, stderr: str) -> RenderError:
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
     message = f"{EXECUTABLE} exited with status {status}"
-    return RenderError(f"{message}: {lines[-1]}" if lines else message)
+    return RenderError(f"{message}: {lines[-1]}" if lines else message, stderr)
 
 
 def check_version() -> None:
