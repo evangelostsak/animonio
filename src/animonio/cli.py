@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -10,12 +11,15 @@ from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.freeze import freeze
 from animonio.character.load import load as load_character
+from animonio.pipeline.run import STAGE_NAMES, Console, Request, render_project
+from animonio.pipeline.stages import STAGES
+from animonio.pipeline.stages import Tools as PipelineTools
 from animonio.spec import schema
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
 from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpegError
-from animonio.stages.audio.mix import MixError, mix
+from animonio.stages.audio.mix import MixError, describe, mix
 from animonio.stages.captions.build import build
 from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import ComposeError
@@ -35,8 +39,6 @@ from animonio.stages.timeline.layout import TimelineError, write
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from animonio.stages.audio.mix import Mixed
-
 DESCRIPTION = "Render animated videos with text-to-speech narration from a project file."
 
 
@@ -50,6 +52,62 @@ def positive(value: str) -> int:
         message = f"{value!r} is not a whole number above 0"
         raise argparse.ArgumentTypeError(message)
     return int(value)
+
+
+def mp4(value: str) -> Path:
+    if not value.endswith(".mp4"):
+        message = f"{value!r} does not end in .mp4"
+        raise argparse.ArgumentTypeError(message)
+    return Path(value)
+
+
+def add_render_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    renderer = strict(
+        commands.add_parser(
+            "render",
+            help="run every stage from the project file to a verified MP4 with captions, "
+            "a poster, and a report",
+        )
+    )
+    renderer.add_argument(
+        "--engines", type=Path, required=True, metavar="FILE", help="the engines file"
+    )
+    renderer.add_argument(
+        "--characters",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the directory that holds the characters",
+    )
+    renderer.add_argument(
+        "--work",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the work directory that holds the output, stamp, and log of every stage",
+    )
+    renderer.add_argument(
+        "--workers",
+        type=positive,
+        required=True,
+        metavar="N",
+        help="the number of browsers that render frames in parallel",
+    )
+    renderer.add_argument(
+        "--output",
+        type=mp4,
+        required=True,
+        metavar="FILE",
+        help="the MP4 file to deliver, with its captions, poster, and report next to it",
+    )
+    renderer.add_argument(
+        "--from",
+        dest="start",
+        choices=STAGE_NAMES,
+        metavar="STAGE",
+        help=f"run this stage and every later one even when unchanged: {', '.join(STAGE_NAMES)}",
+    )
+    renderer.add_argument("project", type=Path, help="the project file")
 
 
 def add_character_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -234,6 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reviewer.add_argument("video", type=Path, help="the MP4 file to take the thumbnails from")
     reviewer.add_argument("project", type=Path, help="the project file")
+    add_render_command(commands)
     add_character_commands(commands)
     return parser
 
@@ -374,25 +433,6 @@ def film(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def margin(value: float | None) -> str:
-    return "not measurable" if value is None else f"{value:.1f} dB"
-
-
-def describe(mixed: Mixed) -> str:
-    summary = f"{mixed.path}: {mixed.frames} frames at {mixed.fps} fps"
-    loudness = mixed.loudness
-    if loudness is None:
-        return f"{summary}, silent\n"
-    summary += f", {loudness.integrated:.1f} LUFS, {loudness.true_peak:.1f} dBTP"
-    margins = mixed.margins
-    if margins is None:
-        return f"{summary}\n"
-    return (
-        f"{summary}; voice above the music: {margin(margins.speaking)} while speaking, "
-        f"{margin(margins.between)} between lines\n"
-    )
-
-
 def mixdown(arguments: argparse.Namespace) -> int:
     project = arguments.project
     try:
@@ -402,7 +442,7 @@ def mixdown(arguments: argparse.Namespace) -> int:
     except (TimelineError, MixError, FFmpegError) as error:
         sys.stderr.write(f"{project}: {error}\n")
         return 1
-    sys.stdout.write(describe(mixed))
+    sys.stdout.write(f"{mixed.path}: {describe(mixed)}\n")
     return 0
 
 
@@ -442,6 +482,30 @@ def review(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def produce(arguments: argparse.Namespace) -> int:
+    project, work = arguments.project, arguments.work
+
+    def capture(composition: Path, times: Sequence[float], output: Path) -> list[Path]:
+        return snapshot(composition, times, output, work / CACHE)
+
+    def progress(done: int, total: int) -> None:
+        sys.stderr.write(f"{project}: {done} of {total} frames rendered\n")
+
+    def say(line: str) -> None:
+        sys.stdout.write(f"{line}\n")
+
+    def warn(line: str) -> None:
+        sys.stderr.write(f"{line}\n")
+
+    renderer = HyperFrames(arguments.workers, work / CACHE)
+    tools = PipelineTools(ffmpeg.run, probe.run, renderer, capture, ffmpeg.version)
+    request = Request(
+        project, arguments.engines, arguments.characters, work, arguments.output, arguments.start
+    )
+    succeeded = render_project(request, tools, Console(say, warn, progress), time.monotonic, STAGES)
+    return 0 if succeeded else 1
+
+
 def character(arguments: argparse.Namespace) -> int:
     try:
         found = load_character(arguments.characters, arguments.id)
@@ -469,6 +533,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "mix": mixdown,
     "verify": check,
     "sheet": review,
+    "render": produce,
     "character": character,
 }
 
