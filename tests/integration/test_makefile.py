@@ -17,6 +17,7 @@ LOCAL_HOST = yaml.safe_load(
 STACK_DIRECTORY = yaml.safe_load(
     (ROOT / "roles" / "animonio" / "vars" / "main.yml").read_text(encoding="utf-8")
 )["animonio_stack_directory"]
+PLAYBOOK = "playbooks/site.yml"
 
 
 def make(*arguments: str, directory: Path = ROOT) -> subprocess.CompletedProcess[str]:
@@ -82,7 +83,7 @@ class MakefileBehaviourTest(unittest.TestCase):
         check, playbook = commands
         self.assertIn("--entrypoint ansible-inventory", check)
         self.assertIn("--entrypoint ansible-playbook", playbook)
-        self.assertTrue(playbook.endswith("--inventory inventories/production  playbook.yml"))
+        self.assertTrue(playbook.endswith(f"--inventory inventories/production  {PLAYBOOK}"))
         for command in commands:
             self.assertIn(f"--volume {ROOT}:/workspace:ro", command)
             self.assertIn("--volume /run/vault-password:/run/secrets/vault-password:ro", command)
@@ -99,7 +100,7 @@ class MakefileBehaviourTest(unittest.TestCase):
         )
         self.assertTrue(
             result.stdout.rstrip().endswith(
-                "--inventory inventories/production --check --diff playbook.yml"
+                f"--inventory inventories/production --check --diff {PLAYBOOK}"
             )
         )
 
@@ -114,7 +115,7 @@ class MakefileBehaviourTest(unittest.TestCase):
         )
         self.assertTrue(
             result.stdout.rstrip().endswith(
-                "--inventory inventories/production --tags animonio playbook.yml"
+                f"--inventory inventories/production --tags animonio {PLAYBOOK}"
             )
         )
 
@@ -126,6 +127,11 @@ class MakefileBehaviourTest(unittest.TestCase):
         self.assertIn("--requirements-file requirements.yml", install)
         self.assertIn(f"--collections-path {ROOT}/build/ansible/collections", install)
         self.assertIn(f"{collections} uv run --frozen ansible-lint --offline", lint)
+
+    def test_lint_ansible_checks_the_syntax_of_the_site_playbook(self) -> None:
+        lint = make("--dry-run", "lint-ansible").stdout.splitlines()
+        checked = f"ansible-playbook --syntax-check --inventory localhost, {PLAYBOOK}"
+        self.assertEqual([line for line in lint if line.endswith(checked)], [lint[1]])
 
     def test_install_ends_by_installing_the_pre_commit_hook(self) -> None:
         install = make("--dry-run", "install").stdout.splitlines()
@@ -148,7 +154,7 @@ class MakefileBehaviourTest(unittest.TestCase):
                         (
                             f"{compose} exec -T controller ansible-playbook "
                             "--inventory inventories/local "
-                            f"--extra-vars '{extra_vars}' playbook.yml"
+                            f"--extra-vars '{extra_vars}' {PLAYBOOK}"
                         ),
                     ],
                 )
