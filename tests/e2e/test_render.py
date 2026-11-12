@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -36,6 +37,10 @@ STARTUP_SECONDS = 180
 DOWNLOAD_SECONDS = 1800
 RENDER_SECONDS = 1800
 CHORD = "+".join(f"0.2*sin(2*PI*{pitch}*t)" for pitch in (220, 277, 330))
+GOLDEN = ROOT / "tests" / "e2e" / "golden"
+SIMILAR = 0.98
+SSIM = re.compile(r"SSIM .* All:([0-9.]+) ")
+UPDATE = os.environ.get("ANIMONIO_GOLDEN_UPDATE") == "true"
 
 
 def docker(*arguments: str) -> str:
@@ -88,6 +93,7 @@ class RenderTest(unittest.TestCase):
     root: ClassVar[Path]
     network: ClassVar[str]
     first: ClassVar[dict[str, subprocess.CompletedProcess[str]]]
+    frames: ClassVar[dict[str, list[Path]]]
     runs: ClassVar[dict[str, subprocess.CompletedProcess[str]]]
     video_stamp: ClassVar[int]
     second_stamp: ClassVar[int]
@@ -114,6 +120,7 @@ class RenderTest(unittest.TestCase):
         (cls.root / "characters").mkdir()
         (cls.root / "engines.yml").write_text(yaml.safe_dump(ENGINES), encoding="utf-8")
         cls.first = {name: cls.render(name, name, cls.network) for name in EXAMPLES}
+        cls.frames = {name: cls.sampled(name) for name in EXAMPLES}
         cls.runs = {}
         example = EXAMPLES[0]
         cls.video_stamp = cls.video(example).stat().st_mtime_ns
@@ -128,6 +135,17 @@ class RenderTest(unittest.TestCase):
         cls.edit(example, {"verification": {}})
         cls.reword(example)
         cls.runs["offline"] = cls.render(example, "offline", "none")
+
+    @classmethod
+    def sampled(cls, example: str) -> list[Path]:
+        forward = cls.root / "work" / example / "verify" / "forward"
+        shots = sorted(forward.glob("at-*s.png"), key=lambda shot: float(shot.name[3:-5]))
+        kept = cls.root / "frames" / example
+        kept.mkdir(parents=True)
+        return [
+            Path(shutil.copyfile(shot, kept / f"frame-{number}.png"))
+            for number, shot in enumerate(shots, start=1)
+        ]
 
     @classmethod
     def video(cls, example: str) -> Path:
@@ -210,6 +228,51 @@ class RenderTest(unittest.TestCase):
 
     def statuses(self, name: str) -> dict[str, str]:
         return {stage["name"]: stage["status"] for stage in self.report(name)["stages"]}
+
+    def similarity(self, golden: Path, frame: Path) -> float:
+        result = subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                *("--network", "none", "--user", f"{os.getuid()}:{os.getgid()}"),
+                *("--volume", f"{GOLDEN}:{GOLDEN}:ro", "--volume", f"{self.root}:{self.root}:ro"),
+                *("--entrypoint", "ffmpeg", APP_IMAGE, "-hide_banner", "-nostats"),
+                *("-i", str(golden), "-i", str(frame), "-lavfi", "ssim", "-f", "null", "-"),
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+        found = SSIM.search(result.stderr)
+        if result.returncode != 0 or found is None:
+            message = f"ffmpeg cannot compare {frame} with {golden}: {result.stderr[-2000:]}"
+            raise AssertionError(message)
+        return float(found[1])
+
+    def test_every_example_matches_its_golden_frames(self) -> None:
+        for example, frames in self.frames.items():
+            golden = GOLDEN / example.replace("-", "_")
+            if UPDATE:
+                shutil.rmtree(golden, ignore_errors=True)
+                golden.mkdir(parents=True)
+                for frame in frames:
+                    shutil.copyfile(frame, golden / frame.name)
+                continue
+            with self.subTest(example=example):
+                self.assertEqual(
+                    sorted(path.name for path in golden.glob("frame-*.png")),
+                    [frame.name for frame in frames],
+                    f"{golden} does not hold the frames of {example}; "
+                    "run make test-golden-update after an intended change",
+                )
+                for frame in frames:
+                    score = self.similarity(golden / frame.name, frame)
+                    self.assertGreaterEqual(
+                        score,
+                        SIMILAR,
+                        f"{example} {frame.name} differs from its golden frame: SSIM {score:.4f}",
+                    )
 
     def test_every_example_renders_from_an_empty_work_directory_and_verifies(self) -> None:
         for example, result in self.first.items():
