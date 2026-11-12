@@ -267,6 +267,15 @@ class MakefileBehaviourTest(unittest.TestCase):
             flat,
         )
 
+    def test_golden_update_needs_the_app_image_and_runs_only_the_golden_test(self) -> None:
+        commands = make("--dry-run", "test-golden-update").stdout.splitlines()
+        self.assertTrue(commands[0].startswith("docker image inspect animonio/app:"), commands[0])
+        self.assertTrue(commands[0].endswith("is missing: run 'make build'\" >&2; exit 1; }"))
+        self.assertEqual(
+            commands[-1],
+            "uv run --frozen pytest tests/e2e --junitxml=build/test-reports/e2e.xml  -k golden",
+        )
+
     def test_inventory_new_without_name_fails_naming_it(self) -> None:
         result = make("inventory-new")
         self.assertNotEqual(result.returncode, 0)
