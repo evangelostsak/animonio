@@ -160,6 +160,13 @@ test-e2e: ## Build the wheel and render every example inside the app image again
 	$(call require_image,$(APP_IMAGE))
 	$(call run_suite,e2e)
 
+.PHONY: test-golden-update
+test-golden-update: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
+test-golden-update: export ANIMONIO_GOLDEN_UPDATE = true
+test-golden-update: ## Render every example and replace its golden frames under tests/e2e/golden/ (needs make build)
+	$(call require_image,$(APP_IMAGE))
+	$(call run_suite,e2e,-k golden)
+
 .PHONY: test-external
 test-external: ## Run tests against live third-party systems
 	$(call run_suite,external)
