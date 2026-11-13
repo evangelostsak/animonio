@@ -11,11 +11,14 @@ from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.freeze import freeze
 from animonio.character.load import load as load_character
+from animonio.character.recipe import RECIPE, random_recipe, write_recipe
+from animonio.character.recipe import build as build_character
 from animonio.pipeline.run import STAGE_NAMES, Console, Request, render_project
 from animonio.pipeline.stages import STAGES
 from animonio.pipeline.stages import Tools as PipelineTools
 from animonio.spec import schema
 from animonio.spec.load import load, load_engines
+from animonio.spec.models import Voice
 from animonio.spec.problems import SpecError
 from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpegError
@@ -110,9 +113,63 @@ def add_render_command(commands: argparse._SubParsersAction[argparse.ArgumentPar
     renderer.add_argument("project", type=Path, help="the project file")
 
 
+def seed(value: str) -> int:
+    if not value.isdecimal():
+        message = f"{value!r} is not a whole number of 0 or more"
+        raise argparse.ArgumentTypeError(message)
+    return int(value)
+
+
+def voice(value: str) -> Voice:
+    try:
+        engine, model, name = value.split("/")
+        return Voice(engine=engine, model=model, voice=name)
+    except ValueError:
+        message = f"{value!r} is not a voice as engine/model/voice, such as speech/kokoro/af_heart"
+        raise argparse.ArgumentTypeError(message) from None
+
+
+def add_recipe_commands(actions: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    builder = strict(
+        actions.add_parser(
+            "build", help="assemble the layers of a character from its recipe and the parts"
+        )
+    )
+    roller = strict(actions.add_parser("random", help="write a recipe of parts picked at random"))
+    for parser in (builder, roller):
+        parser.add_argument(
+            "--characters",
+            type=Path,
+            required=True,
+            metavar="DIR",
+            help="the directory that holds the characters",
+        )
+        parser.add_argument(
+            "--parts",
+            type=Path,
+            required=True,
+            metavar="DIR",
+            help="the parts library, one folder per style",
+        )
+        parser.add_argument("id", metavar="ID", help="the character id")
+    roller.add_argument(
+        "--seed", type=seed, required=True, metavar="N", help="the seed of the random choices"
+    )
+    roller.add_argument(
+        "--voice",
+        type=voice,
+        required=True,
+        metavar="ENGINE/MODEL/VOICE",
+        help="the default voice of the character",
+    )
+
+
 def add_character_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    character = commands.add_parser("character", help="validate, review, and freeze characters")
+    character = commands.add_parser(
+        "character", help="build, validate, review, and freeze characters"
+    )
     actions = character.add_subparsers(dest="action", metavar="ACTION", required=True)
+    add_recipe_commands(actions)
     validate = strict(
         actions.add_parser("validate", help="check a character against the character contract")
     )
@@ -506,7 +563,24 @@ def produce(arguments: argparse.Namespace) -> int:
     return 0 if succeeded else 1
 
 
+def recipe(arguments: argparse.Namespace) -> int:
+    store, character_id = arguments.characters, arguments.id
+    try:
+        if arguments.action == "build":
+            built = build_character(store, arguments.parts, character_id)
+            sys.stdout.write(f"{built.directory}: built from {RECIPE}\n")
+            return 0
+        drawn = random_recipe(arguments.parts, character_id, arguments.seed, arguments.voice)
+        path = write_recipe(store, character_id, drawn)
+    except CharacterError as error:
+        return character_problems(error)
+    sys.stdout.write(f"{path}: drawn with seed {arguments.seed}\n")
+    return 0
+
+
 def character(arguments: argparse.Namespace) -> int:
+    if arguments.action in {"build", "random"}:
+        return recipe(arguments)
     try:
         found = load_character(arguments.characters, arguments.id)
     except CharacterError as error:

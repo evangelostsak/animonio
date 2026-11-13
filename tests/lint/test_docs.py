@@ -8,7 +8,7 @@ import yaml
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-from animonio.spec import character, checks, engines, models
+from animonio.spec import character, checks, engines, models, recipe
 from tests.repository import ROOT, files_with_suffix, relative
 
 LINK = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)\)")
@@ -52,6 +52,11 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Provenance": character.Provenance,
         "Model Versions": character.ModelVersion,
         "Manifest": character.Manifest,
+        "Recipe": recipe.Recipe,
+        "Hair": recipe.Hair,
+        "Outfit Parts": recipe.Garment,
+        "Style": recipe.Style,
+        "Colours": recipe.Colours,
     },
     SPEECH: {
         "Engines": engines.Engines,
@@ -222,13 +227,27 @@ class FormatReferenceTest(unittest.TestCase):
         tables = {
             title: model
             for title, model in TABLES[CHARACTER_FORMAT].items()
-            if model is not character.Manifest
+            if model.__module__ == character.__name__ and model is not character.Manifest
         }
         self.assertEqual(unset_fields(definition, tables), [])
 
     def test_the_engines_example_is_a_valid_engines_file_that_sets_every_field(self) -> None:
         document = engines.Engines.model_validate(example(SPEECH, "Example"))
         self.assertEqual(unset_fields(document, TABLES[SPEECH]), [])
+
+    def test_the_recipe_and_style_examples_are_valid_and_set_every_field(self) -> None:
+        drawn = recipe.Recipe.model_validate(example(CHARACTER_FORMAT, "Recipe Example"))
+        style = recipe.Style.model_validate(example(CHARACTER_FORMAT, "Style Example"))
+        tables = TABLES[CHARACTER_FORMAT]
+        self.assertEqual(
+            unset_fields(
+                drawn, {title: tables[title] for title in ("Recipe", "Hair", "Outfit Parts")}
+            ),
+            [],
+        )
+        self.assertEqual(
+            unset_fields(style, {title: tables[title] for title in ("Style", "Colours")}), []
+        )
 
     def test_the_manifest_example_is_a_valid_manifest(self) -> None:
         manifest = character.Manifest.model_validate(example(CHARACTER_FORMAT, "Frozen Versions"))
