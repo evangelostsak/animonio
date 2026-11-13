@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { file = "LICENSE" }
 authors = [{ name = "Evangelos Tsakoudis" }]
-dependencies = ["pydantic==2.14.2", "pyyaml==6.0.3"]
+dependencies = ["pydantic==2.14.2", "pyyaml==6.0.3", "websockets==17.4"]
 
 [project.scripts]
 animonio = "animonio.cli:main"
