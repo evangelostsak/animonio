@@ -154,9 +154,11 @@ jobs:
         run: make install
       - name: Build the app and controller images
         run: make build
-      - name: Check the tools inside both images
+      - name: Build the CPU variant of the comfyui image
+        run: make build-comfyui
+      - name: Check the tools inside the images
         run: make test-image
-      - name: Scan both images for fixable critical vulnerabilities
+      - name: Scan the images for fixable critical vulnerabilities
         run: make image-scan
       - name: Upload image test reports
         if: always()
