@@ -27,6 +27,30 @@ class Engine(Strict):
     ]
 
 
+class Generation(Strict):
+    url: Annotated[
+        str,
+        Field(
+            pattern=URL_PATTERN,
+            description=(
+                "Base URL of the ComfyUI service, which the API paths such as /prompt "
+                "are appended to."
+            ),
+        ),
+    ]
+    timeout: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=86400,
+            description=(
+                "Seconds one generation job may take, from submitting the workflow "
+                "to its last image, before the run fails."
+            ),
+        ),
+    ]
+
+
 class Transcription(Strict):
     engine: Annotated[Id, Field(description="Id of the engine that transcribes every take.")]
     model: Annotated[
@@ -47,6 +71,15 @@ class Engines(Strict):
             description=(
                 "Engine and model that time the words of every take; "
                 "null means animonio captions cannot run."
+            )
+        ),
+    ] = None
+    generation: Annotated[
+        Generation | None,
+        Field(
+            description=(
+                "ComfyUI service that runs image generation workflows; "
+                "null means animonio generate cannot run."
             )
         ),
     ] = None
