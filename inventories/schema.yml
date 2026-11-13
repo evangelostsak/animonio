@@ -46,6 +46,15 @@ variables:
     required_for: [ssh]
     secret: false
     example: false
+  animonio_comfyui_models:
+    type: list
+    description: >-
+      Models of the model manifest that a GPU host downloads besides FLUX.2 [klein] 4B and BiRefNet,
+      such as qwen-image-edit-2511; an empty list for none.
+    required_for: [local, ssh]
+    secret: false
+    scaffold: []
+    example: []
   docker_version:
     type: str
     description: Docker Engine version installed and held on the host.
