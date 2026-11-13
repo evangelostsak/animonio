@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 
 from animonio.character.frozen import verify
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.kit import write_style
 
 CONSOLE_SCRIPT = Path(sys.executable).parent / "animonio"
 
@@ -54,3 +55,20 @@ class CharacterCommandsTest(unittest.TestCase):
             ],
         )
         self.assertFalse((directory / "v1").exists())
+
+    def test_a_random_recipe_builds_a_character_that_validates_and_freezes(self) -> None:
+        parts = self.store.parent / "parts"
+        write_style(parts, "flat")
+        library = ["--parts", str(parts)]
+        drawn = self.character(
+            "random", *library, "--seed", "11", "--voice", "speech/kokoro/af_heart", "red-fox"
+        )
+        self.assertEqual(drawn.returncode, 0, drawn.stderr)
+        built = self.character("build", *library, "red-fox")
+        directory = self.store / "red-fox"
+        self.assertEqual(
+            (built.returncode, built.stdout), (0, f"{directory}: built from recipe.yml\n")
+        )
+        self.assertEqual(self.character("validate", "red-fox").stdout, f"{directory}: valid\n")
+        self.assertEqual(self.character("freeze", "red-fox").returncode, 0)
+        self.assertEqual(verify(self.store, "red-fox@v1"), [])
