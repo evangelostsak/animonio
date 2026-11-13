@@ -12,6 +12,7 @@ from animonio.spec.models import (
     NAME_PATTERN,
     TEXT_PATTERN,
 )
+from animonio.spec.recipe import COLOUR_PATTERN
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -35,6 +36,7 @@ PATTERN_MESSAGES = {
     TEXT_PATTERN: "must not be blank",
     LANGUAGE_PATTERN: "must be a two-letter ISO 639-1 language code, such as en",
     SHA256_PATTERN: "must be a SHA-256 digest of 64 lowercase hex digits",
+    COLOUR_PATTERN: "must be a colour as # and six lowercase hex digits, such as #2e8b57",
     FILE_PATTERN: "must be a relative path of lowercase names, such as layers/mouth/a.svg",
     URL_PATTERN: "must be a plain http URL without a query, such as http://speech:8000",
 }
