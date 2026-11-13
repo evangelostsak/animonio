@@ -1,9 +1,12 @@
+import hashlib
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from tests.image.containers import image
 from tests.repository import ROOT, recap
@@ -20,6 +23,17 @@ INVENTORY = """animonio_servers:
       animonio_image_repository: animonio/app
       animonio_image_source: load
       animonio_image_archive: /workspace/build/images/app.tar
+      animonio_comfyui_models: []
+"""
+ROLE_TASKS_PLAYBOOK = """- name: Run tasks of the animonio role
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run the {tasks} tasks
+      ansible.builtin.include_role:
+        name: animonio
+        tasks_from: {tasks}
 """
 
 
@@ -61,6 +75,20 @@ def local_playbook(tags: str, *arguments: str) -> subprocess.CompletedProcess[st
 
 def local_stack(*arguments: str) -> subprocess.CompletedProcess[str]:
     return local_playbook("animonio", "--extra-vars", '{"animonio_gpu": false}', *arguments)
+
+
+def model_file(directory: str, name: str, digest: str) -> dict[str, str]:
+    return {
+        "directory": directory,
+        "name": name,
+        "url": f"file:///test/source/{name}",
+        "license": "MIT",
+        "sha256": digest,
+    }
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 class AnimonioRoleVersionTest(unittest.TestCase):
@@ -105,6 +133,141 @@ class NvidiaRoleTest(unittest.TestCase):
             result.stdout,
         )
         self.assertEqual(recap(result.stdout)["controller"]["changed"], 0)
+
+
+class ModelDownloadTest(unittest.TestCase):
+    workspace: Path
+    volume: str
+    first: subprocess.CompletedProcess[str]
+    downloaded: str
+    second: subprocess.CompletedProcess[str]
+    tampered: subprocess.CompletedProcess[str]
+    after_tampering: str
+    unknown: subprocess.CompletedProcess[str]
+
+    @classmethod
+    def role_tasks(cls, tasks: str, variables: dict[str, Any]) -> subprocess.CompletedProcess[str]:
+        playbook = cls.workspace / f"{tasks}.yml"
+        playbook.write_text(ROLE_TASKS_PLAYBOOK.format(tasks=tasks), encoding="utf-8")
+        values = cls.workspace / f"{tasks}.json"
+        values.write_text(json.dumps(variables), encoding="utf-8")
+        return subprocess.run(
+            [
+                *("docker", "run", "--rm", "--volume", f"{ROOT}:/workspace:ro"),
+                *("--volume", f"{cls.workspace}:/test:ro", "--volume", f"{cls.volume}:/models"),
+                *("--workdir", "/workspace", "--entrypoint", "ansible-playbook"),
+                image("ANIMONIO_CONTROLLER_IMAGE"),
+                *("--extra-vars", f"@/test/{values.name}", f"/test/{playbook.name}"),
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+
+    @classmethod
+    def listing(cls) -> str:
+        return subprocess.run(
+            [
+                *("docker", "run", "--rm", "--volume", f"{cls.volume}:/models"),
+                *("--entrypoint", "find", image("ANIMONIO_CONTROLLER_IMAGE")),
+                *("/models", "-type", "f", "-printf", "%P %s %u %m\n"),
+            ],
+            capture_output=True,
+            check=True,
+            text=True,
+        ).stdout
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(workspace.cleanup)
+        cls.workspace = Path(workspace.name)
+        source = cls.workspace / "source"
+        source.mkdir()
+        files = {
+            "flux.safetensors": b"diffusion",
+            "vae.safetensors": b"decoder!",
+            "qwen.safetensors": b"other",
+            "unused.safetensors": b"never",
+            "tampered.safetensors": b"tampered",
+        }
+        for name, data in files.items():
+            (source / name).write_bytes(data)
+        cls.volume = f"animonio-download-test-{os.getpid()}"
+        subprocess.run(["docker", "volume", "create", cls.volume], capture_output=True, check=True)
+        cls.addClassCleanup(
+            subprocess.run, ["docker", "volume", "rm", cls.volume], capture_output=True, check=False
+        )
+
+        def model(*names: str) -> dict[str, Any]:
+            folders = {"vae.safetensors": "vae"}
+            return {
+                "description": "A model.",
+                "project": "https://example.org",
+                "files": [
+                    model_file(folders.get(name, "diffusion_models"), name, sha256(files[name]))
+                    for name in names
+                ],
+            }
+
+        tampered = model()
+        tampered["files"] = [
+            model_file("vae", "tampered.safetensors", sha256(b"what the manifest pins"))
+        ]
+        download = {
+            "animonio_comfyui_models_directory": "/models",
+            "animonio_comfyui_manifest": {
+                "base": model("flux.safetensors", "vae.safetensors"),
+                "extra": model("vae.safetensors", "qwen.safetensors"),
+                "unused": model("unused.safetensors"),
+                "tampered": tampered,
+            },
+            "animonio_comfyui_base_models": ["base"],
+            "animonio_comfyui_models": ["extra"],
+        }
+        cls.first = cls.role_tasks("download", download)
+        cls.downloaded = cls.listing()
+        cls.second = cls.role_tasks("download", download)
+        cls.tampered = cls.role_tasks(
+            "download", {**download, "animonio_comfyui_models": ["extra", "tampered"]}
+        )
+        cls.after_tampering = cls.listing()
+        cls.unknown = cls.role_tasks(
+            "models", {"animonio_comfyui_models": ["sdxl", "flux2-klein-4b"]}
+        )
+
+    def test_the_base_and_the_enabled_models_land_in_the_folder_of_their_kind(self) -> None:
+        self.assertEqual(self.first.returncode, 0, self.first.stdout[-4000:])
+        self.assertGreater(recap(self.first.stdout)["localhost"]["changed"], 0)
+        self.assertEqual(
+            sorted(self.downloaded.splitlines()),
+            [
+                "diffusion_models/flux.safetensors 9 root 644",
+                "diffusion_models/qwen.safetensors 5 root 644",
+                "vae/vae.safetensors 8 root 644",
+            ],
+        )
+        self.assertEqual(self.first.stdout.count("vae/vae.safetensors)"), 1)
+
+    def test_files_that_match_their_checksum_are_not_downloaded_again(self) -> None:
+        self.assertEqual(self.second.returncode, 0, self.second.stdout[-4000:])
+        self.assertEqual(recap(self.second.stdout)["localhost"]["changed"], 0)
+
+    def test_a_checksum_mismatch_fails_the_deploy_and_keeps_the_file_out(self) -> None:
+        self.assertNotEqual(self.tampered.returncode, 0)
+        self.assertIn(f"did not match {sha256(b'what the manifest pins')}", self.tampered.stdout)
+        self.assertEqual(recap(self.tampered.stdout)["localhost"]["failed"], 1)
+        self.assertEqual(self.after_tampering, self.downloaded)
+
+    def test_models_the_manifest_does_not_list_are_refused(self) -> None:
+        self.assertNotEqual(self.unknown.returncode, 0)
+        self.assertIn(
+            "animonio_comfyui_models names sdxl, which the model manifest does not list; "
+            "it lists birefnet, flux2-klein-4b, qwen-image-2512, qwen-image-edit-2511, "
+            "qwen-image-layered, z-image-turbo",
+            self.unknown.stdout,
+        )
+        self.assertEqual(recap(self.unknown.stdout)["localhost"]["changed"], 0)
 
 
 class ControllerAnsibleTest(unittest.TestCase):
