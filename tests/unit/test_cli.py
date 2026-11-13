@@ -10,6 +10,7 @@ from importlib.metadata import version
 from pathlib import Path
 from unittest import mock
 
+import yaml
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -18,10 +19,12 @@ from animonio.character import sheet
 from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
 from animonio.character.load import load
+from animonio.character.recipe import random_recipe
 from animonio.pipeline.run import Console, Request
 from animonio.pipeline.stages import STAGES
 from animonio.pipeline.stages import Tools as PipelineTools
 from animonio.spec import schema
+from animonio.spec.models import Voice
 from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpeg, FFmpegError
 from animonio.stages.audio.loudness import Loudness
@@ -30,6 +33,8 @@ from animonio.stages.qa.probe import ProbeError
 from animonio.stages.render.hyperframes import HyperFrames
 from animonio.stages.render.port import RenderError
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.kit import recipe, write_style
+from tests.unit.character.kit import write_recipe as write_document
 from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
 from tests.unit.stages.compose.studio import TIMELINE, Studio, document
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
@@ -148,7 +153,7 @@ class MainTest(unittest.TestCase):
             "a poster, and a report",
             listed,
         )
-        self.assertIn("character validate, review, and freeze characters", listed)
+        self.assertIn("character build, validate, review, and freeze characters", listed)
 
     def test_render_help_describes_its_arguments(self) -> None:
         _, renderer, _ = run_main(["render", "--help"])
@@ -317,6 +322,34 @@ class MainTest(unittest.TestCase):
                         f"usage: animonio character {action} [-h] --characters DIR ID "
                     )
                 )
+
+    def test_build_and_random_help_describes_their_arguments(self) -> None:
+        _, actions, _ = run_main(["character", "--help"])
+        listed = words(actions)
+        self.assertIn(
+            "build assemble the layers of a character from its recipe and the parts", listed
+        )
+        self.assertIn("random write a recipe of parts picked at random", listed)
+        _, builder, _ = run_main(["character", "build", "--help"])
+        described = words(builder)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio character build [-h] --characters DIR --parts DIR ID "
+            )
+        )
+        self.assertIn("ID the character id", described)
+        self.assertIn("--characters DIR the directory that holds the characters", described)
+        self.assertIn("--parts DIR the parts library, one folder per style", described)
+        _, roller, _ = run_main(["character", "random", "--help"])
+        described = words(roller)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio character random [-h] --characters DIR --parts DIR --seed N "
+                "--voice ENGINE/MODEL/VOICE ID "
+            )
+        )
+        self.assertIn("--seed N the seed of the random choices", described)
+        self.assertIn("--voice ENGINE/MODEL/VOICE the default voice of the character", described)
 
     def test_abbreviated_option_is_rejected(self) -> None:
         code, _, stderr = run_main(["--vers"])
@@ -1319,6 +1352,92 @@ class CharacterCommandTest(unittest.TestCase):
                 code, _, stderr = run_main(["character", action, "--char", str(self.store), "max"])
                 self.assertEqual(code, 2)
                 self.assertIn("the following arguments are required: --characters", stderr)
+
+
+class RecipeCommandTest(unittest.TestCase):
+    root: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.store, self.parts = self.root / "characters", self.root / "parts"
+        write_style(self.parts, "flat")
+
+    def command(self, action: str, *arguments: str) -> tuple[object, str, str]:
+        paths = ["--characters", str(self.store), "--parts", str(self.parts)]
+        return run_main(["character", action, *paths, *arguments])
+
+    def test_build_assembles_a_valid_character_from_its_recipe(self) -> None:
+        write_document(self.store, "max", recipe())
+        directory = self.store / "max"
+        self.assertEqual(
+            self.command("build", "max"), (0, f"{directory}: built from recipe.yml\n", "")
+        )
+        validated = run_main(["character", "validate", "--characters", str(self.store), "max"])
+        self.assertEqual(validated, (0, f"{directory}: valid\n", ""))
+
+    def test_random_writes_a_recipe_that_builds(self) -> None:
+        path = self.store / "red-fox" / "recipe.yml"
+        self.assertEqual(
+            self.command("random", "--seed", "7", "--voice", "speech/kokoro/af_heart", "red-fox"),
+            (0, f"{path}: drawn with seed 7\n", ""),
+        )
+        drawn = yaml.safe_load(path.read_text(encoding="utf-8"))
+        voice = Voice(engine="speech", model="kokoro", voice="af_heart")
+        self.assertEqual(drawn, random_recipe(self.parts, "red-fox", 7, voice).model_dump())
+        self.assertEqual(self.command("build", "red-fox")[0], 0)
+
+    def test_recipe_and_library_problems_are_printed_with_their_files(self) -> None:
+        path = write_document(self.store, "max", recipe(face="oval"))
+        self.assertEqual(
+            self.command("build", "max"),
+            (1, "", f"{path}: face: unknown face shape 'oval', expected one of: round, square\n"),
+        )
+        empty = self.root / "empty"
+        code, stdout, stderr = run_main(
+            [
+                *("character", "random", "--characters", str(self.store), "--parts", str(empty)),
+                *("--seed", "1", "--voice", "speech/kokoro/af_heart", "max"),
+            ]
+        )
+        self.assertEqual(
+            (code, stdout, stderr), (1, "", f"{empty}: holds no style with a style.yml\n")
+        )
+
+    def test_the_seed_and_voice_must_be_well_formed(self) -> None:
+        shape = "is not a voice as engine/model/voice, such as speech/kokoro/af_heart"
+        for option, value, message in (
+            ("--seed", "-1", "argument --seed: '-1' is not a whole number of 0 or more"),
+            ("--seed", "one", "argument --seed: 'one' is not a whole number of 0 or more"),
+            ("--voice", "kokoro/af_heart", f"argument --voice: 'kokoro/af_heart' {shape}"),
+            (
+                "--voice",
+                "Speech/kokoro/af_heart",
+                f"argument --voice: 'Speech/kokoro/af_heart' {shape}",
+            ),
+        ):
+            arguments = {"--seed": "1", "--voice": "speech/kokoro/af_heart", option: value}
+            with self.subTest(option=option, value=value):
+                code, stdout, stderr = self.command(
+                    "random", *(item for pair in arguments.items() for item in pair), "max"
+                )
+                self.assertEqual((code, stdout), (2, ""))
+                self.assertIn(message, stderr)
+
+    def test_build_and_random_need_the_characters_the_parts_and_an_id(self) -> None:
+        for argv, missing in (
+            (["character", "build"], "--characters, --parts, ID"),
+            (
+                ["character", "random", "--characters", "c", "--parts", "p", "max"],
+                "--seed, --voice",
+            ),
+            (["character", "build", "--characters", "c", "--part", "p", "max"], "--parts"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
 
 
 class ParserTest(unittest.TestCase):
