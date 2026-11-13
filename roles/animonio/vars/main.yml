@@ -15,5 +15,21 @@ animonio_speech_models:
   whisper: Systran/faster-whisper-tiny.en
 animonio_transcription_model: whisper
 animonio_download_timeout: 1800
-animonio_gpu_services: []
+animonio_gpu_services:
+  - comfyui
 animonio_gpu_device: nvidia.com/gpu=all
+animonio_comfyui_torch: cu126
+animonio_comfyui_build: >-
+  {{ (lookup('ansible.builtin.file', 'comfyui/Dockerfile')
+      ~ lookup('ansible.builtin.file', 'comfyui/requirements-' ~ animonio_comfyui_torch ~ '.txt'))
+     | hash('sha256') }}
+animonio_comfyui_image: "animonio/comfyui:{{ animonio_comfyui_build[:12] }}-{{ animonio_comfyui_torch }}"
+animonio_comfyui_url: http://comfyui:8188
+animonio_comfyui_timeout: 600
+animonio_comfyui_models_volume: animonio-comfyui-models
+animonio_comfyui_files: >-
+  {{ (animonio_comfyui_base_models + animonio_comfyui_models)
+     | map('extract', animonio_comfyui_manifest)
+     | map(attribute='files')
+     | flatten
+     | unique }}
