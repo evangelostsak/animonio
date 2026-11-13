@@ -86,6 +86,21 @@
     group: root
     mode: "0644"
 
+- name: Prepare the generation service
+  when: animonio_gpu
+  block:
+    - name: Copy the build context of the comfyui image
+      ansible.builtin.copy:
+        src: comfyui/
+        dest: "{{ animonio_stack_directory }}/comfyui/"
+        owner: root
+        group: root
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Download the models of the generation service
+      ansible.builtin.include_tasks: models.yml
+
 - name: Start the stack and wait until every service is healthy
   community.docker.docker_compose_v2:
     project_src: "{{ animonio_stack_directory }}"
