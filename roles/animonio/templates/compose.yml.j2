@@ -39,7 +39,42 @@ services:
       retries: 3
       start_period: 30s
       start_interval: 2s
+{% if animonio_gpu %}
+    networks:
+      - default
+      - generation
+{% endif %}
 {{ gpu_access('worker') }}
+{% if animonio_gpu %}
+  comfyui:
+    image: ${ANIMONIO_COMFYUI_IMAGE:?ANIMONIO_COMFYUI_IMAGE is required in .env}
+    pull_policy: never
+    build:
+      context: ./comfyui
+      args:
+        COMFYUI_TORCH: {{ animonio_comfyui_torch }}
+    restart: unless-stopped
+    networks:
+      - generation
+    volumes:
+      - comfyui-models:/opt/comfyui/models:ro
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --output, /dev/null, "http://127.0.0.1:8188/system_stats"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+      start_interval: 2s
+{{ gpu_access('comfyui') }}
+networks:
+  generation:
+    internal: true
+{% endif %}
 volumes:
   speech-models:
   work:
+{% if animonio_gpu %}
+  comfyui-models:
+    name: {{ animonio_comfyui_models_volume }}
+    external: true
+{% endif %}
