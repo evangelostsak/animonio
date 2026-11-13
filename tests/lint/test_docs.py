@@ -8,7 +8,7 @@ import yaml
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-from animonio.spec import character, checks, engines, models, recipe
+from animonio.spec import character, checks, engines, models, recipe, workflow
 from tests.repository import ROOT, files_with_suffix, relative
 
 LINK = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)\)")
@@ -19,6 +19,7 @@ EXTERNAL = ("http://", "https://", "mailto:")
 PROJECT_FORMAT = ROOT / "docs" / "reference" / "project-format.md"
 CHARACTER_FORMAT = ROOT / "docs" / "reference" / "character-format.md"
 SPEECH = ROOT / "docs" / "reference" / "speech.md"
+WORKFLOWS = ROOT / "workflows" / "README.md"
 SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 ROW = re.compile(
     r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
@@ -62,6 +63,13 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Engines": engines.Engines,
         "Engine": engines.Engine,
         "Transcription": engines.Transcription,
+        "Generation": engines.Generation,
+    },
+    WORKFLOWS: {
+        "Workflow": workflow.Declaration,
+        "Targets": workflow.Target,
+        "Inputs": workflow.Input,
+        "Outputs": workflow.Output,
     },
 }
 ELEMENTS = (models.CharacterElement, models.ImageElement, models.TextElement)
@@ -248,6 +256,13 @@ class FormatReferenceTest(unittest.TestCase):
         self.assertEqual(
             unset_fields(style, {title: tables[title] for title in ("Style", "Colours")}), []
         )
+
+    def test_the_workflow_example_is_a_committed_declaration_that_sets_every_field(self) -> None:
+        document = example(WORKFLOWS, "Example")
+        declared = workflow.Declaration.model_validate(document)
+        self.assertEqual(unset_fields(declared, TABLES[WORKFLOWS]), [])
+        committed = yaml.safe_load((ROOT / "workflows" / "text-to-image.yml").read_text())
+        self.assertEqual(document, committed)
 
     def test_the_manifest_example_is_a_valid_manifest(self) -> None:
         manifest = character.Manifest.model_validate(example(CHARACTER_FORMAT, "Frozen Versions"))
