@@ -1,0 +1,20 @@
+description: >-
+  Edits a reference image as a text instruction says with FLUX.2 [klein] 4B in four steps,
+  at the reference's aspect ratio and about one megapixel.
+seed:
+  - {node: "13", input: noise_seed}
+inputs:
+  instruction:
+    description: What to change, such as close the eyes.
+    type: text
+    targets:
+      - {node: "8", input: text}
+  reference:
+    description: The image to edit.
+    type: image
+    targets:
+      - {node: "4", input: image}
+outputs:
+  image:
+    description: The edited image.
+    node: "19"
