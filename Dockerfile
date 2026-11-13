@@ -86,6 +86,7 @@ COPY --from=rhubarb /opt/rhubarb /opt/rhubarb
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=hyperframes /opt/hyperframes /opt/hyperframes
 COPY --from=chrome /opt/chrome /opt/chrome
+COPY workflows /usr/share/animonio/workflows
 ENV PATH=/opt/venv/bin:/opt/rhubarb:/opt/hyperframes/node_modules/.bin:$PATH \
     HYPERFRAMES_BROWSER_PATH=/opt/chrome/chrome-headless-shell \
     HYPERFRAMES_NO_AUTO_INSTALL=1 \
