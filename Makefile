@@ -11,6 +11,10 @@ TEST_PATTERN_ARGS := $(if $(ANIMONIO_TEST_PATTERN),-o python_files='$(ANIMONIO_T
 IMAGE_TAG = $(shell uv version --short --frozen)-$(shell git rev-parse --short=12 HEAD)
 APP_IMAGE = animonio/app:$(IMAGE_TAG)
 CONTROLLER_IMAGE = animonio/controller:$(IMAGE_TAG)
+COMFYUI_CONTEXT := roles/animonio/files/comfyui
+COMFYUI_IMAGE = animonio/comfyui:$(IMAGE_TAG)-cpu
+COMFYUI_COMMIT = $(shell sed -n 's/^ARG COMFYUI_COMMIT=//p' $(COMFYUI_CONTEXT)/Dockerfile)
+COMFYUI_REQUIREMENTS := build/comfyui/requirements.txt
 TRIVY_IMAGE := aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
 INVENTORY_SCHEMA := inventories/schema.yml
 PLAYBOOK := playbooks/site.yml
@@ -60,6 +64,13 @@ endef
 define run_playbook
 	$(CONTROLLER_ANSIBLE) $(SSH_AGENT_ARGS) --entrypoint ansible-playbook $(CONTROLLER_IMAGE) \
 		--inventory $(INVENTORY) $(strip $(TAGS_ARGS) $(1)) $(PLAYBOOK)
+endef
+
+# Param: $(1) the torch backend of uv, which names the lock file of the comfyui image.
+define comfyui_lock
+	uv pip compile $(COMFYUI_REQUIREMENTS) --constraint $(COMFYUI_CONTEXT)/constraints.txt \
+		--python-version 3.12 --python-platform x86_64-manylinux_2_28 --torch-backend $(1) \
+		--generate-hashes --no-header --output-file $(COMFYUI_CONTEXT)/requirements-$(1).txt
 endef
 
 define run_suite
@@ -184,6 +195,17 @@ build: ## Build the app and controller images from the Dockerfile
 	docker build --target app --tag $(APP_IMAGE) .
 	docker build --target controller --tag $(CONTROLLER_IMAGE) .
 
+.PHONY: build-comfyui
+build-comfyui: ## Build the CPU variant of the comfyui image that make test-image runs ComfyUI from
+	docker build --build-arg COMFYUI_TORCH=cpu --tag $(COMFYUI_IMAGE) $(COMFYUI_CONTEXT)
+
+.PHONY: comfyui-lock
+comfyui-lock: ## Re-resolve the hashed Python packages of the comfyui image from ComfyUI's requirements at its pinned commit
+	curl -fsSL --create-dirs --output $(COMFYUI_REQUIREMENTS) \
+		https://raw.githubusercontent.com/Comfy-Org/ComfyUI/$(COMFYUI_COMMIT)/requirements.txt
+	$(call comfyui_lock,cpu)
+	$(call comfyui_lock,cu126)
+
 .PHONY: up
 up: build ## Build both images, start the controller, and deploy inventories/local inside it (GPU=true passes the NVIDIA GPUs in)
 	mkdir -p $(dir $(APP_ARCHIVE))
@@ -238,7 +260,9 @@ nvidia-toolkit-remove: ## Remove the NVIDIA Container Toolkit that nvidia-toolki
 .PHONY: test-image
 test-image: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
 test-image: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
-test-image: ## Check the tools inside the images built by make build
+test-image: export ANIMONIO_COMFYUI_IMAGE = $(COMFYUI_IMAGE)
+test-image: ## Check the tools inside the images built by make build and make build-comfyui
+	$(call require_image,$(COMFYUI_IMAGE))
 	$(call run_suite,image)
 
 .PHONY: test-deploy
@@ -250,11 +274,13 @@ test-deploy: ## Deploy over SSH into disposable Debian and Ubuntu servers and th
 	$(call run_suite,deploy)
 
 .PHONY: image-scan
-image-scan: ## Fail on fixable critical vulnerabilities in both images
+image-scan: ## Fail on fixable critical vulnerabilities in the app, controller, and comfyui images
 	docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume animonio-trivy-cache:/root/.cache \
 		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(APP_IMAGE)
 	docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume animonio-trivy-cache:/root/.cache \
 		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(CONTROLLER_IMAGE)
+	docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume animonio-trivy-cache:/root/.cache \
+		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(COMFYUI_IMAGE)
 
 .PHONY: inventory-check
 inventory-check: ## Validate an inventory against inventories/schema.yml (INVENTORY, VAULT_PASSWORD_FILE)
