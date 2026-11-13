@@ -13,13 +13,17 @@ from animonio.character.freeze import freeze
 from animonio.character.load import load as load_character
 from animonio.character.recipe import RECIPE, random_recipe, write_recipe
 from animonio.character.recipe import build as build_character
+from animonio.generation.client import GenerationError, Progress, Stepped
+from animonio.generation.generate import Request as GenerationRequest
+from animonio.generation.generate import generate
+from animonio.generation.workflow import WorkflowError, load_workflow
 from animonio.pipeline.run import STAGE_NAMES, Console, Request, render_project
 from animonio.pipeline.stages import STAGES
 from animonio.pipeline.stages import Tools as PipelineTools
 from animonio.spec import schema
 from animonio.spec.load import load, load_engines
 from animonio.spec.models import Voice
-from animonio.spec.problems import SpecError
+from animonio.spec.problems import Problem, SpecError
 from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.audio.mix import MixError, describe, mix
@@ -41,6 +45,8 @@ from animonio.stages.timeline.layout import TimelineError, write
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+    from animonio.spec.engines import Generation
 
 DESCRIPTION = "Render animated videos with text-to-speech narration from a project file."
 
@@ -118,6 +124,49 @@ def seed(value: str) -> int:
         message = f"{value!r} is not a whole number of 0 or more"
         raise argparse.ArgumentTypeError(message)
     return int(value)
+
+
+def assignment(value: str) -> tuple[str, str]:
+    name, separator, given = value.partition("=")
+    if not separator or not name:
+        message = f"{value!r} is not an input as NAME=VALUE, such as prompt=a red fox"
+        raise argparse.ArgumentTypeError(message)
+    return name, given
+
+
+def add_generate_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    generator = strict(
+        commands.add_parser(
+            "generate", help="run an image generation workflow on ComfyUI and download its images"
+        )
+    )
+    generator.add_argument(
+        "--engines", type=Path, required=True, metavar="FILE", help="the engines file"
+    )
+    generator.add_argument(
+        "--workflow",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="the workflow declaration, next to its API-format graph",
+    )
+    generator.add_argument(
+        "--seed", type=seed, required=True, metavar="N", help="the seed of every noise node"
+    )
+    generator.add_argument(
+        "--input",
+        type=assignment,
+        action="append",
+        metavar="NAME=VALUE",
+        help="a value of the workflow, once per input",
+    )
+    generator.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the directory that receives the images",
+    )
 
 
 def voice(value: str) -> Voice:
@@ -351,6 +400,7 @@ def build_parser() -> argparse.ArgumentParser:
     reviewer.add_argument("project", type=Path, help="the project file")
     add_render_command(commands)
     add_character_commands(commands)
+    add_generate_command(commands)
     return parser
 
 
@@ -595,6 +645,47 @@ def character(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def comfyui(path: Path) -> Generation:
+    generation = load_engines(path).generation
+    if generation is None:
+        raise SpecError([Problem("generation", "is required to run a workflow")])
+    return generation
+
+
+def generate_images(arguments: argparse.Namespace) -> int:
+    try:
+        engine = comfyui(arguments.engines)
+    except SpecError as error:
+        return report(arguments.engines, error)
+    try:
+        workflow = load_workflow(arguments.workflow)
+    except WorkflowError as error:
+        sys.stderr.writelines(f"{problem}\n" for problem in error.problems)
+        return 1
+
+    def progress(event: Progress) -> None:
+        node = f"{workflow.path}: node {event.node} ({event.kind})"
+        if isinstance(event, Stepped):
+            sys.stderr.write(f"{node}: step {event.step} of {event.steps}\n")
+        else:
+            sys.stderr.write(f"{node}: started\n")
+
+    request = GenerationRequest(workflow, arguments.input or [], arguments.seed)
+    try:
+        generated = generate(request, engine, arguments.output, progress)
+    except SpecError as error:
+        return report(workflow.path, error)
+    except GenerationError as error:
+        sys.stderr.write(f"{workflow.path}: {error}\n")
+        return 1
+    sys.stdout.writelines(
+        f"{path}: {name} with seed {arguments.seed}\n"
+        for name, paths in generated.images.items()
+        for path in paths
+    )
+    return 0
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "validate": validate,
     "schema": export,
@@ -609,6 +700,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "sheet": review,
     "render": produce,
     "character": character,
+    "generate": generate_images,
 }
 
 
