@@ -3,13 +3,15 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from animonio.spec.problems import Problem, from_validation_error
+from animonio.spec.character import SHA256_PATTERN
+from animonio.spec.problems import PATTERN_MESSAGES, Problem, from_validation_error
 from animonio.spec.workflow import Declaration, Target
 
 
 def declaration(**fields: Any) -> dict[str, Any]:
     document: dict[str, Any] = {
         "description": "Draws an image.",
+        "models": {"model.safetensors": "a" * 64},
         "seed": [{"node": "7", "input": "noise_seed"}],
         "inputs": {
             "prompt": {
@@ -46,12 +48,22 @@ class DeclarationTest(unittest.TestCase):
             problems({}),
             [
                 Problem(field, "is required")
-                for field in ("description", "seed", "inputs", "outputs")
+                for field in ("description", "models", "seed", "inputs", "outputs")
             ],
         )
         self.assertEqual(
             problems(declaration(outputs={})),
             [Problem("outputs", "Dictionary should have at least 1 item after validation, not 0")],
+        )
+        self.assertEqual(
+            problems(declaration(models={})),
+            [Problem("models", "Dictionary should have at least 1 item after validation, not 0")],
+        )
+
+    def test_every_model_file_is_pinned_by_its_sha256(self) -> None:
+        self.assertEqual(
+            problems(declaration(models={"model.safetensors": "abc"})),
+            [Problem("models.model.safetensors", PATTERN_MESSAGES[SHA256_PATTERN])],
         )
 
     def test_node_ids_are_digits_joined_by_colons_and_must_be_strings(self) -> None:
