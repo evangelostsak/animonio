@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import unittest
+from typing import Any
 
 import yaml
 
@@ -17,6 +18,34 @@ UNKNOWN_DEVICE = "nvidia.com/gpu=99"
 WORKFLOWS = "/usr/share/animonio/workflows"
 GENERATED = "/var/lib/animonio/deploy-test/generated"
 PROMPT = "a flat cartoon fox with a red scarf on a plain white background"
+CHARACTERS = "/var/lib/animonio/deploy-test/characters"
+TESTER = f"{CHARACTERS}/tester"
+BRIEF = {
+    "name": "Tester",
+    "voice": {"engine": "speech", "model": "kokoro", "voice": "af_heart"},
+    "description": "A cheerful fox in a red scarf",
+    "style": "flat cartoon with thick outlines",
+    "canvas": {"width": 512, "height": 768},
+    "candidates": 2,
+    "poses": {"wave": "raises the right paw and waves"},
+}
+LAYERS = [
+    "body",
+    "eyes-closed",
+    "eyes-open",
+    "head",
+    *(f"mouth/{shape}" for shape in "abcdef"),
+    "poses/wave",
+]
+WRITE = (
+    "import pathlib, sys; path = pathlib.Path(sys.argv[1]); "
+    "path.parent.mkdir(parents=True, exist_ok=True); path.write_text(sys.argv[2])"
+)
+DIGESTS = (
+    "import hashlib, json, pathlib, sys; root = pathlib.Path(sys.argv[1]); "
+    "print(json.dumps({p.relative_to(root).with_suffix('').as_posix(): "
+    "hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob('*.png'))}))"
+)
 
 
 def generate(workflow: str, output: str, *inputs: str) -> subprocess.CompletedProcess[str]:
@@ -30,6 +59,20 @@ def generate(workflow: str, output: str, *inputs: str) -> subprocess.CompletedPr
 
 def digest(path: str) -> str:
     return in_stack("exec", "-T", "worker", "sha256sum", path).stdout.split(" ")[0]
+
+
+def character(action: str, *arguments: str) -> subprocess.CompletedProcess[str]:
+    tools = ("--engines", "/etc/animonio/engines.yml", "--workflows", WORKFLOWS)
+    return in_stack(
+        *("exec", "-T", "worker", "animonio", "character", action, "--characters", CHARACTERS),
+        *(tools if action in {"generate", "variants"} else ()),
+        *arguments,
+    )
+
+
+def layer_digests() -> dict[str, str]:
+    found = in_stack("exec", "-T", "worker", "python", "-c", DIGESTS, f"{TESTER}/layers")
+    return dict(json.loads(found.stdout))
 
 
 def gpus(result: subprocess.CompletedProcess[str]) -> list[str]:
@@ -85,6 +128,16 @@ class LocalGpuEnvironmentTest(unittest.TestCase):
     redrawn: subprocess.CompletedProcess[str]
     edited: subprocess.CompletedProcess[str]
     cut_out: subprocess.CompletedProcess[str]
+    candidates: subprocess.CompletedProcess[str]
+    picked: subprocess.CompletedProcess[str]
+    made: subprocess.CompletedProcess[str]
+    validated: subprocess.CompletedProcess[str]
+    reviewed: subprocess.CompletedProcess[str]
+    remade: subprocess.CompletedProcess[str]
+    frozen: subprocess.CompletedProcess[str]
+    first_layers: dict[str, str]
+    second_layers: dict[str, str]
+    manifest: dict[str, Any]
     ports: object
     listed: subprocess.CompletedProcess[str]
     listed_access: list[str]
@@ -116,6 +169,7 @@ class LocalGpuEnvironmentTest(unittest.TestCase):
         )
         cls.default_access = services_seeing_a_gpu()
         cls.generate_with_every_workflow()
+        cls.generate_a_character()
         services = json.loads(in_stack("config", "--format", "json").stdout)["services"]
         cls.ports = services["comfyui"].get("ports")
         cls.listed = local_deploy("animonio", {"animonio_gpu_services": LISTED_SERVICES})
@@ -134,6 +188,22 @@ class LocalGpuEnvironmentTest(unittest.TestCase):
         cls.cut_out = generate(
             "remove-background", "cut-out", f"image={GENERATED}/first/image-1.png"
         )
+
+    @classmethod
+    def generate_a_character(cls) -> None:
+        brief = yaml.safe_dump(BRIEF, sort_keys=False)
+        in_stack("exec", "-T", "worker", "python", "-c", WRITE, f"{TESTER}/generation.yml", brief)
+        cls.candidates = character("generate", "--seed", "7", "tester")
+        cls.picked = character("pick", "tester", "1")
+        cls.made = character("variants", "--seed", "11", "tester")
+        cls.validated = character("validate", "tester")
+        cls.reviewed = character("sheet", "--output", f"{CHARACTERS}/tester.svg", "tester")
+        cls.first_layers = layer_digests()
+        cls.remade = character("variants", "--seed", "12", "--only", "mouth/d", "tester")
+        cls.second_layers = layer_digests()
+        cls.frozen = character("freeze", "tester")
+        manifest = in_stack("exec", "-T", "worker", "cat", f"{TESTER}/v1/manifest.yml")
+        cls.manifest = yaml.safe_load(manifest.stdout) or {}
 
     def test_first_run_deploys_into_a_fresh_controller(self) -> None:
         self.assertEqual(self.first.returncode, 0, self.first.stdout[-4000:])
@@ -181,6 +251,54 @@ class LocalGpuEnvironmentTest(unittest.TestCase):
                 self.assertEqual(
                     job.stdout, f"{GENERATED}/{output}/image-1.png: image with seed 7\n"
                 )
+
+    def test_a_described_character_is_drawn_picked_made_and_reviewed(self) -> None:
+        for job in (self.candidates, self.picked, self.made, self.validated, self.reviewed):
+            with self.subTest(command=job.args[-3:]):
+                self.assertEqual(job.returncode, 0, job.stderr[-4000:])
+        self.assertEqual(
+            self.candidates.stdout,
+            f"{TESTER}/candidates/1.png: candidate 1 with seed 7\n"
+            f"{TESTER}/candidates/2.png: candidate 2 with seed 8\n",
+        )
+        self.assertIn("(SamplerCustomAdvanced): step 4 of 4", self.candidates.stderr)
+        self.assertEqual(self.picked.stdout, f"{TESTER}: candidate 1 with seed 7 is the base\n")
+        self.assertEqual(self.made.stdout, f"{TESTER}: 11 layers made\n")
+        self.assertEqual(self.validated.stdout, f"{TESTER}: valid\n")
+        self.assertEqual(sorted(self.first_layers), LAYERS)
+
+    def test_making_one_mouth_again_leaves_every_other_layer_unchanged(self) -> None:
+        self.assertEqual(self.remade.returncode, 0, self.remade.stderr[-4000:])
+        self.assertEqual(self.remade.stdout, f"{TESTER}: 11 layers made\n")
+        self.assertEqual(
+            {name: sha for name, sha in self.second_layers.items() if name != "mouth/d"},
+            {name: sha for name, sha in self.first_layers.items() if name != "mouth/d"},
+        )
+
+    def test_the_frozen_manifest_records_what_made_every_layer(self) -> None:
+        self.assertEqual(self.frozen.returncode, 0, self.frozen.stderr[-4000:])
+        self.assertEqual(self.frozen.stdout, f"{TESTER}/v1: frozen as tester@v1\n")
+        provenance = self.manifest["provenance"]
+        layers = provenance["layers"]
+        self.assertEqual(sorted(layers), [name for name in LAYERS if name != "head"])
+        self.assertEqual(layers["body"]["workflow"], "text-to-image")
+        self.assertEqual(layers["body"]["seed"], 7)
+        self.assertEqual(layers["mouth/d"]["seed"], 12)
+        self.assertEqual(layers["mouth/c"]["seed"], 11)
+        self.assertIn("wide open", layers["mouth/d"]["prompt"])
+        self.assertEqual(provenance["seeds"], [7, 11, 12])
+        self.assertEqual(
+            sorted(provenance["workflows"]), ["edit-in-place", "remove-background", "text-to-image"]
+        )
+        self.assertEqual(
+            sorted(model["name"] for model in provenance["models"]),
+            [
+                "birefnet.safetensors",
+                "flux-2-klein-4b-fp8.safetensors",
+                "flux2-vae.safetensors",
+                "qwen_3_4b.safetensors",
+            ],
+        )
 
     def test_exactly_the_listed_gpu_services_get_the_gpu(self) -> None:
         self.assertEqual(self.listed.returncode, 0, self.listed.stdout[-4000:])
