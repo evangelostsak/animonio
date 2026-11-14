@@ -85,14 +85,15 @@ class LoadTest(WorkflowTest):
             self.problems({"description": "Draws."}),
             [
                 FileProblem(path, Problem(field, "is required"))
-                for field in ("seed", "inputs", "outputs")
+                for field in ("models", "seed", "inputs", "outputs")
             ],
         )
         with self.assertRaises(WorkflowError) as raised:
             load_workflow(path)
         self.assertEqual(
             str(raised.exception),
-            f"{path}: seed: is required\n{path}: inputs: is required\n{path}: outputs: is required",
+            f"{path}: models: is required\n{path}: seed: is required\n"
+            f"{path}: inputs: is required\n{path}: outputs: is required",
         )
 
     def test_a_missing_or_broken_graph_names_its_path(self) -> None:
