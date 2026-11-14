@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from animonio.spec.engines import Engine, Engines, Transcription
+from animonio.spec.engines import Engine, Engines, Generation, Transcription
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 
@@ -109,4 +109,36 @@ class TranscriptionTest(unittest.TestCase):
                 ("transcription", "engine", "string_pattern_mismatch"),
                 ("transcription", "model", "string_pattern_mismatch"),
             ],
+        )
+
+
+class GenerationTest(unittest.TestCase):
+    def test_without_a_generation_service_workflows_cannot_run(self) -> None:
+        self.assertIsNone(Engines.model_validate(engine()).generation)
+
+    def test_a_generation_service_has_a_plain_http_url_and_a_timeout(self) -> None:
+        document = {**engine(), "generation": {"url": "http://comfyui:8188", "timeout": 600}}
+        self.assertEqual(
+            Engines.model_validate(document).generation,
+            Generation(url="http://comfyui:8188", timeout=600.0),
+        )
+        self.assertEqual(
+            errors({**engine(), "generation": {}}),
+            [("generation", "url", "missing"), ("generation", "timeout", "missing")],
+        )
+        self.assertEqual(
+            errors({**engine(), "generation": {"url": "https://comfyui", "timeout": 600}}),
+            [("generation", "url", "string_pattern_mismatch")],
+        )
+
+    def test_the_timeout_is_above_0_and_at_most_a_day(self) -> None:
+        service = {"url": "http://comfyui:8188"}
+        self.assertEqual(errors({**engine(), "generation": {**service, "timeout": 86400}}), [])
+        self.assertEqual(
+            errors({**engine(), "generation": {**service, "timeout": 0}}),
+            [("generation", "timeout", "greater_than")],
+        )
+        self.assertEqual(
+            errors({**engine(), "generation": {**service, "timeout": 86401}}),
+            [("generation", "timeout", "less_than_equal")],
         )

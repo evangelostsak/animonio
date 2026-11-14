@@ -8,6 +8,7 @@ import time
 import unittest
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import yaml
@@ -35,6 +36,8 @@ from animonio.stages.render.port import RenderError
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.character.kit import recipe, write_style
 from tests.unit.character.kit import write_recipe as write_document
+from tests.unit.generation.fakes import PROMPT_ID, FakeComfyUI, event, history, image, succeeded
+from tests.unit.generation.fakes import Reply as ComfyReply
 from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
 from tests.unit.stages.compose.studio import TIMELINE, Studio, document
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
@@ -154,6 +157,9 @@ class MainTest(unittest.TestCase):
             listed,
         )
         self.assertIn("character build, validate, review, and freeze characters", listed)
+        self.assertIn(
+            "generate run an image generation workflow on ComfyUI and download its images", listed
+        )
 
     def test_render_help_describes_its_arguments(self) -> None:
         _, renderer, _ = run_main(["render", "--help"])
@@ -350,6 +356,23 @@ class MainTest(unittest.TestCase):
         )
         self.assertIn("--seed N the seed of the random choices", described)
         self.assertIn("--voice ENGINE/MODEL/VOICE the default voice of the character", described)
+
+    def test_generate_help_describes_its_arguments(self) -> None:
+        _, generator, _ = run_main(["generate", "--help"])
+        described = words(generator)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio generate [-h] --engines FILE --workflow FILE --seed N "
+                "[--input NAME=VALUE] --output DIR "
+            )
+        )
+        self.assertIn("--engines FILE the engines file", described)
+        self.assertIn(
+            "--workflow FILE the workflow declaration, next to its API-format graph", described
+        )
+        self.assertIn("--seed N the seed of every noise node", described)
+        self.assertIn("--input NAME=VALUE a value of the workflow, once per input", described)
+        self.assertIn("--output DIR the directory that receives the images", described)
 
     def test_abbreviated_option_is_rejected(self) -> None:
         code, _, stderr = run_main(["--vers"])
@@ -1438,6 +1461,158 @@ class RecipeCommandTest(unittest.TestCase):
                 code, _, stderr = run_main(argv)
                 self.assertEqual(code, 2)
                 self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class GenerateCommandTest(unittest.TestCase):
+    root: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.workflow = self.root / "draw.yml"
+        self.workflow.write_text(
+            yaml.safe_dump(
+                {
+                    "description": "Draws a fox.",
+                    "seed": [{"node": "7", "input": "noise_seed"}],
+                    "inputs": {
+                        "prompt": {
+                            "description": "Prompt.",
+                            "type": "text",
+                            "targets": [{"node": "4", "input": "text"}],
+                        }
+                    },
+                    "outputs": {"image": {"description": "Image.", "node": "13"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.workflow.with_suffix(".json").write_text(
+            json.dumps(
+                {
+                    "4": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+                    "7": {"class_type": "RandomNoise", "inputs": {"noise_seed": 0}},
+                    "11": {"class_type": "SamplerCustomAdvanced", "inputs": {}},
+                    "13": {"class_type": "SaveImage", "inputs": {"filename_prefix": "fox"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.output = self.root / "out"
+
+    def engines(self, url: str | None) -> Path:
+        path = self.root / "engines.yml"
+        document: dict[str, Any] = {
+            "engines": {
+                "speech": {"url": "http://speech:8000", "timeout": 5, "models": {"k": KOKORO}}
+            }
+        }
+        if url is not None:
+            document["generation"] = {"url": url, "timeout": 5}
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        return path
+
+    def command(self, url: str | None, *inputs: str) -> tuple[object, str, str]:
+        return run_main(
+            [
+                *(
+                    "generate",
+                    "--engines",
+                    str(self.engines(url)),
+                    "--workflow",
+                    str(self.workflow),
+                ),
+                *("--seed", "42", "--output", str(self.output)),
+                *(item for given in inputs for item in ("--input", given)),
+            ]
+        )
+
+    def test_a_workflow_runs_with_progress_and_lists_every_image(self) -> None:
+        fake = FakeComfyUI(
+            events=succeeded(
+                event("executing", node="11"),
+                event("progress", node="11", value=2, max=4),
+            ),
+            histories={PROMPT_ID: ComfyReply(200, history({"13": {"images": [image("fox.png")]}}))},
+            files={"fox.png": b"\x89PNG fox"},
+        )
+        with fake:
+            code, stdout, stderr = self.command(fake.url, "prompt=a red fox = clever")
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, f"{self.output / 'image-1.png'}: image with seed 42\n")
+        self.assertEqual(
+            stderr,
+            f"{self.workflow}: node 11 (SamplerCustomAdvanced): started\n"
+            f"{self.workflow}: node 11 (SamplerCustomAdvanced): step 2 of 4\n",
+        )
+        self.assertEqual(fake.prompts[0]["prompt"]["4"]["inputs"], {"text": "a red fox = clever"})
+        self.assertEqual(fake.prompts[0]["prompt"]["7"]["inputs"], {"noise_seed": 42})
+        self.assertEqual((self.output / "image-1.png").read_bytes(), b"\x89PNG fox")
+
+    def test_an_engines_file_without_a_generation_service_is_refused(self) -> None:
+        engines = self.root / "engines.yml"
+        self.assertEqual(
+            self.command(None, "prompt=a fox"),
+            (1, "", f"{engines}: generation: is required to run a workflow\n"),
+        )
+        engines.write_text("engines: {}\n", encoding="utf-8")
+        code, stdout, stderr = run_main(
+            [
+                *("generate", "--engines", str(engines), "--workflow", str(self.workflow)),
+                *("--seed", "1", "--output", str(self.output)),
+            ]
+        )
+        self.assertEqual((code, stdout), (1, ""))
+        self.assertTrue(stderr.startswith(f"{engines}: engines: "))
+
+    def test_workflow_input_and_service_problems_name_the_workflow(self) -> None:
+        url = f"http://127.0.0.1:{closed_port()}"
+        self.assertEqual(
+            self.command(url, "prompt=a fox", "prompt=a cat"),
+            (1, "", f"{self.workflow}: input prompt: is given more than once\n"),
+        )
+        self.assertEqual(
+            self.command(url),
+            (1, "", f"{self.workflow}: input prompt: is required\n"),
+        )
+        self.assertEqual(
+            self.command(url, "prompt=a fox"),
+            (1, "", f"{self.workflow}: cannot reach ComfyUI: Connection refused\n"),
+        )
+        graph = self.workflow.with_suffix(".json")
+        graph.write_text("[]", encoding="utf-8")
+        self.assertEqual(
+            self.command(url, "prompt=a fox"), (1, "", f"{graph}: must be a mapping\n")
+        )
+
+    def test_inputs_are_name_value_pairs(self) -> None:
+        for pair in ("prompt", "=a fox"):
+            with self.subTest(pair=pair):
+                code, stdout, stderr = self.command("http://comfyui:8188", pair)
+                self.assertEqual((code, stdout), (2, ""))
+                self.assertIn(
+                    f"argument --input: {pair!r} is not an input as NAME=VALUE, "
+                    "such as prompt=a red fox",
+                    stderr,
+                )
+
+    def test_the_seed_is_a_whole_number_of_0_or_more(self) -> None:
+        code, stdout, stderr = run_main(
+            [
+                *("generate", "--engines", "e.yml", "--workflow", "w.yml"),
+                *("--seed", "-1", "--output", "out"),
+            ]
+        )
+        self.assertEqual((code, stdout), (2, ""))
+        self.assertIn("argument --seed: '-1' is not a whole number of 0 or more", stderr)
+
+    def test_the_engines_workflow_seed_and_output_are_required(self) -> None:
+        code, _, stderr = run_main(["generate"])
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "the following arguments are required: --engines, --workflow, --seed, --output", stderr
+        )
 
 
 class ParserTest(unittest.TestCase):

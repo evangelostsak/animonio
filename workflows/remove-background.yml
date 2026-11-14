@@ -1,0 +1,12 @@
+description: Cuts the subject out of an image with BiRefNet and makes the background transparent.
+seed: []
+inputs:
+  image:
+    description: The image to cut out.
+    type: image
+    targets:
+      - {node: "1", input: image}
+outputs:
+  image:
+    description: The image with a transparent background.
+    node: "6"

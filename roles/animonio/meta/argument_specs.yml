@@ -5,7 +5,16 @@ argument_specs:
       animonio_gpu:
         type: bool
         required: true
-        description: Whether the host has an NVIDIA GPU; only then do the services in animonio_gpu_services get it.
+        description: >-
+          Whether the host has an NVIDIA GPU; only then does the stack run the generation service,
+          and only then do the services in animonio_gpu_services get the GPU.
+      animonio_comfyui_models:
+        type: list
+        elements: str
+        required: true
+        description: >-
+          Models of the model manifest that the generation service downloads besides FLUX.2 [klein] 4B and BiRefNet,
+          by name; an empty list for none.
       animonio_version:
         type: str
         required: true

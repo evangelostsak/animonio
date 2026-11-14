@@ -12,8 +12,24 @@ NVIDIA = yaml.safe_load(
     (ROOT / "roles" / "nvidia" / "vars" / "main.yml").read_text(encoding="utf-8")
 )
 LIST_GPUS = ("nvidia-smi", "--list-gpus")
-LISTED_SERVICE = "speech"
+LISTED_SERVICES = ["comfyui", "speech"]
 UNKNOWN_DEVICE = "nvidia.com/gpu=99"
+WORKFLOWS = "/usr/share/animonio/workflows"
+GENERATED = "/var/lib/animonio/deploy-test/generated"
+PROMPT = "a flat cartoon fox with a red scarf on a plain white background"
+
+
+def generate(workflow: str, output: str, *inputs: str) -> subprocess.CompletedProcess[str]:
+    return in_stack(
+        *("exec", "-T", "worker", "animonio", "generate", "--engines", "/etc/animonio/engines.yml"),
+        *("--workflow", f"{WORKFLOWS}/{workflow}.yml", "--seed", "7"),
+        *(item for given in inputs for item in ("--input", given)),
+        *("--output", f"{GENERATED}/{output}"),
+    )
+
+
+def digest(path: str) -> str:
+    return in_stack("exec", "-T", "worker", "sha256sum", path).stdout.split(" ")[0]
 
 
 def gpus(result: subprocess.CompletedProcess[str]) -> list[str]:
@@ -65,6 +81,11 @@ class LocalGpuEnvironmentTest(unittest.TestCase):
     controller_gpus: list[str]
     nested_gpus: list[str]
     default_access: list[str]
+    drawn: subprocess.CompletedProcess[str]
+    redrawn: subprocess.CompletedProcess[str]
+    edited: subprocess.CompletedProcess[str]
+    cut_out: subprocess.CompletedProcess[str]
+    ports: object
     listed: subprocess.CompletedProcess[str]
     listed_access: list[str]
     unknown: subprocess.CompletedProcess[str]
@@ -94,9 +115,25 @@ class LocalGpuEnvironmentTest(unittest.TestCase):
             gpu_container(("docker", "compose", "exec", "-T", "controller", "docker"))
         )
         cls.default_access = services_seeing_a_gpu()
-        cls.listed = local_deploy("animonio", {"animonio_gpu_services": [LISTED_SERVICE]})
+        cls.generate_with_every_workflow()
+        services = json.loads(in_stack("config", "--format", "json").stdout)["services"]
+        cls.ports = services["comfyui"].get("ports")
+        cls.listed = local_deploy("animonio", {"animonio_gpu_services": LISTED_SERVICES})
         cls.listed_access = services_seeing_a_gpu()
         cls.unknown = local_deploy("nvidia", {"nvidia_gpu_device": UNKNOWN_DEVICE})
+
+    @classmethod
+    def generate_with_every_workflow(cls) -> None:
+        size = ("width=512", "height=512")
+        cls.drawn = generate("text-to-image", "first", f"prompt={PROMPT}", *size)
+        in_stack("restart", "comfyui")
+        in_stack("up", "--wait", "comfyui")
+        cls.redrawn = generate("text-to-image", "second", f"prompt={PROMPT}", *size)
+        reference = f"reference={GENERATED}/first/image-1.png"
+        cls.edited = generate("edit-image", "edited", "instruction=close the eyes", reference)
+        cls.cut_out = generate(
+            "remove-background", "cut-out", f"image={GENERATED}/first/image-1.png"
+        )
 
     def test_first_run_deploys_into_a_fresh_controller(self) -> None:
         self.assertEqual(self.first.returncode, 0, self.first.stdout[-4000:])
@@ -122,12 +159,32 @@ class LocalGpuEnvironmentTest(unittest.TestCase):
     def test_containers_inside_the_controller_see_every_gpu(self) -> None:
         self.assertEqual(self.nested_gpus, self.host_gpus)
 
-    def test_no_service_gets_a_gpu_while_none_is_a_gpu_service(self) -> None:
-        self.assertEqual(self.default_access, [])
+    def test_only_the_generation_service_gets_the_gpu(self) -> None:
+        self.assertEqual(self.default_access, ["comfyui"])
+
+    def test_the_generation_service_publishes_no_port(self) -> None:
+        self.assertIsNone(self.ports)
+
+    def test_flux2_klein_draws_the_same_image_for_the_same_prompt_and_seed(self) -> None:
+        for job, output in ((self.drawn, "first"), (self.redrawn, "second")):
+            with self.subTest(output=output):
+                self.assertEqual(job.returncode, 0, job.stderr[-4000:])
+                self.assertIn("(SamplerCustomAdvanced): step 4 of 4", job.stderr)
+        self.assertEqual(
+            digest(f"{GENERATED}/first/image-1.png"), digest(f"{GENERATED}/second/image-1.png")
+        )
+
+    def test_flux2_klein_edits_and_birefnet_cuts_out_the_drawn_image(self) -> None:
+        for job, output in ((self.edited, "edited"), (self.cut_out, "cut-out")):
+            with self.subTest(output=output):
+                self.assertEqual(job.returncode, 0, job.stderr[-4000:])
+                self.assertEqual(
+                    job.stdout, f"{GENERATED}/{output}/image-1.png: image with seed 7\n"
+                )
 
     def test_exactly_the_listed_gpu_services_get_the_gpu(self) -> None:
         self.assertEqual(self.listed.returncode, 0, self.listed.stdout[-4000:])
-        self.assertEqual(self.listed_access, [LISTED_SERVICE])
+        self.assertEqual(self.listed_access, LISTED_SERVICES)
 
     def test_smoke_task_fails_the_deploy_when_a_container_lists_no_gpu(self) -> None:
         self.assertNotEqual(self.unknown.returncode, 0)

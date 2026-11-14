@@ -7,3 +7,6 @@ engines:
       {{ name }}: {{ model }}
 {% endfor %}
 transcription: {engine: speech, model: {{ animonio_transcription_model }}}
+{% if animonio_gpu %}
+generation: {url: {{ animonio_comfyui_url }}, timeout: {{ animonio_comfyui_timeout }}}
+{% endif %}

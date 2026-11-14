@@ -1,0 +1,57 @@
+- name: Load the model manifest
+  ansible.builtin.include_vars: models.yml
+
+- name: Refuse models the manifest does not list
+  vars:
+    animonio_comfyui_unknown: "{{ animonio_comfyui_models | difference(animonio_comfyui_manifest.keys()) }}"
+  ansible.builtin.assert:
+    that:
+      - animonio_comfyui_unknown | length == 0
+    fail_msg: >-
+      animonio_comfyui_models names {{ animonio_comfyui_unknown | join(', ') }}, which the model manifest does not list;
+      it lists {{ animonio_comfyui_manifest.keys() | sort | join(', ') }}
+    quiet: true
+
+- name: Check whether the models volume exists
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - inspect
+      - --format
+      - "{{ '{{.Mountpoint}}' }}"
+      - "{{ animonio_comfyui_models_volume }}"
+  register: animonio_comfyui_volume
+  changed_when: false
+  check_mode: false
+  failed_when: animonio_comfyui_volume.rc not in [0, 1]
+
+- name: Create the models volume
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - create
+      - "{{ animonio_comfyui_models_volume }}"
+  changed_when: true
+  when: animonio_comfyui_volume.rc == 1
+
+- name: Find where the models volume keeps its files
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - inspect
+      - --format
+      - "{{ '{{.Mountpoint}}' }}"
+      - "{{ animonio_comfyui_models_volume }}"
+  register: animonio_comfyui_mountpoint
+  changed_when: false
+  check_mode: false
+  failed_when: animonio_comfyui_mountpoint.rc != 0 and not ansible_check_mode
+
+- name: Download the model files into the models volume
+  ansible.builtin.include_tasks: download.yml
+  vars:
+    animonio_comfyui_models_directory: "{{ animonio_comfyui_mountpoint.stdout }}"
+  when: animonio_comfyui_mountpoint.rc == 0

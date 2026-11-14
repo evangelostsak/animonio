@@ -1,0 +1,22 @@
+- name: Create a folder for every kind of model
+  ansible.builtin.file:
+    path: "{{ animonio_comfyui_models_directory }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ animonio_comfyui_files | map(attribute='directory') | unique | sort }}"
+
+- name: Download every model file and check its SHA-256
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ animonio_comfyui_models_directory }}/{{ item.directory }}/{{ item.name }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    tmp_dest: "{{ animonio_comfyui_models_directory }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: "{{ animonio_download_timeout }}"
+  loop: "{{ animonio_comfyui_files }}"
+  loop_control:
+    label: "{{ item.directory }}/{{ item.name }}"
