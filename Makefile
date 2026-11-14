@@ -84,10 +84,12 @@ help: ## List every target with its description
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
 
 .PHONY: install
+# Exception: --no-cache, because ansible-core retries a failed Galaxy call into the blank cache entry it wrote first
+# and fails with "Missing expected 'results' in ansible-galaxy cache" instead of asking Galaxy again.
 install: ## Create .venv from uv.lock, install the pinned Ansible collections for lint, and the pre-commit hook
 	uv sync --frozen
 	$(ANSIBLE_LOCAL) $(RUN) ansible-galaxy collection install --requirements-file requirements.yml \
-		--collections-path $(ANSIBLE_COLLECTIONS)
+		--collections-path $(ANSIBLE_COLLECTIONS) --no-cache
 	$(RUN) pre-commit install
 
 .PHONY: lock
