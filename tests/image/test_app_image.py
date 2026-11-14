@@ -1,11 +1,15 @@
 import hashlib
 import unittest
+from importlib.metadata import version
 
 from animonio import __version__
 from animonio.stages.compose.glyphs import FONT
 from animonio.stages.lipsync.rhubarb import NAME, VERSION
 from animonio.stages.render.hyperframes import VERSION as HYPERFRAMES
 from tests.image.containers import image, run
+from tests.repository import ROOT
+
+WORKFLOWS = "/usr/share/animonio/workflows"
 
 
 class AppImageTest(unittest.TestCase):
@@ -61,6 +65,27 @@ class AppImageTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), hashlib.sha256(FONT.read_bytes()).hexdigest())
+
+    def test_the_pinned_pillow_writes_and_reads_the_layers_of_generated_characters(self) -> None:
+        script = (
+            "import PIL; from animonio.generation import cutout; "
+            "layer = cutout.encode(cutout.blank((16, 8))); "
+            "print(PIL.__version__, cutout.decode(layer).size)"
+        )
+        result = run(self.image_name, "python", "-c", script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{version('pillow')} (16, 8)\n")
+
+    def test_every_workflow_ships_with_its_folder(self) -> None:
+        result = run(self.image_name, "find", WORKFLOWS, "-name", "*.yml")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        shipped = sorted(line.removeprefix(f"{WORKFLOWS}/") for line in result.stdout.split())
+        committed = sorted(
+            path.relative_to(ROOT / "workflows").as_posix()
+            for path in (ROOT / "workflows").rglob("*.yml")
+        )
+        self.assertEqual(shipped, committed)
+        self.assertIn("references-to-image/3.yml", shipped)
 
     def test_runs_as_the_unprivileged_animonio_user(self) -> None:
         result = run(self.image_name, "id")
