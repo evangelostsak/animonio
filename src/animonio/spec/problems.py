@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from animonio.spec.character import FILE_PATTERN, SHA256_PATTERN
+from animonio.spec.character import FILE_PATTERN, ID_PATH_PATTERN, SHA256_PATTERN
 from animonio.spec.engines import URL_PATTERN
 from animonio.spec.models import (
     CHARACTER_REF_PATTERN,
@@ -39,6 +39,7 @@ PATTERN_MESSAGES = {
     SHA256_PATTERN: "must be a SHA-256 digest of 64 lowercase hex digits",
     COLOUR_PATTERN: "must be a colour as # and six lowercase hex digits, such as #2e8b57",
     FILE_PATTERN: "must be a relative path of lowercase names, such as layers/mouth/a.svg",
+    ID_PATH_PATTERN: "must be an id, alone or under a folder id, such as mouth/a",
     URL_PATTERN: "must be a plain http URL without a query, such as http://speech:8000",
     NODE_PATTERN: "must be a node id of the graph, such as 6 or 75:12",
 }
