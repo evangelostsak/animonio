@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
+from animonio.spec.character import Sha256
 from animonio.spec.models import Id, Name, Strict, Text
 
 NODE_PATTERN = r"^[0-9]+(:[0-9]+)*$"
@@ -41,6 +42,13 @@ class Declaration(Strict):
     model_config = ConfigDict(title="Animonio workflow")
 
     description: Annotated[Text, Field(description="What the workflow makes.")]
+    models: Annotated[
+        dict[Name, Sha256],
+        Field(
+            min_length=1,
+            description="SHA-256 digest of every model file the graph loads, by its file name.",
+        ),
+    ]
     seed: Annotated[
         list[Target],
         Field(description="Node inputs that receive the seed; empty for a workflow without noise."),
