@@ -6,9 +6,11 @@ from animonio.spec.models import Id, Name, Strict, Text, Voice
 
 SHA256_PATTERN = r"^[0-9a-f]{64}$"
 FILE_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*\.[a-z0-9]+$"
+ID_PATH_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)?$"
 
 Sha256 = Annotated[str, Field(pattern=SHA256_PATTERN)]
 FilePath = Annotated[str, Field(pattern=FILE_PATTERN)]
+IdPath = Annotated[str, Field(pattern=ID_PATH_PATTERN)]
 Input = Annotated[dict[Name, JsonValue], Field(min_length=1)]
 Kind = Literal["recipe", "generated", "puppet", "portrait"]
 LayerFormat = Literal["svg", "png", "webp"]
@@ -39,13 +41,24 @@ class ModelVersion(Strict):
     version: Annotated[Name, Field(description="Exact version or revision of the model.")]
 
 
+class Made(Strict):
+    workflow: Annotated[IdPath, Field(description="Workflow that made the layer.")]
+    prompt: Annotated[Text, Field(description="Prompt or instruction the workflow ran with.")]
+    seed: Annotated[int, Field(ge=0, description="Seed the workflow ran with.")]
+
+
 class Provenance(Strict):
     models: Annotated[list[ModelVersion], Field(description="Models that made the layers.")] = []
     seeds: Annotated[
         list[Annotated[int, Field(ge=0)]], Field(description="Seeds the models ran with.")
     ] = []
     workflows: Annotated[
-        dict[Id, Sha256], Field(description="SHA-256 digest of every generation workflow by id.")
+        dict[IdPath, Sha256],
+        Field(description="SHA-256 digest of every generation workflow by id."),
+    ] = {}
+    layers: Annotated[
+        dict[IdPath, Made],
+        Field(description="Workflow, prompt, and seed that made each generated layer, by layer."),
     ] = {}
 
 
