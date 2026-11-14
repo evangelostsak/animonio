@@ -66,8 +66,10 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM python AS controller-build
 RUN uv sync --frozen --no-install-project
 COPY requirements.yml ./
+# Exception: --no-cache, because ansible-core retries a failed Galaxy call into the blank cache entry it wrote first
+# and fails with "Missing expected 'results' in ansible-galaxy cache" instead of asking Galaxy again.
 RUN /opt/venv/bin/ansible-galaxy collection install --requirements-file requirements.yml \
-    --collections-path /usr/share/ansible/collections
+    --collections-path /usr/share/ansible/collections --no-cache
 
 FROM base AS app
 # hadolint ignore=DL3008
