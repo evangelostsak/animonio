@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from animonio.spec.character import Definition, Manifest, ModelVersion, Point, Provenance
+from animonio.spec.character import Definition, Made, Manifest, ModelVersion, Point, Provenance
 from tests.unit.character.drawings import definition
 
 DIGEST = "0" * 64
@@ -109,6 +109,43 @@ class DefinitionTest(unittest.TestCase):
             errors(Definition, definition(provenance={"seeds": [-1]})),
             [("provenance", "seeds", 0, "greater_than_equal")],
         )
+
+    def test_provenance_records_the_workflow_prompt_and_seed_of_every_generated_layer(
+        self,
+    ) -> None:
+        made = {"workflow": "edit-in-place", "prompt": "Close the eyes.", "seed": 0}
+        layers = dict.fromkeys(("body", "eyes-closed", "mouth/a", "poses/point-left"), made)
+        character = Definition.model_validate(definition(provenance={"layers": layers}))
+        self.assertEqual(
+            character.provenance.layers["mouth/a"],
+            Made(workflow="edit-in-place", prompt="Close the eyes.", seed=0),
+        )
+        self.assertEqual(list(character.provenance.layers), list(layers))
+        self.assertEqual(
+            errors(Definition, definition(provenance={"layers": {"poses/wave": {}}})),
+            [
+                ("provenance", "layers", "poses/wave", field, "missing")
+                for field in ("workflow", "prompt", "seed")
+            ],
+        )
+        broken = {"workflow": "Edit", "prompt": " ", "seed": -1}
+        self.assertEqual(
+            errors(Definition, definition(provenance={"layers": {"body": broken}})),
+            [
+                ("provenance", "layers", "body", "workflow", "string_pattern_mismatch"),
+                ("provenance", "layers", "body", "prompt", "string_pattern_mismatch"),
+                ("provenance", "layers", "body", "seed", "greater_than_equal"),
+            ],
+        )
+
+    def test_a_layer_name_is_a_name_or_a_folder_and_a_name(self) -> None:
+        made = {"workflow": "edit-in-place", "prompt": "Wave.", "seed": 1}
+        for name in ("Body", "mouth/", "/a", "poses/wave/left", "mouth/a.png", "eyes--open"):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    errors(Definition, definition(provenance={"layers": {name: made}})),
+                    [("provenance", "layers", name, "[key]", "string_pattern_mismatch")],
+                )
 
     def test_unknown_fields_are_rejected(self) -> None:
         self.assertEqual(
