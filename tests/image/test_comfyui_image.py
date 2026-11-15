@@ -148,10 +148,10 @@ class ComfyUIImageTest(unittest.TestCase):
         self.assertNotEqual(self.egress.returncode, 0)
 
     def test_every_committed_workflow_uses_nodes_and_inputs_of_the_pinned_commit(self) -> None:
-        for path in sorted((ROOT / "workflows").glob("*.json")):
+        for path in sorted((ROOT / "workflows").rglob("*.json")):
             graph = json.loads(path.read_text(encoding="utf-8"))
             for node, entry in graph.items():
-                with self.subTest(workflow=path.name, node=node):
+                with self.subTest(workflow=path.relative_to(ROOT).as_posix(), node=node):
                     self.assertIn(entry["class_type"], self.object_info)
                     known = self.object_info[entry["class_type"]]["input"]
                     declared = {**known["required"], **known.get("optional", {})}

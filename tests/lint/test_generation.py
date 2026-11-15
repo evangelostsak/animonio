@@ -1,6 +1,7 @@
 import json
 import re
 import unittest
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -33,36 +34,68 @@ def manifest_files(models: list[str]) -> list[dict[str, str]]:
     return [file for model in models for file in MANIFEST[model]["files"]]
 
 
+def name(path: Path) -> str:
+    return path.relative_to(WORKFLOWS).with_suffix("").as_posix()
+
+
+def declarations() -> list[Path]:
+    return sorted(WORKFLOWS.rglob("*.yml"))
+
+
 def graphs() -> dict[str, dict[str, Any]]:
     return {
-        path.name: json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted(WORKFLOWS.glob(f"*{GRAPH_SUFFIX}"))
+        name(path): json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(WORKFLOWS.rglob(f"*{GRAPH_SUFFIX}"))
     }
 
 
 class WorkflowTest(unittest.TestCase):
     def test_every_declaration_loads_with_its_graph_and_every_graph_is_declared(self) -> None:
-        declarations = sorted(WORKFLOWS.glob("*.yml"))
-        self.assertTrue(declarations)
-        for path in declarations:
-            with self.subTest(workflow=path.name):
-                load_workflow(path)
         self.assertEqual(
-            sorted(name.removesuffix(GRAPH_SUFFIX) for name in graphs()),
-            [path.stem for path in declarations],
+            [name(path) for path in declarations()],
+            [
+                "edit-image",
+                "edit-in-place",
+                "references-to-image/1",
+                "references-to-image/2",
+                "references-to-image/3",
+                "remove-background",
+                "text-to-image",
+            ],
         )
+        for path in declarations():
+            with self.subTest(workflow=name(path)):
+                load_workflow(path)
+        self.assertEqual(sorted(graphs()), [name(path) for path in declarations()])
 
     def test_every_model_a_workflow_loads_is_a_base_model_file_in_its_folder(self) -> None:
         provided = {(file["directory"], file["name"]) for file in manifest_files(BASE_MODELS)}
         for workflow, graph in graphs().items():
             for node, entry in graph.items():
-                for name, value in entry["inputs"].items():
-                    folder = MODEL_INPUTS.get((entry["class_type"], name))
-                    with self.subTest(workflow=workflow, node=node, input=name):
+                for field, value in entry["inputs"].items():
+                    folder = MODEL_INPUTS.get((entry["class_type"], field))
+                    with self.subTest(workflow=workflow, node=node, input=field):
                         if folder is not None:
                             self.assertIn((folder, value), provided)
                         else:
                             self.assertFalse(str(value).endswith(".safetensors"), value)
+
+    def test_every_declaration_lists_the_model_files_its_graph_loads_with_their_sha256(
+        self,
+    ) -> None:
+        digests = {file["name"]: file["sha256"] for file in manifest_files(BASE_MODELS)}
+        for path in declarations():
+            workflow = load_workflow(path)
+            loaded = {
+                value
+                for entry in workflow.graph.values()
+                for field, value in entry["inputs"].items()
+                if (entry["class_type"], field) in MODEL_INPUTS
+            }
+            with self.subTest(workflow=name(path)):
+                self.assertEqual(
+                    workflow.declaration.models, {name: digests[name] for name in loaded}
+                )
 
 
 class ManifestTest(unittest.TestCase):

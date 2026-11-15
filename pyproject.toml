@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { file = "LICENSE" }
 authors = [{ name = "Evangelos Tsakoudis" }]
-dependencies = ["pydantic==2.14.2", "pyyaml==6.0.3", "websockets==17.4"]
+dependencies = ["pillow==13.0.0", "pydantic==2.14.2", "pyyaml==6.0.3", "websockets==17.4"]
 
 [project.scripts]
 animonio = "animonio.cli:main"
@@ -57,6 +57,7 @@ ignore = [
 "tests/**" = ["PLR2004"]
 # Exception: pydantic copies mutable field defaults per instance, but ruff only recognises a model whose BaseModel base is imported in the same file.
 "src/animonio/spec/character.py" = ["RUF012"]
+"src/animonio/spec/generation.py" = ["RUF012"]
 "src/animonio/spec/recipe.py" = ["RUF012"]
 
 [tool.mypy]
@@ -90,7 +91,7 @@ skip_covered = true
 
 [tool.mutmut]
 source_paths = ["src/animonio"]
-also_copy = ["schema"]
+also_copy = ["schema", "workflows"]
 pytest_add_cli_args = ["--hypothesis-profile=mutation"]
 pytest_add_cli_args_test_selection = ["tests/unit"]
 

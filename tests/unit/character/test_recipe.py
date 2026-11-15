@@ -116,7 +116,7 @@ class BuildTest(RecipeTest):
                     "eyes": {"x": 32.0, "y": 20.0},
                     "mouth": {"x": 32.0, "y": 30.0},
                 },
-                "provenance": {"models": [], "seeds": [], "workflows": {}},
+                "provenance": {"models": [], "seeds": [], "workflows": {}, "layers": {}},
             },
         )
         self.assertEqual(

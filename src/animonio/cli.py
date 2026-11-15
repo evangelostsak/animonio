@@ -16,6 +16,8 @@ from animonio.character.recipe import build as build_character
 from animonio.generation.client import GenerationError, Progress, Stepped
 from animonio.generation.generate import Request as GenerationRequest
 from animonio.generation.generate import generate
+from animonio.generation.studio import Studio, candidates, pick, variants
+from animonio.generation.studio import comfyui as comfyui_runner
 from animonio.generation.workflow import WorkflowError, load_workflow
 from animonio.pipeline.run import STAGE_NAMES, Console, Request, render_project
 from animonio.pipeline.stages import STAGES
@@ -46,6 +48,7 @@ from animonio.stages.timeline.layout import TimelineError, write
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from animonio.generation.workflow import Workflow
     from animonio.spec.engines import Generation
 
 DESCRIPTION = "Render animated videos with text-to-speech narration from a project file."
@@ -213,12 +216,65 @@ def add_recipe_commands(actions: argparse._SubParsersAction[argparse.ArgumentPar
     )
 
 
+def add_studio_commands(actions: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    drawer = strict(
+        actions.add_parser(
+            "generate", help="draw candidate base images of a character from its generation.yml"
+        )
+    )
+    picker = strict(
+        actions.add_parser("pick", help="pick a candidate as the base of a generated character")
+    )
+    maker = strict(
+        actions.add_parser(
+            "variants", help="make every layer of a generated character from its picked base"
+        )
+    )
+    for parser in (drawer, picker, maker):
+        parser.add_argument(
+            "--characters",
+            type=Path,
+            required=True,
+            metavar="DIR",
+            help="the directory that holds the characters",
+        )
+    for parser in (drawer, maker):
+        parser.add_argument(
+            "--engines", type=Path, required=True, metavar="FILE", help="the engines file"
+        )
+        parser.add_argument(
+            "--workflows",
+            type=Path,
+            required=True,
+            metavar="DIR",
+            help="the directory that holds the workflows",
+        )
+    drawer.add_argument(
+        "--seed", type=seed, required=True, metavar="N", help="the seed of the first candidate"
+    )
+    maker.add_argument(
+        "--seed", type=seed, required=True, metavar="N", help="the seed of every edit"
+    )
+    maker.add_argument(
+        "--only",
+        action="append",
+        metavar="LAYER",
+        help="a variant layer to make again, once per layer, such as mouth/d",
+    )
+    for parser in (drawer, picker, maker):
+        parser.add_argument("id", metavar="ID", help="the character id")
+    picker.add_argument(
+        "candidate", type=positive, metavar="CANDIDATE", help="the number of the candidate"
+    )
+
+
 def add_character_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     character = commands.add_parser(
-        "character", help="build, validate, review, and freeze characters"
+        "character", help="build, generate, validate, review, and freeze characters"
     )
     actions = character.add_subparsers(dest="action", metavar="ACTION", required=True)
     add_recipe_commands(actions)
+    add_studio_commands(actions)
     validate = strict(
         actions.add_parser("validate", help="check a character against the character contract")
     )
@@ -631,6 +687,10 @@ def recipe(arguments: argparse.Namespace) -> int:
 def character(arguments: argparse.Namespace) -> int:
     if arguments.action in {"build", "random"}:
         return recipe(arguments)
+    if arguments.action == "pick":
+        return pick_base(arguments)
+    if arguments.action in {"generate", "variants"}:
+        return studio(arguments)
     try:
         found = load_character(arguments.characters, arguments.id)
     except CharacterError as error:
@@ -652,6 +712,54 @@ def comfyui(path: Path) -> Generation:
     return generation
 
 
+def progress(workflow: Workflow, event: Progress) -> None:
+    node = f"{workflow.path}: node {event.node} ({event.kind})"
+    if isinstance(event, Stepped):
+        sys.stderr.write(f"{node}: step {event.step} of {event.steps}\n")
+    else:
+        sys.stderr.write(f"{node}: started\n")
+
+
+def pick_base(arguments: argparse.Namespace) -> int:
+    store, character_id = arguments.characters, arguments.id
+    try:
+        chosen = pick(store, character_id, arguments.candidate)
+    except CharacterError as error:
+        return character_problems(error)
+    base = f"candidate {arguments.candidate} with seed {chosen.seed}"
+    sys.stdout.write(f"{store / character_id}: {base} is the base\n")
+    return 0
+
+
+def studio(arguments: argparse.Namespace) -> int:
+    store, character_id = arguments.characters, arguments.id
+    try:
+        engine = comfyui(arguments.engines)
+    except SpecError as error:
+        return report(arguments.engines, error)
+    tools = Studio(arguments.workflows, comfyui_runner(engine, progress))
+    try:
+        if arguments.action == "generate":
+            drawn = candidates(store, character_id, arguments.seed, tools)
+            lines = [
+                f"{path}: candidate {number} with seed {arguments.seed + number - 1}\n"
+                for number, path in enumerate(drawn, start=1)
+            ]
+        else:
+            made = variants(store, character_id, arguments.seed, arguments.only or [], tools)
+            lines = [f"{made.directory}: {len(made.layers)} layers made\n"]
+    except CharacterError as error:
+        return character_problems(error)
+    except WorkflowError as error:
+        sys.stderr.writelines(f"{problem}\n" for problem in error.problems)
+        return 1
+    except (GenerationError, SpecError) as error:
+        sys.stderr.write(f"{store / character_id}: {error}\n")
+        return 1
+    sys.stdout.writelines(lines)
+    return 0
+
+
 def generate_images(arguments: argparse.Namespace) -> int:
     try:
         engine = comfyui(arguments.engines)
@@ -663,16 +771,12 @@ def generate_images(arguments: argparse.Namespace) -> int:
         sys.stderr.writelines(f"{problem}\n" for problem in error.problems)
         return 1
 
-    def progress(event: Progress) -> None:
-        node = f"{workflow.path}: node {event.node} ({event.kind})"
-        if isinstance(event, Stepped):
-            sys.stderr.write(f"{node}: step {event.step} of {event.steps}\n")
-        else:
-            sys.stderr.write(f"{node}: started\n")
+    def report_progress(event: Progress) -> None:
+        progress(workflow, event)
 
     request = GenerationRequest(workflow, arguments.input or [], arguments.seed)
     try:
-        generated = generate(request, engine, arguments.output, progress)
+        generated = generate(request, engine, arguments.output, report_progress)
     except SpecError as error:
         return report(workflow.path, error)
     except GenerationError as error:

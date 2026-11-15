@@ -2,10 +2,12 @@ import contextlib
 import io
 import json
 import runpy
+import shutil
 import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Callable, Sequence
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -21,10 +23,13 @@ from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
 from animonio.character.load import load
 from animonio.character.recipe import random_recipe
+from animonio.generation.client import GenerationError, Progress, Started
+from animonio.generation.workflow import Workflow
 from animonio.pipeline.run import Console, Request
 from animonio.pipeline.stages import STAGES
 from animonio.pipeline.stages import Tools as PipelineTools
 from animonio.spec import schema
+from animonio.spec.engines import Generation
 from animonio.spec.models import Voice
 from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpeg, FFmpegError
@@ -38,6 +43,9 @@ from tests.unit.character.kit import recipe, write_style
 from tests.unit.character.kit import write_recipe as write_document
 from tests.unit.generation.fakes import PROMPT_ID, FakeComfyUI, event, history, image, succeeded
 from tests.unit.generation.fakes import Reply as ComfyReply
+from tests.unit.generation.painter import Painter
+from tests.unit.generation.test_studio import WORKFLOWS
+from tests.unit.spec.test_generation import brief
 from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
 from tests.unit.stages.compose.studio import TIMELINE, Studio, document
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
@@ -156,7 +164,7 @@ class MainTest(unittest.TestCase):
             "a poster, and a report",
             listed,
         )
-        self.assertIn("character build, validate, review, and freeze characters", listed)
+        self.assertIn("character build, generate, validate, review, and freeze characters", listed)
         self.assertIn(
             "generate run an image generation workflow on ComfyUI and download its images", listed
         )
@@ -356,6 +364,56 @@ class MainTest(unittest.TestCase):
         )
         self.assertIn("--seed N the seed of the random choices", described)
         self.assertIn("--voice ENGINE/MODEL/VOICE the default voice of the character", described)
+
+    def test_generate_pick_and_variants_help_describes_their_arguments(self) -> None:
+        _, actions, _ = run_main(["character", "--help"])
+        listed = words(actions)
+        self.assertIn(
+            "generate draw candidate base images of a character from its generation.yml", listed
+        )
+        self.assertIn("pick pick a candidate as the base of a generated character", listed)
+        self.assertIn(
+            "variants make every layer of a generated character from its picked base", listed
+        )
+        _, drawer, _ = run_main(["character", "generate", "--help"])
+        described = words(drawer)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio character generate [-h] --characters DIR --engines FILE "
+                "--workflows DIR --seed N ID "
+            )
+        )
+        self.assertIn("--engines FILE the engines file", described)
+        self.assertIn("--workflows DIR the directory that holds the workflows", described)
+        self.assertIn("--seed N the seed of the first candidate", described)
+        for action in ("generate", "pick", "variants"):
+            with self.subTest(action=action):
+                _, usage, _ = run_main(["character", action, "--help"])
+                self.assertIn("ID the character id", words(usage))
+                self.assertIn(
+                    "--characters DIR the directory that holds the characters", words(usage)
+                )
+        _, picker, _ = run_main(["character", "pick", "--help"])
+        described = words(picker)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio character pick [-h] --characters DIR ID CANDIDATE "
+            )
+        )
+        self.assertIn("CANDIDATE the number of the candidate", described)
+        _, maker, _ = run_main(["character", "variants", "--help"])
+        described = words(maker)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio character variants [-h] --characters DIR --engines FILE "
+                "--workflows DIR --seed N [--only LAYER] ID "
+            )
+        )
+        self.assertIn("--seed N the seed of every edit", described)
+        self.assertIn(
+            "--only LAYER a variant layer to make again, once per layer, such as mouth/d",
+            described,
+        )
 
     def test_generate_help_describes_its_arguments(self) -> None:
         _, generator, _ = run_main(["generate", "--help"])
@@ -1463,6 +1521,206 @@ class RecipeCommandTest(unittest.TestCase):
                 self.assertIn(f"the following arguments are required: {missing}", stderr)
 
 
+class StudioCommandTest(unittest.TestCase):
+    root: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.store = self.root / "characters"
+        (self.store / "max").mkdir(parents=True)
+        (self.store / "max" / "generation.yml").write_text(
+            yaml.safe_dump(brief()), encoding="utf-8"
+        )
+        self.engines = self.root / "engines.yml"
+        self.write_engines(generation={"url": "http://comfyui:8188", "timeout": 60})
+        self.painter = Painter(shift=(2, 1))
+        self.engines_seen: list[Generation] = []
+
+    def write_engines(self, **sections: Any) -> None:
+        speech = {"speech": {"url": "http://speech:8000", "timeout": 5, "models": {"k": KOKORO}}}
+        self.engines.write_text(yaml.safe_dump({"engines": speech, **sections}), encoding="utf-8")
+
+    def runner(
+        self, engine: Generation, progress: Callable[[Workflow, Progress], None]
+    ) -> Callable[[Workflow, Sequence[tuple[str, str]], int], bytes]:
+        self.engines_seen.append(engine)
+
+        def run(workflow: Workflow, inputs: Sequence[tuple[str, str]], seed: int) -> bytes:
+            progress(workflow, Started("9", "SamplerCustomAdvanced"))
+            return self.painter(workflow, inputs, seed)
+
+        return run
+
+    def command(
+        self, action: str, *arguments: str, workflows: Path = WORKFLOWS
+    ) -> tuple[object, str, str]:
+        tools = ["--engines", str(self.engines), "--workflows", str(workflows)]
+        argv = ["character", action, "--characters", str(self.store)]
+        if action != "pick":
+            argv += tools
+        with mock.patch.object(cli, "comfyui_runner", self.runner):
+            return run_main([*argv, *arguments])
+
+    def test_a_character_is_generated_picked_and_made_from_the_command_line(self) -> None:
+        directory = self.store / "max"
+        code, stdout, stderr = self.command("generate", "--seed", "7", "max")
+        self.assertEqual(
+            (code, stdout),
+            (
+                0,
+                (
+                    f"{directory}/candidates/1.png: candidate 1 with seed 7\n"
+                    f"{directory}/candidates/2.png: candidate 2 with seed 8\n"
+                ),
+            ),
+        )
+        started = f"{WORKFLOWS / 'text-to-image.yml'}: node 9 (SamplerCustomAdvanced): started\n"
+        self.assertEqual(stderr, started * 2)
+        self.assertEqual(self.engines_seen, [Generation(url="http://comfyui:8188", timeout=60)])
+        self.assertEqual(
+            self.command("pick", "max", "2"),
+            (0, f"{directory}: candidate 2 with seed 8 is the base\n", ""),
+        )
+        code, stdout, _ = self.command("variants", "--seed", "11", "max")
+        self.assertEqual((code, stdout), (0, f"{directory}: 10 layers made\n"))
+        code, stdout, stderr = self.command(
+            "variants", "--seed", "12", "--only", "mouth/d", "--only", "eyes-closed", "max"
+        )
+        self.assertEqual((code, stdout), (0, f"{directory}: 10 layers made\n"))
+        self.assertEqual(
+            stderr.splitlines(),
+            [
+                f"{WORKFLOWS / name}.yml: node 9 (SamplerCustomAdvanced): started"
+                for name in ("edit-in-place", "remove-background") * 2
+            ],
+        )
+        self.assertEqual(
+            run_main(["character", "validate", "--characters", str(self.store), "max"]),
+            (0, f"{directory}: valid\n", ""),
+        )
+
+    def layers(self) -> dict[str, bytes]:
+        root = self.store / "max" / "layers"
+        return {
+            path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*.png")
+        }
+
+    def test_a_reviewed_character_keeps_its_layers_when_one_is_made_again_and_freezes(
+        self,
+    ) -> None:
+        directory = self.store / "max"
+        self.command("generate", "--seed", "7", "max")
+        self.assertTrue((directory / "candidates" / "sheet.svg").is_file())
+        self.command("pick", "max", "2")
+        self.command("variants", "--seed", "11", "max")
+        before = self.layers()
+        self.painter.shift = (-3, 2)
+        self.assertEqual(self.command("variants", "--seed", "12", "--only", "mouth/d", "max")[0], 0)
+        after = self.layers()
+        self.assertEqual(sorted(after), sorted(before))
+        self.assertEqual(
+            {name: data for name, data in after.items() if name != "mouth/d.png"},
+            {name: data for name, data in before.items() if name != "mouth/d.png"},
+        )
+        sheet = self.root / "max.svg"
+        argv = ["--characters", str(self.store)]
+        self.assertEqual(
+            run_main(["character", "sheet", *argv, "--output", str(sheet), "max"]),
+            (0, "", ""),
+        )
+        self.assertIn("mouth D", sheet.read_text(encoding="utf-8"))
+        self.assertEqual(
+            run_main(["character", "freeze", *argv, "max"]),
+            (0, f"{directory / 'v1'}: frozen as max@v1\n", ""),
+        )
+        manifest = yaml.safe_load((directory / "v1" / "manifest.yml").read_text())
+        provenance = manifest["provenance"]
+        self.assertEqual(
+            {name: made["seed"] for name, made in provenance["layers"].items()},
+            {
+                "body": 8,
+                "eyes-closed": 11,
+                "eyes-open": 8,
+                **{f"mouth/{shape}": 11 for shape in "abcef"},
+                "mouth/d": 12,
+            },
+        )
+        self.assertEqual(provenance["layers"]["body"]["workflow"], "text-to-image")
+        self.assertIn("wide open", provenance["layers"]["mouth/d"]["prompt"])
+        self.assertEqual(provenance["seeds"], [8, 11, 12])
+        self.assertEqual(
+            sorted(provenance["workflows"]), ["edit-in-place", "remove-background", "text-to-image"]
+        )
+        self.assertEqual(len(provenance["models"]), 4)
+        self.assertEqual(sorted(manifest["files"])[:2], ["character.yml", "layers/body.png"])
+
+    def test_problems_are_printed_with_their_files(self) -> None:
+        directory = self.store / "max"
+        self.assertEqual(
+            self.command("pick", "max", "1"),
+            (1, "", f"{directory / 'draft.yml'}: is missing; run animonio character generate\n"),
+        )
+        self.assertEqual(
+            self.command("variants", "--seed", "1", "max"),
+            (1, "", f"{directory / 'draft.yml'}: is missing; run animonio character generate\n"),
+        )
+        missing = self.root / "none"
+        self.assertEqual(
+            self.command("generate", "--seed", "1", "max", workflows=missing),
+            (
+                1,
+                "",
+                f"{missing / 'text-to-image.yml'}: cannot be read: No such file or directory\n",
+            ),
+        )
+        self.write_engines()
+        self.assertEqual(
+            self.command("generate", "--seed", "1", "max"),
+            (1, "", f"{self.engines}: generation: is required to run a workflow\n"),
+        )
+
+    def test_failed_jobs_and_values_that_do_not_fit_the_workflow_name_the_character(
+        self,
+    ) -> None:
+        failure = "node 9 (SamplerCustomAdvanced) failed: OutOfMemoryError: CUDA"
+        self.painter = mock.Mock(side_effect=GenerationError(failure))
+        directory = self.store / "max"
+        self.assertEqual(
+            self.command("generate", "--seed", "1", "max"),
+            (
+                1,
+                "",
+                (
+                    f"{WORKFLOWS / 'text-to-image.yml'}: node 9 (SamplerCustomAdvanced): started\n"
+                    f"{directory}: {failure}\n"
+                ),
+            ),
+        )
+        workflows = self.root / "workflows"
+        shutil.copytree(WORKFLOWS, workflows)
+        declaration = workflows / "text-to-image.yml"
+        document = yaml.safe_load(declaration.read_text(encoding="utf-8"))
+        document["inputs"]["negative"] = {
+            "description": "Sampler.",
+            "type": "text",
+            "targets": [{"node": "8", "input": "sampler_name"}],
+        }
+        declaration.write_text(yaml.safe_dump(document), encoding="utf-8")
+        argv = ["character", "generate", "--characters", str(self.store), "--seed", "1"]
+        tools = ["--engines", str(self.engines), "--workflows", str(workflows)]
+        self.assertEqual(
+            run_main([*argv, *tools, "max"]),
+            (1, "", f"{directory}: input negative: is required\n"),
+        )
+
+    def test_a_candidate_is_a_whole_number_above_0(self) -> None:
+        code, _, stderr = self.command("pick", "max", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("argument CANDIDATE: '0' is not a whole number above 0", stderr)
+
+
 class GenerateCommandTest(unittest.TestCase):
     root: Path
 
@@ -1475,6 +1733,7 @@ class GenerateCommandTest(unittest.TestCase):
             yaml.safe_dump(
                 {
                     "description": "Draws a fox.",
+                    "models": {"model.safetensors": "a" * 64},
                     "seed": [{"node": "7", "input": "noise_seed"}],
                     "inputs": {
                         "prompt": {

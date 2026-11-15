@@ -8,7 +8,7 @@ import yaml
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-from animonio.spec import character, checks, engines, models, recipe, workflow
+from animonio.spec import character, checks, engines, generation, models, recipe, workflow
 from tests.repository import ROOT, files_with_suffix, relative
 
 LINK = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)\)")
@@ -52,12 +52,19 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Points": character.Point,
         "Provenance": character.Provenance,
         "Model Versions": character.ModelVersion,
+        "Layer Provenance": character.Made,
         "Manifest": character.Manifest,
         "Recipe": recipe.Recipe,
         "Hair": recipe.Hair,
         "Outfit Parts": recipe.Garment,
         "Style": recipe.Style,
         "Colours": recipe.Colours,
+        "Generation": generation.Brief,
+        "Generation Canvas": generation.Frame,
+        "Draft": generation.Draft,
+        "Candidates": generation.Candidate,
+        "Regions": generation.Regions,
+        "Boxes": generation.Box,
     },
     SPEECH: {
         "Engines": engines.Engines,
@@ -255,6 +262,24 @@ class FormatReferenceTest(unittest.TestCase):
         )
         self.assertEqual(
             unset_fields(style, {title: tables[title] for title in ("Style", "Colours")}), []
+        )
+
+    def test_the_generation_and_draft_examples_are_valid_and_set_every_field(self) -> None:
+        tables = TABLES[CHARACTER_FORMAT]
+        brief = generation.Brief.model_validate(example(CHARACTER_FORMAT, "Generation Example"))
+        self.assertEqual(
+            unset_fields(
+                brief, {title: tables[title] for title in ("Generation", "Generation Canvas")}
+            ),
+            [],
+        )
+        draft = generation.Draft.model_validate(example(CHARACTER_FORMAT, "Draft"))
+        self.assertEqual(
+            unset_fields(
+                draft,
+                {title: tables[title] for title in ("Draft", "Candidates", "Regions", "Boxes")},
+            ),
+            [],
         )
 
     def test_the_workflow_example_is_a_committed_declaration_that_sets_every_field(self) -> None:
