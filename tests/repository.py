@@ -16,6 +16,15 @@ RECAP = re.compile(
     r"unreachable=(?P<unreachable>\d+)\s+failed=(?P<failed>\d+)",
     re.MULTILINE,
 )
+TERMINAL_UNITS = (
+    "getty.target",
+    "getty-static.service",
+    "getty@tty1.service",
+    "autovt@tty1.service",
+    "serial-getty@ttyS0.service",
+    "console-getty.service",
+    "systemd-vconsole-setup.service",
+)
 
 
 @cache
