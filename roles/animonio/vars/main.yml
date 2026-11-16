@@ -18,7 +18,7 @@ animonio_download_timeout: 1800
 animonio_gpu_services:
   - comfyui
 animonio_gpu_device: nvidia.com/gpu=all
-animonio_comfyui_torch: cu126
+animonio_comfyui_torch: cu130
 animonio_comfyui_build: >-
   {{ (lookup('ansible.builtin.file', 'comfyui/Dockerfile')
       ~ lookup('ansible.builtin.file', 'comfyui/requirements-' ~ animonio_comfyui_torch ~ '.txt'))
