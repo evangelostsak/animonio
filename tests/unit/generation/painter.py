@@ -18,6 +18,7 @@ WHITE = (255, 255, 255)
 SKIN = (230, 180, 140)
 DARK = (30, 30, 30)
 LIPS = (150, 40, 40)
+OPEN_MOUTHS = ("c", "d")
 MOUTHS = {
     "a": (0.10, 0.004),
     "b": (0.10, 0.016),
@@ -106,6 +107,11 @@ def edited(image: Image.Image, instruction: str) -> Image.Image:
         if instruction == prompts.mouth(shape):
             wipe(draw, mouth_at(image.size, "d"))
             draw.ellipse(mouth_at(image.size, shape), fill=LIPS)
+            if shape in OPEN_MOUTHS:
+                for left, top, right, bottom in eyes_at(image.size):
+                    draw.ellipse(
+                        (left + 2, top + 2, (left + right) / 2, (top + bottom) / 2), fill=WHITE
+                    )
     if instruction.startswith("Change only the body pose"):
         return posed(image)
     return copy
