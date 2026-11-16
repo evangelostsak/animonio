@@ -169,10 +169,10 @@ def touches(part: set[Cell], core: set[Cell]) -> bool:
     return any(around(cell) & core for cell in part)
 
 
-def grown(core: set[Cell], diffs: Sequence[Image.Image]) -> set[Cell]:
+def grown(core: set[Cell], diffs: Sequence[Image.Image], top: int) -> set[Cell]:
     found = set(core)
     for diff in diffs:
-        for part in components(changed(diff)):
+        for part in components({cell for cell in changed(diff) if cell[1] * CELL >= top}):
             if touches(part, core):
                 found |= part
     return found
@@ -205,20 +205,24 @@ def regions(eyes: Image.Image, mouths: Sequence[Image.Image]) -> Regions:
     eyes: the difference between the base and its closed eyes.
     mouths: the differences between the base and every mouth shape.
 
-    Returns the mouth region, which grows the largest area where at least half of the mouth
-    shapes differ from the base by every changed area of a shape that touches it, and the eye
-    region, which holds the large areas where the closed eyes differ from the base above it.
+    Returns the eye region, which holds the large areas where the closed eyes differ from the
+    base above the largest area where at least half of the mouth shapes differ from it, and the
+    mouth region, which grows that area by every changed area of a shape below the eye region
+    that touches it.
     """
     mouth_parts = components(majority(mouths))
     if not mouth_parts:
         raise RegionError(NO_MOUTH)
-    mouth = span(grown(mouth_parts[0], mouths))
-    above = {cell for cell in changed(eyes) if (cell[1] + 1) * CELL <= mouth[1]}
+    core = mouth_parts[0]
+    above = {cell for cell in changed(eyes) if (cell[1] + 1) * CELL <= span(core)[1]}
     eye_parts = components(above)
     if not eye_parts:
         raise RegionError(NO_EYES)
     kept = [part for part in eye_parts if len(part) * 4 >= len(eye_parts[0])]
     eye = span(set().union(*kept))
+    # Exception: an edit model redraws the eyes in some mouth shapes, so a changed area that
+    # reaches up into the eyes only grows the mouth below them.
+    mouth = span(grown(core, mouths, eye[3]))
     middle = (eye[3] + mouth[1]) // 2
     eye_box, mouth_box = padded(eye, eyes.size), padded(mouth, eyes.size)
     return Regions(
