@@ -421,6 +421,9 @@ class VariantsTest(StudioCase):
         wide = Image.alpha_composite(body, self.layer("mouth/d"))
         self.assertEqual(rgb(wide, (128, 150)), (150, 40, 40))
         self.assertEqual(rgb(body, (128, 150)), SKIN)
+        with Image.open(self.directory / "variants" / "mouth-d.png") as edit:
+            self.assertEqual(rgb(edit.convert("RGBA"), (110, 99)), (255, 255, 255))
+        self.assertEqual(rgb(wide, (107, 101)), DARK)
         pose = self.layer("poses/wave")
         self.assertEqual(rgb(pose, (165, 150)), SKIN)
         self.assertEqual(pose.getpixel((10, 10)), (0, 0, 0, 0))

@@ -265,7 +265,9 @@ class CellTest(unittest.TestCase):
             cells(size, {(2, 2): 255, (2, 3): 255, (7, 7): 255}),
             cells(size, {(3, 2): 255, (5, 5): 255}),
         ]
-        self.assertEqual(cutout.grown({(2, 2)}, diffs), {(2, 2), (2, 3), (3, 2)})
+        self.assertEqual(cutout.grown({(2, 2)}, diffs, 0), {(2, 2), (2, 3), (3, 2)})
+        self.assertEqual(cutout.grown({(2, 2)}, diffs, 16), {(2, 2), (2, 3), (3, 2)})
+        self.assertEqual(cutout.grown({(2, 2)}, diffs, 17), {(2, 2), (2, 3)})
 
     def test_a_span_and_its_padding_stay_on_the_canvas(self) -> None:
         self.assertEqual(cutout.span({(1, 2), (3, 5)}), (8, 16, 32, 48))
@@ -331,6 +333,24 @@ class RegionsTest(unittest.TestCase):
             Regions(
                 eyes=Box(left=88, top=128, right=168, bottom=160),
                 mouth=Box(left=96, top=160, right=160, bottom=216),
+            ),
+        )
+
+    def test_a_mouth_shape_that_also_redraws_the_eyes_grows_the_mouth_only_below_them(
+        self,
+    ) -> None:
+        eyes = blob(range(10, 13), range(10, 12)) | blob(range(19, 22), range(10, 12))
+        redrawn = blob(range(10, 22), range(10, 12)) | blob(range(16, 17), range(12, 20))
+        mouths = [
+            *self.mouths()[:3],
+            cells(self.size, blob(range(14, 18), range(20, 22)) | redrawn),
+        ]
+        found = cutout.regions(cells(self.size, eyes), mouths)
+        self.assertEqual(
+            found,
+            Regions(
+                eyes=Box(left=64, top=64, right=192, bottom=96),
+                mouth=Box(left=96, top=96, right=160, bottom=216),
             ),
         )
 

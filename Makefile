@@ -206,7 +206,7 @@ comfyui-lock: ## Re-resolve the hashed Python packages of the comfyui image from
 	curl -fsSL --create-dirs --output $(COMFYUI_REQUIREMENTS) \
 		https://raw.githubusercontent.com/Comfy-Org/ComfyUI/$(COMFYUI_COMMIT)/requirements.txt
 	$(call comfyui_lock,cpu)
-	$(call comfyui_lock,cu126)
+	$(call comfyui_lock,cu130)
 
 .PHONY: up
 up: build ## Build both images, start the controller, and deploy inventories/local inside it (GPU=true passes the NVIDIA GPUs in)
