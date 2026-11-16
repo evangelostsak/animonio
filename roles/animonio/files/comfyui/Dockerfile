@@ -38,13 +38,22 @@ RUN uv python install 3.12.15 \
     --torch-backend "${COMFYUI_TORCH}" --requirement /tmp/requirements.txt
 
 FROM base AS comfyui
-RUN groupadd --system --gid 10001 comfyui \
- && useradd --system --uid 10001 --gid 10001 --home-dir /opt/comfyui --shell /usr/sbin/nologin comfyui
+# Exception: Triton and CUDA keep their kernel caches under the home directory, so the user gets a writable home of its
+# own instead of the root-owned /opt/comfyui, where the first GPU job failed with Permission denied: '.triton'.
+# Exception: Triton compiles its CUDA launcher with a C compiler on first use, so gcc and the C library headers ship
+# in the image, or the first GPU job fails with Failed to find C compiler.
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system --gid 10001 comfyui \
+ && useradd --system --uid 10001 --gid 10001 --home-dir /home/comfyui --create-home --shell /usr/sbin/nologin comfyui
 COPY --from=python /opt/python /opt/python
 COPY --from=python /opt/venv /opt/venv
 COPY --from=source /opt/comfyui /opt/comfyui
 RUN install -d -o 10001 -g 10001 -m 0750 /opt/comfyui/input /opt/comfyui/output /opt/comfyui/user
-ENV PATH=/opt/venv/bin:$PATH
+ENV PATH=/opt/venv/bin:$PATH \
+    HOME=/home/comfyui
 USER 10001:10001
 WORKDIR /opt/comfyui
 EXPOSE 8188
