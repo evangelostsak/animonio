@@ -102,6 +102,8 @@ ENTRYPOINT ["animonio"]
 FROM base AS controller
 # Exception: docker.sources repeats the docker role's deb822 file field for field, so deploying inventories/local
 # into this image keeps one Docker source instead of adding a duplicate that apt warns about.
+# Exception: the gettys and the console setup are masked because the container is privileged, so they would take
+# over the host's virtual terminals and end the desktop session of the workstation that runs make up.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl git make openssh-client systemd systemd-sysv \
@@ -115,7 +117,9 @@ RUN apt-get update \
     containerd.io docker-buildx-plugin \
     docker-ce=5:29.9.2-1~debian.13~trixie docker-ce-cli=5:29.9.2-1~debian.13~trixie \
     docker-compose-plugin=5.6.1-1~debian.13~trixie \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && systemctl mask getty.target getty-static.service getty@.service autovt@.service serial-getty@.service \
+    console-getty.service systemd-vconsole-setup.service
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=python /opt/python /opt/python
 COPY --from=controller-build /opt/venv /opt/venv

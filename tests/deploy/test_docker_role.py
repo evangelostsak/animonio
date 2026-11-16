@@ -10,7 +10,7 @@ from tests.deploy.servers import (
     Server,
     start_server,
 )
-from tests.repository import recap
+from tests.repository import TERMINAL_UNITS, recap
 
 # Exception: make deploy checks the inventory schema before TAGS narrows the play,
 # so an inventory deployed with TAGS=docker still needs the app image variables.
@@ -61,6 +61,14 @@ class DockerRoleTest(unittest.TestCase):
         for host, counts in recap(self.second.stdout).items():
             with self.subTest(host=host):
                 self.assertEqual(counts["changed"], 0)
+
+    def test_no_getty_or_console_setup_touches_the_hosts_terminals(self) -> None:
+        for server in self.servers:
+            with self.subTest(host=server.host):
+                states = server.run(
+                    "systemctl", "show", "--property=LoadState", "--value", *TERMINAL_UNITS
+                )
+                self.assertEqual(states.split(), ["masked"] * len(TERMINAL_UNITS))
 
     def test_docker_runs_the_requested_engine_and_compose_versions(self) -> None:
         for server in self.servers:

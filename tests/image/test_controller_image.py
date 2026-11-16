@@ -4,7 +4,7 @@ import unittest
 import yaml
 
 from tests.image.containers import image, run
-from tests.repository import ROOT
+from tests.repository import ROOT, TERMINAL_UNITS
 
 LOCAL_HOST = yaml.safe_load(
     (ROOT / "inventories" / "local" / "hosts.yml").read_text(encoding="utf-8")
@@ -64,6 +64,10 @@ class ControllerImageTest(unittest.TestCase):
         self.assertEqual(init.stdout, "/usr/lib/systemd/systemd\n")
         version = run(self.image_name, "systemctl", "--version")
         self.assertTrue(version.stdout.startswith("systemd "))
+
+    def test_no_getty_or_console_setup_touches_the_hosts_terminals(self) -> None:
+        result = run(self.image_name, "systemctl", "is-enabled", *TERMINAL_UNITS)
+        self.assertEqual(result.stdout.split(), ["masked"] * len(TERMINAL_UNITS))
 
     def test_docker_matches_the_local_inventory_versions(self) -> None:
         engine = run(self.image_name, "docker", "version", "--format", "{{.Client.Version}}")
