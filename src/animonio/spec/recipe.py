@@ -1,11 +1,14 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
 from animonio.spec.character import Anchors, Canvas
-from animonio.spec.models import Id, Strict, Text, Voice
+from animonio.spec.models import Id, Name, Strict, Text, Voice
 
 COLOUR_PATTERN = r"^#[0-9a-f]{6}$"
+SUGGESTION_KIND = "What the suggestion is."
+SUGGESTION_MODEL = "Ollama model that wrote the suggestion."
+SUGGESTION_SEED = "Seed of the first answer; every further answer adds one."
 
 Colour = Annotated[str, Field(pattern=COLOUR_PATTERN)]
 Palette = Annotated[dict[Id, Colour], Field(min_length=1)]
@@ -43,6 +46,21 @@ class Recipe(Strict):
     accessories: Annotated[
         list[Id], Field(description="Accessories, files in a layer folder under accessories/.")
     ] = []
+    text: Annotated[
+        Text | None,
+        Field(description="The owner's words that the assistant turned into this recipe."),
+    ] = None
+
+
+class RecipeSuggestion(Strict):
+    model_config = ConfigDict(title="Animonio recipe suggestion")
+
+    kind: Annotated[Literal["recipe"], Field(description=SUGGESTION_KIND)]
+    model: Annotated[Name, Field(description=SUGGESTION_MODEL)]
+    seed: Annotated[int, Field(ge=0, description=SUGGESTION_SEED)]
+    recipe: Annotated[
+        Recipe, Field(description="The suggested recipe, which accept writes to recipe.yml.")
+    ]
 
 
 class Colours(Strict):
