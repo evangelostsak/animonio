@@ -1,12 +1,24 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from animonio import __version__, textfile
+from animonio.assistant.client import AssistantError
+from animonio.assistant.describe import (
+    SUGGESTION,
+    Description,
+    GenerationKind,
+    RecipeKind,
+    accept,
+    dump,
+    ollama,
+)
+from animonio.assistant.describe import describe as describe_character
 from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.freeze import freeze
@@ -23,8 +35,9 @@ from animonio.pipeline.run import STAGE_NAMES, Console, Request, render_project
 from animonio.pipeline.stages import STAGES
 from animonio.pipeline.stages import Tools as PipelineTools
 from animonio.spec import schema
+from animonio.spec.generation import MOST_CANDIDATES, Frame
 from animonio.spec.load import load, load_engines
-from animonio.spec.models import Voice
+from animonio.spec.models import TEXT_PATTERN, Voice
 from animonio.spec.problems import Problem, SpecError
 from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpegError
@@ -49,9 +62,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from animonio.generation.workflow import Workflow
-    from animonio.spec.engines import Generation
+    from animonio.spec.engines import Assistant, Generation
 
 DESCRIPTION = "Render animated videos with text-to-speech narration from a project file."
+KIND_OPTIONS = {"recipe": ("parts",), "generation": ("canvas", "candidates")}
 
 
 def strict(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
@@ -216,6 +230,93 @@ def add_recipe_commands(actions: argparse._SubParsersAction[argparse.ArgumentPar
     )
 
 
+def canvas(value: str) -> Frame:
+    try:
+        width, height = value.split("x")
+        return Frame(width=int(width), height=int(height))
+    except ValueError:
+        message = (
+            f"{value!r} is not a canvas as WIDTHxHEIGHT, each a multiple of 16 from 256 to 2048, "
+            "such as 1024x1024"
+        )
+        raise argparse.ArgumentTypeError(message) from None
+
+
+def candidates_count(value: str) -> int:
+    number = positive(value)
+    if number > MOST_CANDIDATES:
+        message = f"{value!r} is more than {MOST_CANDIDATES} candidates"
+        raise argparse.ArgumentTypeError(message)
+    return number
+
+
+def words(value: str) -> str:
+    if not re.search(TEXT_PATTERN, value):
+        message = "the description holds no words"
+        raise argparse.ArgumentTypeError(message)
+    return value
+
+
+def add_assistant_commands(actions: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    describer = strict(
+        actions.add_parser(
+            "describe", help="suggest a recipe or generation brief from the owner's words"
+        )
+    )
+    accepter = strict(
+        actions.add_parser(
+            "accept", help="write the suggestion of a character to recipe.yml or generation.yml"
+        )
+    )
+    for parser in (describer, accepter):
+        parser.add_argument(
+            "--characters",
+            type=Path,
+            required=True,
+            metavar="DIR",
+            help="the directory that holds the characters",
+        )
+    describer.add_argument(
+        "--engines", type=Path, required=True, metavar="FILE", help="the engines file"
+    )
+    describer.add_argument(
+        "--kind", choices=tuple(KIND_OPTIONS), required=True, help="what to suggest"
+    )
+    describer.add_argument(
+        "--seed", type=seed, required=True, metavar="N", help="the seed of the first answer"
+    )
+    describer.add_argument(
+        "--voice",
+        type=voice,
+        required=True,
+        metavar="ENGINE/MODEL/VOICE",
+        help="the default voice of the character",
+    )
+    describer.add_argument(
+        "--parts",
+        type=Path,
+        metavar="DIR",
+        help="the parts library, one folder per style; only and always with --kind recipe",
+    )
+    describer.add_argument(
+        "--canvas",
+        type=canvas,
+        metavar="WIDTHxHEIGHT",
+        help="the size of the candidates and every layer; only and always with --kind generation",
+    )
+    describer.add_argument(
+        "--candidates",
+        type=candidates_count,
+        metavar="N",
+        help="the number of candidate base images; only and always with --kind generation",
+    )
+    for parser in (describer, accepter):
+        parser.add_argument("id", metavar="ID", help="the character id")
+    describer.add_argument(
+        "text", type=words, metavar="TEXT", help="the owner's description of the character"
+    )
+
+
 def add_studio_commands(actions: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     drawer = strict(
         actions.add_parser(
@@ -270,11 +371,12 @@ def add_studio_commands(actions: argparse._SubParsersAction[argparse.ArgumentPar
 
 def add_character_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     character = commands.add_parser(
-        "character", help="build, generate, validate, review, and freeze characters"
+        "character", help="describe, build, generate, validate, review, and freeze characters"
     )
     actions = character.add_subparsers(dest="action", metavar="ACTION", required=True)
     add_recipe_commands(actions)
     add_studio_commands(actions)
+    add_assistant_commands(actions)
     validate = strict(
         actions.add_parser("validate", help="check a character against the character contract")
     )
@@ -685,12 +787,9 @@ def recipe(arguments: argparse.Namespace) -> int:
 
 
 def character(arguments: argparse.Namespace) -> int:
-    if arguments.action in {"build", "random"}:
-        return recipe(arguments)
-    if arguments.action == "pick":
-        return pick_base(arguments)
-    if arguments.action in {"generate", "variants"}:
-        return studio(arguments)
+    action = CHARACTER_ACTIONS.get(arguments.action)
+    if action is not None:
+        return action(arguments)
     try:
         found = load_character(arguments.characters, arguments.id)
     except CharacterError as error:
@@ -710,6 +809,64 @@ def comfyui(path: Path) -> Generation:
     if generation is None:
         raise SpecError([Problem("generation", "is required to run a workflow")])
     return generation
+
+
+def assistant(path: Path) -> Assistant:
+    found = load_engines(path).assistant
+    if found is None:
+        raise SpecError([Problem("assistant", "is required to describe a character")])
+    return found
+
+
+def misused(arguments: argparse.Namespace) -> list[str]:
+    kind = arguments.kind
+    wanted = KIND_OPTIONS[kind]
+    return [
+        f"--{name} is required with --kind {kind}"
+        if name in wanted
+        else f"--{name} does not go with --kind {kind}"
+        for options in KIND_OPTIONS.values()
+        for name in options
+        if (getattr(arguments, name) is None) == (name in wanted)
+    ]
+
+
+def suggest(arguments: argparse.Namespace) -> int:
+    store, character_id = arguments.characters, arguments.id
+    problems = misused(arguments)
+    if problems:
+        sys.stderr.writelines(f"{problem}\n" for problem in problems)
+        return 2
+    try:
+        engine = assistant(arguments.engines)
+    except SpecError as error:
+        return report(arguments.engines, error)
+    kind = (
+        RecipeKind(arguments.parts)
+        if arguments.kind == "recipe"
+        else GenerationKind(arguments.canvas, arguments.candidates)
+    )
+    description = Description(arguments.text, arguments.voice, arguments.seed)
+    try:
+        suggestion = describe_character(store, character_id, description, kind, ollama(engine))
+    except CharacterError as error:
+        return character_problems(error)
+    except AssistantError as error:
+        sys.stderr.write(f"{store / character_id}: {error}\n")
+        return 1
+    sys.stdout.write(dump(suggestion))
+    path = store / character_id / SUGGESTION
+    sys.stdout.write(f"{path}: suggested; run animonio character accept to keep it\n")
+    return 0
+
+
+def keep(arguments: argparse.Namespace) -> int:
+    try:
+        path = accept(arguments.characters, arguments.id)
+    except CharacterError as error:
+        return character_problems(error)
+    sys.stdout.write(f"{path}: written from {SUGGESTION}\n")
+    return 0
 
 
 def progress(workflow: Workflow, event: Progress) -> None:
@@ -790,6 +947,15 @@ def generate_images(arguments: argparse.Namespace) -> int:
     return 0
 
 
+CHARACTER_ACTIONS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "build": recipe,
+    "random": recipe,
+    "pick": pick_base,
+    "generate": studio,
+    "variants": studio,
+    "describe": suggest,
+    "accept": keep,
+}
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "validate": validate,
     "schema": export,

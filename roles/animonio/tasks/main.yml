@@ -101,6 +101,10 @@
     - name: Download the models of the generation service
       ansible.builtin.include_tasks: models.yml
 
+- name: Download the model of the assistant service
+  ansible.builtin.include_tasks: assistant.yml
+  when: animonio_llm_enabled
+
 - name: Start the stack and wait until every service is healthy
   community.docker.docker_compose_v2:
     project_src: "{{ animonio_stack_directory }}"

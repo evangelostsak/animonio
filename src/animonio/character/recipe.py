@@ -184,7 +184,7 @@ def build(store: Path, parts: Path, character_id: str) -> Character:
     definition = Definition(
         name=recipe.name,
         kind="recipe",
-        input=recipe.model_dump(exclude={"name", "voice"}),
+        input=recipe.model_dump(exclude={"name", "voice"}, exclude_none=True),
         voice=recipe.voice,
         canvas=found.style.canvas,
         layer_format="svg",
@@ -259,6 +259,7 @@ def random_recipe(parts: Path, character_id: str, seed: int, voice: Voice) -> Re
 def write_recipe(store: Path, character_id: str, recipe: Recipe) -> Path:
     path = recipe_path(store, character_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump(recipe.model_dump(), sort_keys=False)  # pragma: no mutate
+    data = recipe.model_dump(exclude_none=True)
+    text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)  # pragma: no mutate
     textfile.write(path, text)
     return path

@@ -42,6 +42,7 @@ GROUP_VARS = {
     "ansible_ssh_common_args": "-o UserKnownHostsFile={{ inventory_dir }}/known-hosts",
     "animonio_gpu": False,
     "animonio_comfyui_models": [],
+    "animonio_llm_enabled": False,
     "docker_version": "29.9.2",
     "docker_compose_version": "5.6.1",
     "docker_log_max_size": "10m",

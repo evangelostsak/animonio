@@ -4,6 +4,7 @@
       - {{ animonio_gpu_device }}
 {% endif %}
 {% endmacro %}
+{% set private_networks = (['generation'] if animonio_gpu else []) + (['assistant'] if animonio_llm_enabled else []) %}
 name: animonio
 
 services:
@@ -39,10 +40,12 @@ services:
       retries: 3
       start_period: 30s
       start_interval: 2s
-{% if animonio_gpu %}
+{% if private_networks %}
     networks:
       - default
-      - generation
+{% for network in private_networks %}
+      - {{ network }}
+{% endfor %}
 {% endif %}
 {{ gpu_access('worker') }}
 {% if animonio_gpu %}
@@ -66,9 +69,37 @@ services:
       start_period: 300s
       start_interval: 2s
 {{ gpu_access('comfyui') }}
+{% endif %}
+{% if animonio_llm_enabled %}
+  llm:
+    image: ${ANIMONIO_LLM_IMAGE:?ANIMONIO_LLM_IMAGE is required in .env}
+    pull_policy: missing
+    restart: unless-stopped
+    user: "{{ animonio_llm_user }}:{{ animonio_llm_user }}"
+    environment:
+      OLLAMA_MODELS: /models
+      # Exception: Ollama writes its key pair under $HOME/.ollama at start, and the image has no home for this user.
+      HOME: /tmp
+      # Exception: the role owns the blobs and pins them by digest, so Ollama never deletes one at start.
+      OLLAMA_NOPRUNE: "1"
+    networks:
+      - assistant
+    volumes:
+      - llm-models:/models
+    healthcheck:
+      test: [CMD, ollama, show, {{ animonio_llm_model }}]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+{% endif %}
+{% if private_networks %}
 networks:
-  generation:
+{% for network in private_networks %}
+  {{ network }}:
     internal: true
+{% endfor %}
 {% endif %}
 volumes:
   speech-models:
@@ -76,5 +107,10 @@ volumes:
 {% if animonio_gpu %}
   comfyui-models:
     name: {{ animonio_comfyui_models_volume }}
+    external: true
+{% endif %}
+{% if animonio_llm_enabled %}
+  llm-models:
+    name: {{ animonio_llm_models_volume }}
     external: true
 {% endif %}

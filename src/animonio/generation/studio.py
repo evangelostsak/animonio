@@ -416,7 +416,7 @@ def variants(
     character = Definition(
         name=brief.name,
         kind="generated",
-        input=brief.model_dump(exclude={"name", "voice"}),
+        input=brief.model_dump(exclude={"name", "voice"}, exclude_none=True),
         voice=brief.voice,
         canvas=Canvas(width=size[0], height=size[1]),
         layer_format="png",

@@ -1,0 +1,43 @@
+- name: Create the folders of the model store that only the role writes
+  ansible.builtin.file:
+    path: "{{ animonio_llm_models_directory }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - blobs
+    - "{{ animonio_llm_manifest_path | dirname }}"
+
+- name: Create the folders of the model store that Ollama writes
+  ansible.builtin.file:
+    path: "{{ animonio_llm_models_directory }}/{{ item }}"
+    state: directory
+    owner: "{{ animonio_llm_user }}"
+    group: "{{ animonio_llm_user }}"
+    mode: "0755"
+  loop:
+    - manifests-v2
+    - metadata
+
+- name: Download every blob of the model and check its SHA-256
+  ansible.builtin.get_url:
+    url: "{{ animonio_llm_registry }}/blobs/{{ item.digest }}"
+    dest: "{{ animonio_llm_models_directory }}/blobs/{{ item.digest | replace(':', '-') }}"
+    checksum: "{{ item.digest }}"
+    tmp_dest: "{{ animonio_llm_models_directory }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: "{{ animonio_download_timeout }}"
+  loop: "{{ [animonio_llm_manifest.config] + animonio_llm_manifest.layers }}"
+  loop_control:
+    label: "{{ item.digest }}"
+
+- name: Write the manifest that names the blobs as the model
+  ansible.builtin.template:
+    src: ollama-manifest.json.j2
+    dest: "{{ animonio_llm_models_directory }}/{{ animonio_llm_manifest_path }}"
+    owner: root
+    group: root
+    mode: "0644"

@@ -65,12 +65,15 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Candidates": generation.Candidate,
         "Regions": generation.Regions,
         "Boxes": generation.Box,
+        "Recipe Suggestion": recipe.RecipeSuggestion,
+        "Generation Suggestion": generation.GenerationSuggestion,
     },
     SPEECH: {
         "Engines": engines.Engines,
         "Engine": engines.Engine,
         "Transcription": engines.Transcription,
         "Generation": engines.Generation,
+        "Assistant": engines.Assistant,
     },
     WORKFLOWS: {
         "Workflow": workflow.Declaration,
@@ -281,6 +284,16 @@ class FormatReferenceTest(unittest.TestCase):
             ),
             [],
         )
+
+    def test_the_suggestion_example_is_a_valid_recipe_suggestion_that_sets_every_field(
+        self,
+    ) -> None:
+        suggestion = recipe.RecipeSuggestion.model_validate(
+            example(CHARACTER_FORMAT, "Suggestion Example")
+        )
+        tables = TABLES[CHARACTER_FORMAT]
+        titles = ("Recipe Suggestion", "Recipe", "Hair", "Outfit Parts")
+        self.assertEqual(unset_fields(suggestion, {title: tables[title] for title in titles}), [])
 
     def test_the_workflow_example_is_a_committed_declaration_that_sets_every_field(self) -> None:
         document = example(WORKFLOWS, "Example")

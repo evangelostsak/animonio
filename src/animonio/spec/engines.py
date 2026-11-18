@@ -51,6 +51,35 @@ class Generation(Strict):
     ]
 
 
+class Assistant(Strict):
+    url: Annotated[
+        str,
+        Field(
+            pattern=URL_PATTERN,
+            description=(
+                "Base URL of the Ollama service, which the API path /api/chat is appended to."
+            ),
+        ),
+    ]
+    model: Annotated[Name, Field(description="Ollama model that writes the suggestions.")]
+    timeout: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=86400,
+            description="Seconds one answer of the model may take before the run fails.",
+        ),
+    ]
+    retries: Annotated[
+        int,
+        Field(
+            ge=0,
+            le=10,
+            description="Further answers asked for after one that does not fit, before failing.",
+        ),
+    ]
+
+
 class Transcription(Strict):
     engine: Annotated[Id, Field(description="Id of the engine that transcribes every take.")]
     model: Annotated[
@@ -80,6 +109,15 @@ class Engines(Strict):
             description=(
                 "ComfyUI service that runs image generation workflows; "
                 "null means animonio generate cannot run."
+            )
+        ),
+    ] = None
+    assistant: Annotated[
+        Assistant | None,
+        Field(
+            description=(
+                "Ollama service that turns descriptions into suggestions; "
+                "null means animonio character describe cannot run."
             )
         ),
     ] = None

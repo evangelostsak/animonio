@@ -38,6 +38,8 @@ from animonio.stages.qa import probe
 from animonio.stages.qa.probe import ProbeError
 from animonio.stages.render.hyperframes import HyperFrames
 from animonio.stages.render.port import RenderError
+from tests.unit.assistant.test_describe import PARTS, PROMPTS
+from tests.unit.assistant.test_describe import TEXT as ASKED
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.character.kit import recipe, write_style
 from tests.unit.character.kit import write_recipe as write_document
@@ -95,6 +97,10 @@ scenes:
 
 def words(text: str) -> str:
     return " ".join(text.split())
+
+
+def chat(answer: dict[str, Any]) -> dict[str, Any]:
+    return {"model": "qwen3:4b", "message": {"role": "assistant", "content": json.dumps(answer)}}
 
 
 def run_main(argv: list[str] | None) -> tuple[object, str, str]:
@@ -164,7 +170,9 @@ class MainTest(unittest.TestCase):
             "a poster, and a report",
             listed,
         )
-        self.assertIn("character build, generate, validate, review, and freeze characters", listed)
+        self.assertIn(
+            "character describe, build, generate, validate, review, and freeze characters", listed
+        )
         self.assertIn(
             "generate run an image generation workflow on ComfyUI and download its images", listed
         )
@@ -414,6 +422,55 @@ class MainTest(unittest.TestCase):
             "--only LAYER a variant layer to make again, once per layer, such as mouth/d",
             described,
         )
+
+    def test_describe_and_accept_help_describes_their_arguments(self) -> None:
+        _, actions, _ = run_main(["character", "--help"])
+        listed = words(actions)
+        self.assertIn(
+            "describe suggest a recipe or generation brief from the owner's words", listed
+        )
+        self.assertIn(
+            "accept write the suggestion of a character to recipe.yml or generation.yml", listed
+        )
+        _, describer, _ = run_main(["character", "describe", "--help"])
+        described = words(describer)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio character describe [-h] --characters DIR --engines FILE "
+                "--kind {recipe,generation} --seed N --voice ENGINE/MODEL/VOICE [--parts DIR] "
+                "[--canvas WIDTHxHEIGHT] [--candidates N] ID TEXT "
+            )
+        )
+        for line in (
+            "ID the character id",
+            "TEXT the owner's description of the character",
+            "--characters DIR the directory that holds the characters",
+            "--engines FILE the engines file",
+            "--kind {recipe,generation} what to suggest",
+            "--seed N the seed of the first answer",
+            "--voice ENGINE/MODEL/VOICE the default voice of the character",
+            (
+                "--parts DIR the parts library, one folder per style; only and always with "
+                "--kind recipe"
+            ),
+            (
+                "--canvas WIDTHxHEIGHT the size of the candidates and every layer; only and "
+                "always with --kind generation"
+            ),
+            (
+                "--candidates N the number of candidate base images; only and always with "
+                "--kind generation"
+            ),
+        ):
+            with self.subTest(line=line):
+                self.assertIn(line, described)
+        _, accepter, _ = run_main(["character", "accept", "--help"])
+        described = words(accepter)
+        self.assertTrue(
+            described.startswith("usage: animonio character accept [-h] --characters DIR ID ")
+        )
+        self.assertIn("--characters DIR the directory that holds the characters", described)
+        self.assertIn("ID the character id", described)
 
     def test_generate_help_describes_its_arguments(self) -> None:
         _, generator, _ = run_main(["generate", "--help"])
@@ -1466,7 +1523,9 @@ class RecipeCommandTest(unittest.TestCase):
         )
         drawn = yaml.safe_load(path.read_text(encoding="utf-8"))
         voice = Voice(engine="speech", model="kokoro", voice="af_heart")
-        self.assertEqual(drawn, random_recipe(self.parts, "red-fox", 7, voice).model_dump())
+        self.assertEqual(
+            drawn, random_recipe(self.parts, "red-fox", 7, voice).model_dump(exclude_none=True)
+        )
         self.assertEqual(self.command("build", "red-fox")[0], 0)
 
     def test_recipe_and_library_problems_are_printed_with_their_files(self) -> None:
@@ -1719,6 +1778,159 @@ class StudioCommandTest(unittest.TestCase):
         code, _, stderr = self.command("pick", "max", "0")
         self.assertEqual(code, 2)
         self.assertIn("argument CANDIDATE: '0' is not a whole number above 0", stderr)
+
+
+class AssistantCommandTest(unittest.TestCase):
+    root: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.store = self.root / "characters"
+        self.parts = self.root / "parts"
+        write_style(self.parts, "flat")
+        self.engines = self.root / "engines.yml"
+
+    def write_engines(self, url: str | None, retries: int = 0) -> None:
+        speech = {"speech": {"url": "http://speech:8000", "timeout": 5, "models": {"k": KOKORO}}}
+        assistant = {"url": url, "model": "qwen3:4b", "timeout": 5, "retries": retries}
+        document = {"engines": speech, **({"assistant": assistant} if url else {})}
+        self.engines.write_text(yaml.safe_dump(document), encoding="utf-8")
+
+    def command(self, action: str, *arguments: str) -> tuple[object, str, str]:
+        argv = ["character", action, "--characters", str(self.store)]
+        if action == "describe":
+            argv += ["--engines", str(self.engines), "--seed", "7"]
+            argv += ["--voice", "speech/kokoro/af_heart"]
+        return run_main([*argv, *arguments])
+
+    def test_a_described_recipe_is_printed_accepted_and_built(self) -> None:
+        directory = self.store / "red-fox"
+        with FakeEngine(always(Reply(200, json.dumps(chat(PARTS)).encode()))) as fake:
+            self.write_engines(fake.url)
+            code, stdout, stderr = self.command(
+                "describe", "--kind", "recipe", "--parts", str(self.parts), "red-fox", ASKED
+            )
+        self.assertEqual((code, stderr), (0, ""))
+        written = (directory / "suggestion.yml").read_text(encoding="utf-8")
+        self.assertEqual(
+            stdout,
+            f"{written}{directory}/suggestion.yml: suggested; run animonio character accept "
+            "to keep it\n",
+        )
+        self.assertEqual(yaml.safe_load(written)["recipe"]["text"], ASKED)
+        self.assertEqual(fake.requests[0][1]["options"], {"temperature": 0, "seed": 7})
+        self.assertEqual(
+            self.command("accept", "red-fox"),
+            (0, f"{directory}/recipe.yml: written from suggestion.yml\n", ""),
+        )
+        built = run_main(
+            [
+                *("character", "build", "--characters", str(self.store)),
+                *("--parts", str(self.parts), "red-fox"),
+            ]
+        )
+        self.assertEqual(built[0], 0)
+
+    def test_a_described_brief_is_accepted_into_generation_yml(self) -> None:
+        directory = self.store / "red-fox"
+        with FakeEngine(always(Reply(200, json.dumps(chat(PROMPTS)).encode()))) as fake:
+            self.write_engines(fake.url)
+            code, _, stderr = self.command(
+                "describe",
+                *("--kind", "generation", "--canvas", "512x768", "--candidates", "4"),
+                *("red-fox", ASKED),
+            )
+        self.assertEqual((code, stderr), (0, ""))
+        self.assertEqual(self.command("accept", "red-fox")[0], 0)
+        brief = yaml.safe_load((directory / "generation.yml").read_text(encoding="utf-8"))
+        self.assertEqual(
+            (brief["canvas"], brief["candidates"], brief["poses"], brief["text"]),
+            ({"width": 512, "height": 768}, 4, {"waving": "waves with the right paw"}, ASKED),
+        )
+
+    def test_the_options_of_a_kind_go_only_with_that_kind(self) -> None:
+        self.write_engines("http://llm:11434")
+        self.assertEqual(
+            self.command("describe", "--kind", "recipe", "--canvas", "512x512", "red-fox", ASKED),
+            (
+                2,
+                "",
+                "--parts is required with --kind recipe\n--canvas does not go with --kind recipe\n",
+            ),
+        )
+        self.assertEqual(
+            self.command(
+                "describe",
+                *("--kind", "generation", "--parts", str(self.parts), "--candidates", "2"),
+                *("red-fox", ASKED),
+            ),
+            (
+                2,
+                "",
+                (
+                    "--parts does not go with --kind generation\n"
+                    "--canvas is required with --kind generation\n"
+                ),
+            ),
+        )
+
+    def test_the_canvas_candidates_and_text_must_be_well_formed(self) -> None:
+        canvas = (
+            "is not a canvas as WIDTHxHEIGHT, each a multiple of 16 from 256 to 2048, such as "
+            "1024x1024"
+        )
+        for option, value, message in (
+            ("--canvas", "500x512", f"argument --canvas: '500x512' {canvas}"),
+            ("--canvas", "512", f"argument --canvas: '512' {canvas}"),
+            ("--canvas", "axb", f"argument --canvas: 'axb' {canvas}"),
+            ("--candidates", "17", "argument --candidates: '17' is more than 16 candidates"),
+            ("--candidates", "0", "argument --candidates: '0' is not a whole number above 0"),
+        ):
+            with self.subTest(option=option, value=value):
+                code, _, stderr = self.command(
+                    "describe", "--kind", "generation", option, value, "red-fox", ASKED
+                )
+                self.assertEqual(code, 2)
+                self.assertIn(message, stderr)
+        code, _, stderr = self.command(
+            "describe", "--kind", "recipe", "--parts", str(self.parts), "red-fox", " \t"
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("argument TEXT: the description holds no words", stderr)
+        self.assertEqual(cli.candidates_count("16"), 16)
+
+    def test_an_engines_file_without_an_assistant_cannot_describe(self) -> None:
+        self.write_engines(None)
+        self.assertEqual(
+            self.command(
+                "describe", "--kind", "recipe", "--parts", str(self.parts), "red-fox", ASKED
+            ),
+            (1, "", f"{self.engines}: assistant: is required to describe a character\n"),
+        )
+
+    def test_assistant_library_and_suggestion_problems_are_printed(self) -> None:
+        directory = self.store / "red-fox"
+        with FakeEngine(always(Reply(200, json.dumps(chat({})).encode()))) as fake:
+            self.write_engines(fake.url)
+            code, stdout, stderr = self.command(
+                "describe", "--kind", "recipe", "--parts", str(self.parts), "red-fox", ASKED
+            )
+        self.assertEqual((code, stdout), (1, ""))
+        self.assertTrue(
+            stderr.startswith(f"{directory}: qwen3:4b gave no fitting answer in 1 try: style: ")
+        )
+        empty = self.root / "empty"
+        self.write_engines("http://llm:11434")
+        self.assertEqual(
+            self.command("describe", "--kind", "recipe", "--parts", str(empty), "red-fox", ASKED),
+            (1, "", f"{empty}: holds no style with a style.yml\n"),
+        )
+        self.assertEqual(
+            self.command("accept", "red-fox"),
+            (1, "", f"{directory}/suggestion.yml: is missing; run animonio character describe\n"),
+        )
 
 
 class GenerateCommandTest(unittest.TestCase):
