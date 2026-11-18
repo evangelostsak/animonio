@@ -55,6 +55,15 @@ variables:
     secret: false
     scaffold: []
     example: []
+  animonio_llm_enabled:
+    type: bool
+    description: >-
+      Whether the host runs the llm service with Qwen3 4B on its CPU, which animonio character describe
+      asks for suggestions.
+    required_for: [local, ssh]
+    secret: false
+    scaffold: false
+    example: false
   docker_version:
     type: str
     description: Docker Engine version installed and held on the host.
