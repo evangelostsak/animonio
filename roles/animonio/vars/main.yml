@@ -27,6 +27,37 @@ animonio_comfyui_image: "animonio/comfyui:{{ animonio_comfyui_build[:12] }}-{{ a
 animonio_comfyui_url: http://comfyui:8188
 animonio_comfyui_timeout: 600
 animonio_comfyui_models_volume: animonio-comfyui-models
+animonio_llm_image: >-
+  ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
+animonio_llm_user: "10001"
+animonio_llm_url: http://llm:11434
+animonio_llm_timeout: 1800
+animonio_llm_retries: 2
+animonio_llm_models_volume: animonio-llm-models
+animonio_llm_model: qwen3:4b
+animonio_llm_registry: https://registry.ollama.ai/v2/library/qwen3
+animonio_llm_manifest_path: >-
+  manifests/registry.ollama.ai/library/{{ animonio_llm_model | replace(':', '/') }}
+animonio_llm_manifest:
+  schemaVersion: 2
+  mediaType: application/vnd.docker.distribution.manifest.v2+json
+  config:
+    mediaType: application/vnd.docker.container.image.v1+json
+    digest: sha256:e18a783aae5525fd2852fc94c985541a77e791e034abc2d3056474d59de336fc
+    size: 487
+  layers:
+    - mediaType: application/vnd.ollama.image.model
+      digest: sha256:3e4cb14174460404e7a233e531675303b2fbf7749c02f91864fe311ab6344e4f
+      size: 2497280480
+    - mediaType: application/vnd.ollama.image.template
+      digest: sha256:2d54db2b9bb29ce7db54fea63a891f5859603813c555b1f88b5e0994652897f9
+      size: 1506
+    - mediaType: application/vnd.ollama.image.license
+      digest: sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12
+      size: 11338
+    - mediaType: application/vnd.ollama.image.params
+      digest: sha256:cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb
+      size: 120
 animonio_comfyui_files: >-
   {{ (animonio_comfyui_base_models + animonio_comfyui_models)
      | map('extract', animonio_comfyui_manifest)
