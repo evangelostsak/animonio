@@ -3,9 +3,11 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field
 
 from animonio.spec.character import FilePath, IdPath
-from animonio.spec.models import Id, Strict, Text, Voice
+from animonio.spec.models import Id, Name, Strict, Text, Voice
+from animonio.spec.recipe import SUGGESTION_KIND, SUGGESTION_MODEL, SUGGESTION_SEED
 
 Shape = Literal["g", "h", "x"]
+MOST_CANDIDATES = 16
 
 
 class Frame(Strict):
@@ -48,7 +50,8 @@ class Brief(Strict):
     ] = []
     canvas: Annotated[Frame, Field(description="Size of the candidates and every layer.")]
     candidates: Annotated[
-        int, Field(ge=1, le=16, description="Number of candidate base images to draw.")
+        int,
+        Field(ge=1, le=MOST_CANDIDATES, description="Number of candidate base images to draw."),
     ]
     mouths: Annotated[
         list[Shape], Field(description="Extended mouth shapes to make besides A to F.")
@@ -57,6 +60,21 @@ class Brief(Strict):
         dict[Id, Text],
         Field(description="Poses to make, by name, each with what the character does in it."),
     ] = {}
+    text: Annotated[
+        Text | None,
+        Field(description="The owner's words that the assistant turned into this brief."),
+    ] = None
+
+
+class GenerationSuggestion(Strict):
+    model_config = ConfigDict(title="Animonio generation suggestion")
+
+    kind: Annotated[Literal["generation"], Field(description=SUGGESTION_KIND)]
+    model: Annotated[Name, Field(description=SUGGESTION_MODEL)]
+    seed: Annotated[int, Field(ge=0, description=SUGGESTION_SEED)]
+    generation: Annotated[
+        Brief, Field(description="The suggested brief, which accept writes to generation.yml.")
+    ]
 
 
 class Candidate(Strict):
