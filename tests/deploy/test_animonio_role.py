@@ -27,6 +27,7 @@ PREVIOUS_VERSION = "0.0.1"
 REGISTRY = "registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e"
 REGISTRY_ATTEMPTS = 30
 PULLED_REPOSITORY = "127.0.0.1:5000/animonio/app"
+DESCRIPTION = "A cheerful owl in a blue scarf who waves at the viewer."
 
 
 class AnimonioRoleTest(unittest.TestCase):
@@ -41,6 +42,10 @@ class AnimonioRoleTest(unittest.TestCase):
     pulled: dict[str, dict[str, str]]
     rendered: subprocess.CompletedProcess[str]
     report: str
+    described: list[subprocess.CompletedProcess[str]]
+    suggestions: list[str]
+    accepted: subprocess.CompletedProcess[str]
+    brief: str
 
     @classmethod
     def containers(cls) -> dict[str, dict[str, str]]:
@@ -68,6 +73,7 @@ class AnimonioRoleTest(unittest.TestCase):
         archive.unlink()
         variables = {
             **GROUP_VARS,
+            "animonio_llm_enabled": True,
             "animonio_image_repository": REPOSITORY,
             "animonio_image_source": "load",
             "animonio_image_archive": ARCHIVE,
@@ -89,6 +95,7 @@ class AnimonioRoleTest(unittest.TestCase):
             [cls.server],
             {
                 **GROUP_VARS,
+                "animonio_llm_enabled": True,
                 "animonio_image_repository": PULLED_REPOSITORY,
                 "animonio_image_source": "pull",
             },
@@ -97,6 +104,36 @@ class AnimonioRoleTest(unittest.TestCase):
         cls.pull = deployment.deploy(pulled)
         cls.pulled = cls.containers()
         cls.render_example()
+        cls.describe_twice()
+
+    @classmethod
+    def worker(cls, *command: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["docker", "exec", cls.server.container, *COMPOSE, "exec", "-T", "worker", *command],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+
+    @classmethod
+    def describe_twice(cls) -> None:
+        characters = f"{RENDERS}/characters"
+        describe = (
+            *("animonio", "character", "describe", "--characters", characters),
+            *("--engines", "/etc/animonio/engines.yml", "--kind", "generation"),
+            *("--canvas", "512x512", "--candidates", "2", "--seed", "7"),
+            *("--voice", "speech/kokoro/af_heart", "blue-owl", DESCRIPTION),
+        )
+        suggestion = f"{characters}/blue-owl/suggestion.yml"
+        cls.described = []
+        cls.suggestions = []
+        for _ in range(2):
+            cls.described.append(cls.worker(*describe))
+            cls.suggestions.append(cls.worker("cat", suggestion).stdout)
+        cls.accepted = cls.worker(
+            "animonio", "character", "accept", "--characters", characters, "blue-owl"
+        )
+        cls.brief = cls.worker("cat", f"{characters}/blue-owl/generation.yml").stdout
 
     @classmethod
     def render_example(cls) -> None:
@@ -140,7 +177,7 @@ class AnimonioRoleTest(unittest.TestCase):
 
     def test_first_deploy_returns_with_every_service_healthy(self) -> None:
         self.assertEqual(self.first.returncode, 0, self.first.stdout[-4000:])
-        self.assertEqual(sorted(self.before), ["speech", "worker"])
+        self.assertEqual(sorted(self.before), ["llm", "speech", "worker"])
         for service, container in self.before.items():
             with self.subTest(service=service):
                 self.assertEqual((container["State"], container["Health"]), ("running", "healthy"))
@@ -163,6 +200,14 @@ class AnimonioRoleTest(unittest.TestCase):
         self.assertEqual(report["verification"]["failures"], [])
         self.assertEqual({stage["status"] for stage in report["stages"]}, {"ran"})
 
+    def test_the_worker_describes_a_character_through_the_llm_service(self) -> None:
+        for described in self.described:
+            with self.subTest(run=self.described.index(described)):
+                self.assertEqual(described.returncode, 0, described.stderr[-4000:])
+        self.assertEqual(self.suggestions[1], self.suggestions[0])
+        self.assertEqual(self.accepted.returncode, 0, self.accepted.stderr[-4000:])
+        self.assertIn(f"text: {DESCRIPTION}\n", self.brief)
+
     def test_env_file_is_readable_only_by_root(self) -> None:
         mode = self.server.run("stat", "--format", "%a %U %G", f"{STACK}/.env")
         self.assertEqual(mode.split(), ["600", "root", "root"])
@@ -172,6 +217,7 @@ class AnimonioRoleTest(unittest.TestCase):
         self.assertEqual(self.after["worker"]["Image"], f"{REPOSITORY}:{PREVIOUS_VERSION}")
         self.assertNotEqual(self.after["worker"]["ID"], self.before["worker"]["ID"])
         self.assertEqual(self.after["speech"]["ID"], self.before["speech"]["ID"])
+        self.assertEqual(self.after["llm"]["ID"], self.before["llm"]["ID"])
 
     def test_pull_source_runs_the_version_pulled_from_the_registry(self) -> None:
         self.assertEqual(self.pull.returncode, 0, self.pull.stdout[-4000:])
