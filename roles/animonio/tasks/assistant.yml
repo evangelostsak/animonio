@@ -1,0 +1,43 @@
+- name: Check whether the assistant's model volume exists
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - inspect
+      - --format
+      - "{{ '{{.Mountpoint}}' }}"
+      - "{{ animonio_llm_models_volume }}"
+  register: animonio_llm_volume
+  changed_when: false
+  check_mode: false
+  failed_when: animonio_llm_volume.rc not in [0, 1]
+
+- name: Create the assistant's model volume
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - create
+      - "{{ animonio_llm_models_volume }}"
+  changed_when: true
+  when: animonio_llm_volume.rc == 1
+
+- name: Find where the assistant's model volume keeps its files
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - inspect
+      - --format
+      - "{{ '{{.Mountpoint}}' }}"
+      - "{{ animonio_llm_models_volume }}"
+  register: animonio_llm_mountpoint
+  changed_when: false
+  check_mode: false
+  failed_when: animonio_llm_mountpoint.rc != 0 and not ansible_check_mode
+
+- name: Download the assistant's model into its volume
+  ansible.builtin.include_tasks: ollama.yml
+  vars:
+    animonio_llm_models_directory: "{{ animonio_llm_mountpoint.stdout }}"
+  when: animonio_llm_mountpoint.rc == 0
