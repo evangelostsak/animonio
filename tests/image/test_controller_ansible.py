@@ -24,6 +24,7 @@ INVENTORY = """animonio_servers:
       animonio_image_source: load
       animonio_image_archive: /workspace/build/images/app.tar
       animonio_comfyui_models: []
+      animonio_llm_enabled: false
 """
 ROLE_TASKS_PLAYBOOK = """- name: Run tasks of the animonio role
   hosts: localhost
@@ -135,15 +136,23 @@ class NvidiaRoleTest(unittest.TestCase):
         self.assertEqual(recap(result.stdout)["controller"]["changed"], 0)
 
 
-class ModelDownloadTest(unittest.TestCase):
+class RoleTasksTest(unittest.TestCase):
     workspace: Path
     volume: str
-    first: subprocess.CompletedProcess[str]
-    downloaded: str
-    second: subprocess.CompletedProcess[str]
-    tampered: subprocess.CompletedProcess[str]
-    after_tampering: str
-    unknown: subprocess.CompletedProcess[str]
+
+    @classmethod
+    def prepare(cls) -> Path:
+        workspace = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(workspace.cleanup)
+        cls.workspace = Path(workspace.name)
+        cls.volume = f"animonio-download-test-{os.getpid()}-{cls.__name__.lower()}"
+        subprocess.run(["docker", "volume", "create", cls.volume], capture_output=True, check=True)
+        cls.addClassCleanup(
+            subprocess.run, ["docker", "volume", "rm", cls.volume], capture_output=True, check=False
+        )
+        source = cls.workspace / "source"
+        source.mkdir()
+        return source
 
     @classmethod
     def role_tasks(cls, tasks: str, variables: dict[str, Any]) -> subprocess.CompletedProcess[str]:
@@ -165,25 +174,30 @@ class ModelDownloadTest(unittest.TestCase):
         )
 
     @classmethod
-    def listing(cls) -> str:
+    def listing(cls, kind: str = "f") -> str:
         return subprocess.run(
             [
                 *("docker", "run", "--rm", "--volume", f"{cls.volume}:/models"),
                 *("--entrypoint", "find", image("ANIMONIO_CONTROLLER_IMAGE")),
-                *("/models", "-type", "f", "-printf", "%P %s %u %m\n"),
+                *("/models", "-mindepth", "1", "-type", kind, "-printf", "%P %s %u %m\n"),
             ],
             capture_output=True,
             check=True,
             text=True,
         ).stdout
 
+
+class ModelDownloadTest(RoleTasksTest):
+    first: subprocess.CompletedProcess[str]
+    downloaded: str
+    second: subprocess.CompletedProcess[str]
+    tampered: subprocess.CompletedProcess[str]
+    after_tampering: str
+    unknown: subprocess.CompletedProcess[str]
+
     @classmethod
     def setUpClass(cls) -> None:
-        workspace = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(workspace.cleanup)
-        cls.workspace = Path(workspace.name)
-        source = cls.workspace / "source"
-        source.mkdir()
+        source = cls.prepare()
         files = {
             "flux.safetensors": b"diffusion",
             "vae.safetensors": b"decoder!",
@@ -193,11 +207,6 @@ class ModelDownloadTest(unittest.TestCase):
         }
         for name, data in files.items():
             (source / name).write_bytes(data)
-        cls.volume = f"animonio-download-test-{os.getpid()}"
-        subprocess.run(["docker", "volume", "create", cls.volume], capture_output=True, check=True)
-        cls.addClassCleanup(
-            subprocess.run, ["docker", "volume", "rm", cls.volume], capture_output=True, check=False
-        )
 
         def model(*names: str) -> dict[str, Any]:
             folders = {"vae.safetensors": "vae"}
@@ -268,6 +277,115 @@ class ModelDownloadTest(unittest.TestCase):
             self.unknown.stdout,
         )
         self.assertEqual(recap(self.unknown.stdout)["localhost"]["changed"], 0)
+
+
+def ollama_manifest(blobs: dict[str, bytes]) -> dict[str, Any]:
+    def layer(kind: str, data: bytes) -> dict[str, Any]:
+        return {"mediaType": kind, "digest": f"sha256:{sha256(data)}", "size": len(data)}
+
+    return {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+        "config": layer("application/vnd.docker.container.image.v1+json", blobs["config"]),
+        "layers": [
+            layer(f"application/vnd.ollama.image.{name}", data)
+            for name, data in blobs.items()
+            if name != "config"
+        ],
+    }
+
+
+class OllamaStoreTest(RoleTasksTest):
+    manifest: dict[str, Any]
+    first: subprocess.CompletedProcess[str]
+    files: str
+    folders: str
+    stored: str
+    second: subprocess.CompletedProcess[str]
+    tampered: subprocess.CompletedProcess[str]
+    after_tampering: str
+
+    @classmethod
+    def stored_manifest(cls, path: str) -> str:
+        return subprocess.run(
+            [
+                *("docker", "run", "--rm", "--volume", f"{cls.volume}:/models"),
+                *("--entrypoint", "cat", image("ANIMONIO_CONTROLLER_IMAGE"), f"/models/{path}"),
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+        ).stdout
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        source = cls.prepare()
+        blobs = {"config": b"{}", "model": b"weights", "template": b"{{ .Prompt }}"}
+        (source / "blobs").mkdir()
+        for data in blobs.values():
+            (source / "blobs" / f"sha256:{sha256(data)}").write_bytes(data)
+        cls.manifest = ollama_manifest(blobs)
+        store = {
+            "animonio_llm_models_directory": "/models",
+            "animonio_llm_registry": "file:///test/source",
+            "animonio_llm_manifest": cls.manifest,
+        }
+        cls.first = cls.role_tasks("ollama", store)
+        cls.files = cls.listing()
+        cls.folders = cls.listing("d")
+        cls.stored = cls.stored_manifest("manifests/registry.ollama.ai/library/qwen3/4b")
+        cls.second = cls.role_tasks("ollama", store)
+        tampered = ollama_manifest({**blobs, "params": b"what the manifest pins"})
+        (source / "blobs" / f"sha256:{sha256(b'what the manifest pins')}").write_bytes(b"other")
+        cls.tampered = cls.role_tasks(
+            "ollama",
+            {**store, "animonio_llm_manifest": tampered, "animonio_llm_model": "tampered:1b"},
+        )
+        cls.after_tampering = cls.listing()
+
+    def test_the_blobs_and_the_manifest_form_an_ollama_model_store(self) -> None:
+        self.assertEqual(self.first.returncode, 0, self.first.stdout[-4000:])
+        digests = [layer["digest"] for layer in [self.manifest["config"], *self.manifest["layers"]]]
+        sizes = [layer["size"] for layer in [self.manifest["config"], *self.manifest["layers"]]]
+        manifest = "manifests/registry.ollama.ai/library/qwen3/4b"
+        self.assertEqual(
+            sorted(self.files.splitlines()),
+            sorted(
+                [
+                    *(
+                        f"blobs/{digest.replace(':', '-')} {size} root 644"
+                        for digest, size in zip(digests, sizes, strict=True)
+                    ),
+                    f"{manifest} {len(self.stored)} root 644",
+                ]
+            ),
+        )
+        self.assertEqual(json.loads(self.stored), self.manifest)
+
+    def test_only_the_folders_ollama_writes_belong_to_its_user(self) -> None:
+        owners = {line.split()[0]: line.split()[2:] for line in self.folders.splitlines()}
+        self.assertEqual(
+            owners,
+            {
+                "blobs": ["root", "755"],
+                "manifests": ["root", "755"],
+                "manifests/registry.ollama.ai": ["root", "755"],
+                "manifests/registry.ollama.ai/library": ["root", "755"],
+                "manifests/registry.ollama.ai/library/qwen3": ["root", "755"],
+                "manifests-v2": ["10001", "755"],
+                "metadata": ["10001", "755"],
+            },
+        )
+
+    def test_blobs_that_match_their_digest_are_not_downloaded_again(self) -> None:
+        self.assertEqual(self.second.returncode, 0, self.second.stdout[-4000:])
+        self.assertEqual(recap(self.second.stdout)["localhost"]["changed"], 0)
+
+    def test_a_digest_mismatch_fails_the_deploy_before_the_manifest_names_the_blob(self) -> None:
+        self.assertNotEqual(self.tampered.returncode, 0)
+        self.assertIn(f"did not match {sha256(b'what the manifest pins')}", self.tampered.stdout)
+        self.assertEqual(recap(self.tampered.stdout)["localhost"]["failed"], 1)
+        self.assertEqual(self.after_tampering, self.files)
 
 
 class ControllerAnsibleTest(unittest.TestCase):
