@@ -10,9 +10,10 @@ from pathlib import Path
 
 import yaml
 
-from tests.repository import ROOT
+from tests.repository import ROOT, cache_host_arguments, cache_variable
 
 TARGET_CONTEXT = ROOT / "tests" / "deploy" / "target"
+SERVER_AUTHORITY = "/usr/local/share/ca-certificates/animonio-cache.crt"
 BOOT_TIMEOUT_SECONDS = 300
 OUTPUT_TAIL = 4000
 SUPPORTED = {
@@ -47,6 +48,7 @@ GROUP_VARS = {
     "docker_compose_version": "5.6.1",
     "docker_log_max_size": "10m",
     "docker_log_max_file": 5,
+    "animonio_download_cache": cache_variable(),
 }
 Cleanup = Callable[[Callable[[], object]], None]
 
@@ -79,11 +81,21 @@ class Server:
         return docker("exec", self.container, *command)
 
 
+def cache_trust() -> list[str]:
+    authority = os.environ["ANIMONIO_CACHE_AUTHORITY"]
+    return ["--volume", f"{authority}:{SERVER_AUTHORITY}:ro"] if authority else []
+
+
 def start_server(host: str, base_image: str, public_key: str, cleanup: Cleanup) -> Server:
     image = f"animonio/deploy-target:{host}"
-    docker("build", "--build-arg", f"BASE_IMAGE={base_image}", "--tag", image, str(TARGET_CONTEXT))
+    docker(
+        *("build", *cache_host_arguments(), "--build-arg", f"BASE_IMAGE={base_image}"),
+        *("--tag", image, str(TARGET_CONTEXT)),
+    )
     container = docker(
         "run",
+        *cache_host_arguments(),
+        *cache_trust(),
         "--detach",
         "--privileged",
         "--cgroupns=host",
@@ -106,6 +118,11 @@ def start_server(host: str, base_image: str, public_key: str, cleanup: Cleanup) 
         check=False,
         timeout=BOOT_TIMEOUT_SECONDS,
     )
+    if cache_trust():
+        docker(
+            *("exec", container, "sh", "-c"),
+            "if command -v update-ca-certificates; then update-ca-certificates; fi",
+        )
     docker(
         "exec",
         "--interactive",
