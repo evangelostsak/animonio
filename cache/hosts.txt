@@ -1,0 +1,16 @@
+archive.ubuntu.com
+deb.debian.org
+download-r2.pytorch.org
+download.docker.com
+download.pytorch.org
+files.pythonhosted.org
+ghcr.io
+github.com
+huggingface.co
+nvidia.github.io
+registry-1.docker.io
+registry.npmjs.org
+registry.ollama.ai
+releases.astral.sh
+security.ubuntu.com
+storage.googleapis.com
