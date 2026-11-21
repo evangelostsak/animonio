@@ -4,6 +4,14 @@
       - {{ animonio_gpu_device }}
 {% endif %}
 {% endmacro %}
+{% macro cache_hosts(indent) %}
+{% if animonio_download_cache %}
+{{ ' ' * indent }}extra_hosts:
+{% for host in animonio_download_cache.hosts %}
+{{ ' ' * indent }}  {{ host }}: {{ animonio_download_cache.address }}
+{% endfor %}
+{% endif %}
+{% endmacro %}
 {% set private_networks = (['generation'] if animonio_gpu else []) + (['assistant'] if animonio_llm_enabled else []) %}
 name: animonio
 
@@ -14,6 +22,16 @@ services:
     restart: unless-stopped
     volumes:
       - speech-models:/home/ubuntu/.cache/huggingface/hub
+{% if animonio_download_cache %}
+      - {{ animonio_system_certificates }}:/etc/ssl/certs/ca-certificates.crt:ro
+    environment:
+      # Exception: speaches downloads through requests with certifi's roots and through Xet's chunk protocol,
+      # so both are pointed at the system bundle and plain HTTPS, which the download cache can answer.
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+      HF_HUB_DISABLE_XET: "1"
+{% endif %}
+{{ cache_hosts(4) }}
     healthcheck:
       test: [CMD, curl, --fail, --silent, --output, /dev/null, "http://127.0.0.1:8000/health"]
       interval: 30s
@@ -56,6 +74,11 @@ services:
       context: ./comfyui
       args:
         COMFYUI_TORCH: {{ animonio_comfyui_torch }}
+{% if animonio_download_cache %}
+      secrets:
+        - animonio-cache
+{% endif %}
+{{ cache_hosts(6) }}
     restart: unless-stopped
     networks:
       - generation
@@ -93,6 +116,11 @@ services:
       retries: 3
       start_period: 60s
       start_interval: 2s
+{% endif %}
+{% if animonio_gpu and animonio_download_cache %}
+secrets:
+  animonio-cache:
+    file: {{ animonio_system_certificates }}
 {% endif %}
 {% if private_networks %}
 networks:
