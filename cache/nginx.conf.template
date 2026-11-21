@@ -1,0 +1,106 @@
+proxy_cache_path /var/cache/animonio/store levels=2:2 keys_zone=animonio:64m max_size=${ANIMONIO_CACHE_SIZE} inactive=3650d use_temp_path=off;
+
+log_format animonio '$time_iso8601 $upstream_cache_status $status $request_method $scheme://$host$uri $body_bytes_sent';
+
+resolver ${NGINX_LOCAL_RESOLVERS} ipv6=off valid=300s;
+resolver_timeout 10s;
+
+map $host$uri $animonio_skip {
+    default 1;
+    "~^files\.pythonhosted\.org/packages/" 0;
+    "~^download(-r2)?\.pytorch\.org/.+\.whl$" 0;
+    "~^registry\.npmjs\.org/.+/-/[^/]+\.tgz$" 0;
+    "~^storage\.googleapis\.com/chrome-for-testing-public/" 0;
+    "~^releases\.astral\.sh/github/python-build-standalone/releases/download/" 0;
+    "~^huggingface\.co/api/resolve-cache/" 0;
+    "~\.deb$" 0;
+}
+
+map $request_uri $animonio_origin {
+    "~^/\.cdn/([^/?]+)/" $1;
+}
+
+map $request_uri $animonio_path {
+    "~^/\.cdn/[^/?]+(/[^?]*)" $1;
+}
+
+# Exception: CDN hosts and path prefixes differ by region and shard, so a blob named by its hash is keyed by the hash.
+map $animonio_path $animonio_key {
+    default $animonio_origin$animonio_path;
+    "~.*([0-9a-f]{64})" blob:$1;
+}
+
+proxy_cache animonio;
+proxy_cache_key $host$uri;
+proxy_cache_valid 200 3650d;
+proxy_cache_lock on;
+proxy_cache_lock_timeout 1h;
+proxy_cache_lock_age 1h;
+proxy_ignore_headers Cache-Control Expires Set-Cookie Vary X-Accel-Expires;
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+proxy_max_temp_file_size 0;
+# Exception: GitHub's redirects carry a signed URL and long security headers that overflow the default 4k buffer.
+proxy_buffer_size 64k;
+proxy_buffers 8 64k;
+proxy_busy_buffers_size 128k;
+proxy_connect_timeout 30s;
+proxy_read_timeout 300s;
+proxy_send_timeout 300s;
+proxy_redirect off;
+proxy_ssl_server_name on;
+proxy_ssl_verify on;
+proxy_ssl_verify_depth 4;
+proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+client_max_body_size 0;
+
+server {
+    listen 80 default_server;
+    access_log /dev/stdout animonio;
+
+    location = /.health {
+        access_log off;
+        return 204;
+    }
+
+    location / {
+        proxy_pass http://$host$request_uri;
+        proxy_no_cache $animonio_skip;
+        proxy_cache_bypass $animonio_skip;
+    }
+}
+
+server {
+    listen 443 ssl default_server;
+    ssl_certificate /var/cache/animonio/tls/server.crt;
+    ssl_certificate_key /var/cache/animonio/tls/server.key;
+    access_log /dev/stdout animonio;
+
+    location / {
+        proxy_pass https://$host$request_uri;
+        proxy_no_cache $animonio_skip;
+        proxy_cache_bypass $animonio_skip;
+    }
+
+    # Exception: registries, Hugging Face, and GitHub answer with a signed CDN URL whose host varies by region and
+    # whose signature expires, so the redirect comes back through /.cdn/ and the CDN path alone keys the entry.
+    location ~ "^/v2/.+/blobs/sha256:[0-9a-f]{64}$" {
+        proxy_pass https://$host$request_uri;
+        proxy_redirect ~^https://([^/]+)(/.*)$ https://$host/.cdn/$1$2;
+    }
+
+    location ~ "^/[^/]+/[^/]+/(releases/download|archive|resolve)/" {
+        proxy_pass https://$host$request_uri;
+        proxy_redirect ~^https://([^/]+)(/.*)$ https://$host/.cdn/$1$2;
+        proxy_no_cache $animonio_skip;
+        proxy_cache_bypass $animonio_skip;
+    }
+
+    # Exception: a presigned CDN URL refuses a request that also carries the registry's bearer token.
+    location /.cdn/ {
+        proxy_pass https://$animonio_origin$animonio_path$is_args$args;
+        proxy_set_header Connection "";
+        proxy_set_header Authorization "";
+        proxy_cache_key $animonio_key;
+    }
+}
