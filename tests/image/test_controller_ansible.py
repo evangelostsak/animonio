@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.image.containers import image
-from tests.repository import ROOT, recap
+from tests.repository import ROOT, cache_arguments, recap
 
 INVENTORY = """animonio_servers:
   hosts:
@@ -75,7 +75,11 @@ def local_playbook(tags: str, *arguments: str) -> subprocess.CompletedProcess[st
 
 
 def local_stack(*arguments: str) -> subprocess.CompletedProcess[str]:
-    return local_playbook("animonio", "--extra-vars", '{"animonio_gpu": false}', *arguments)
+    return local_playbook(
+        "animonio",
+        *("--extra-vars", '{"animonio_gpu": false, "animonio_download_cache": {}}'),
+        *arguments,
+    )
 
 
 def model_file(directory: str, name: str, digest: str) -> dict[str, str]:
@@ -99,9 +103,19 @@ class AnimonioRoleVersionTest(unittest.TestCase):
         self.assertIn("missing required arguments: animonio_version", result.stdout)
 
     def test_local_stack_without_the_gpu_flag_is_refused(self) -> None:
-        result = local_playbook("animonio", "--extra-vars", "animonio_version=0.1.0")
+        result = local_playbook(
+            "animonio",
+            *("--extra-vars", '{"animonio_version": "0.1.0", "animonio_download_cache": {}}'),
+        )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing required arguments: animonio_gpu", result.stdout)
+
+    def test_local_stack_without_the_download_cache_is_refused(self) -> None:
+        result = local_playbook(
+            "animonio", "--extra-vars", '{"animonio_version": "0.1.0", "animonio_gpu": false}'
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing required arguments: animonio_download_cache", result.stdout)
 
     def test_latest_version_is_refused(self) -> None:
         result = local_stack("--extra-vars", "animonio_version=latest")
@@ -114,13 +128,18 @@ class AnimonioRoleVersionTest(unittest.TestCase):
 class NvidiaRoleTest(unittest.TestCase):
     def test_host_with_the_gpu_flag_false_is_not_changed(self) -> None:
         result = local_playbook(
-            "nvidia", "--extra-vars", '{"animonio_gpu": false, "animonio_version": "0.1.0"}'
+            "nvidia",
+            "--extra-vars",
+            '{"animonio_gpu": false, "animonio_version": "0.1.0", "animonio_download_cache": {}}',
         )
         self.assertEqual(result.returncode, 0, result.stdout[-4000:])
         self.assertEqual(recap(result.stdout)["controller"]["changed"], 0)
 
     def test_host_without_the_gpu_flag_is_not_changed_before_the_stack_refuses_it(self) -> None:
-        result = local_playbook("nvidia", "--extra-vars", "animonio_version=0.1.0")
+        result = local_playbook(
+            "nvidia",
+            *("--extra-vars", '{"animonio_version": "0.1.0", "animonio_download_cache": {}}'),
+        )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing required arguments: animonio_gpu", result.stdout)
         self.assertNotIn("nvidia-smi finds no working NVIDIA driver", result.stdout)
@@ -164,6 +183,7 @@ class RoleTasksTest(unittest.TestCase):
             [
                 *("docker", "run", "--rm", "--volume", f"{ROOT}:/workspace:ro"),
                 *("--volume", f"{cls.workspace}:/test:ro", "--volume", f"{cls.volume}:/models"),
+                *cache_arguments(),
                 *("--workdir", "/workspace", "--entrypoint", "ansible-playbook"),
                 image("ANIMONIO_CONTROLLER_IMAGE"),
                 *("--extra-vars", f"@/test/{values.name}", f"/test/{playbook.name}"),
