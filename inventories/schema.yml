@@ -95,6 +95,15 @@ variables:
     secret: false
     scaffold: 5
     example: 5
+  animonio_download_cache:
+    type: dict
+    description: >-
+      Address and host names of a download cache that the speech service and the comfyui build reach those hosts
+      through, or {} to download straight from upstream; make up sets it for the local inventory.
+    required_for: [ssh]
+    secret: false
+    scaffold: {}
+    example: {}
   animonio_version:
     type: str
     description: Release version of the app image, never latest; make up sets it for the local inventory.
