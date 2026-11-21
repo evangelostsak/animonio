@@ -13,26 +13,31 @@ RUN apt-get update \
 
 FROM base AS source
 ARG COMFYUI_COMMIT=989d93d0d968e704c589ce0146bb18c77f6b50cc
-# hadolint ignore=DL3008
-RUN apt-get update \
- && apt-get install -y --no-install-recommends git \
- && rm -rf /var/lib/apt/lists/* \
- && git init --quiet /opt/comfyui \
- && git -C /opt/comfyui fetch --quiet --depth 1 https://github.com/Comfy-Org/ComfyUI.git "${COMFYUI_COMMIT}" \
- && git -C /opt/comfyui checkout --quiet --detach FETCH_HEAD \
- && test "$(git -C /opt/comfyui rev-parse HEAD)" = "${COMFYUI_COMMIT}" \
- && rm -rf /opt/comfyui/.git
+ARG COMFYUI_SHA256=feae1b39c818b9fccaeb6a059c1f64aa04e279fc26245ba1dcc89e14687e8531
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    curl -fsSL --output /tmp/comfyui.tar.gz \
+    "https://github.com/Comfy-Org/ComfyUI/archive/${COMFYUI_COMMIT}.tar.gz" \
+ && printf '%s  %s\n' "${COMFYUI_SHA256}" /tmp/comfyui.tar.gz > /tmp/comfyui.sha256 \
+ && sha256sum --check --strict /tmp/comfyui.sha256 \
+ && mkdir /opt/comfyui \
+ && tar --extract --gzip --file /tmp/comfyui.tar.gz --directory /opt/comfyui --strip-components 1 \
+    --no-same-owner --no-same-permissions \
+ && rm /tmp/comfyui.tar.gz /tmp/comfyui.sha256
 
 FROM base AS python
 ARG COMFYUI_TORCH
 COPY --from=uv /uv /usr/local/bin/uv
+# Exception: SSL_CERT_FILE points uv at the system bundle instead of its built-in roots, so the download cache's
+# bundle that make or the animonio role mounts over it is trusted too.
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON=3.12.15 \
     UV_PYTHON_INSTALL_DIR=/opt/python \
-    UV_PYTHON_PREFERENCE=only-managed
+    UV_PYTHON_PREFERENCE=only-managed \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 COPY requirements-${COMFYUI_TORCH}.txt /tmp/requirements.txt
-RUN uv python install 3.12.15 \
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    uv python install 3.12.15 \
  && uv venv --quiet /opt/venv \
  && uv pip install --quiet --python /opt/venv/bin/python --no-deps --require-hashes \
     --torch-backend "${COMFYUI_TORCH}" --requirement /tmp/requirements.txt
