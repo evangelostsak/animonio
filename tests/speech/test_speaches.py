@@ -13,7 +13,7 @@ import yaml
 from animonio.spec.load import load
 from animonio.stages.captions.align import script_words
 from animonio.stages.speech import audio
-from tests.repository import ROOT
+from tests.repository import ROOT, cache_arguments
 from tests.unit.stages.speech.fakes import closed_port
 
 CONSOLE_SCRIPT = Path(sys.executable).parent / "animonio"
@@ -104,6 +104,7 @@ class SpeachesTest(unittest.TestCase):
             "127.0.0.1::8000",
             "--volume",
             f"{MODELS_VOLUME}:{MODELS_DIRECTORY}",
+            *cache_arguments(),
             SPEECH_IMAGE,
         )
         cls.addClassCleanup(docker, "rm", "--force", container)
