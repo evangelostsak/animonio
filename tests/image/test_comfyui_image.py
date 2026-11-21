@@ -13,7 +13,7 @@ import yaml
 
 from animonio.character.images import read_png
 from tests.image.containers import image
-from tests.repository import ROOT
+from tests.repository import ROOT, cache_arguments
 from tests.unit.character.drawings import png_chunk
 
 MANIFEST = yaml.safe_load((ROOT / "roles" / "animonio" / "vars" / "models.yml").read_text())
@@ -58,7 +58,15 @@ def picture(width: int, height: int) -> bytes:
 def fetch_model() -> None:
     sum_line = f"{BIREFNET['sha256']}  {MODEL}"
     checked(
-        *("run", "--rm", "--user", "0:0", "--volume", f"{MODELS_VOLUME}:/models"),
+        *(
+            "run",
+            "--rm",
+            "--user",
+            "0:0",
+            "--volume",
+            f"{MODELS_VOLUME}:/models",
+            *cache_arguments(),
+        ),
         *("--entrypoint", "sh", image("ANIMONIO_COMFYUI_IMAGE"), "-c"),
         f'echo "{sum_line}" | sha256sum --check --status || {{ '
         f"mkdir -p {Path(MODEL).parent} && curl --fail --silent --show-error --location "
