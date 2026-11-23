@@ -120,7 +120,7 @@ services:
 {% if animonio_gpu and animonio_download_cache %}
 secrets:
   animonio-cache:
-    file: {{ animonio_system_certificates }}
+    file: ./{{ animonio_cache_certificates }}
 {% endif %}
 {% if private_networks %}
 networks:
