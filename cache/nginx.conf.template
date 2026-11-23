@@ -44,7 +44,11 @@ proxy_max_temp_file_size 0;
 proxy_buffer_size 64k;
 proxy_buffers 8 64k;
 proxy_busy_buffers_size 128k;
-proxy_connect_timeout 30s;
+# Exception: a proxy_pass with variables connects anew for every request instead of reusing a connection, so a
+# stalled connect or TLS handshake upstream fails within 10s and is tried once more, inside the 30s registry clients
+# wait for response headers.
+proxy_connect_timeout 10s;
+error_page 502 504 = $request_uri;
 proxy_read_timeout 300s;
 proxy_send_timeout 300s;
 proxy_redirect off;
