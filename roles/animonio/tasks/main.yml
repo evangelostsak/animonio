@@ -98,6 +98,17 @@
         mode: "0644"
         directory_mode: "0755"
 
+    # Exception: Bake reads a build secret only from inside the project directory, so the build gets a copy there.
+    - name: Copy the system bundle that the comfyui build trusts the download cache through
+      ansible.builtin.copy:
+        src: "{{ animonio_system_certificates }}"
+        remote_src: true
+        dest: "{{ animonio_stack_directory }}/{{ animonio_cache_certificates }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: animonio_download_cache | length > 0
+
     - name: Download the models of the generation service
       ansible.builtin.include_tasks: models.yml
 
