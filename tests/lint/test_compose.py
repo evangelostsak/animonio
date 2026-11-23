@@ -1,8 +1,9 @@
 import re
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
+import jinja2
 import yaml
 
 from tests.repository import ROOT, cache_hosts
@@ -13,6 +14,7 @@ CONTROLLER_STACK = (
     ROOT / "cache" / "controller.yml",
 )
 CACHE_COMPOSE = ROOT / "cache" / "compose.yml"
+ROLE = ROOT / "roles" / "animonio"
 ENV_EXAMPLE = ROOT / ".env.example"
 MAKEFILE = ROOT / "Makefile"
 SUBSTITUTION = re.compile(r"\$(?:\$|\{(?P<braced>[^}]*)\}|(?P<bare>[A-Za-z_][A-Za-z0-9_]*))")
@@ -78,6 +80,25 @@ class DownloadCacheTest(unittest.TestCase):
         for path in CONTROLLER_STACK:
             with self.subTest(path=path.relative_to(ROOT).as_posix()):
                 self.assertNotIn("animonio-cache", path.read_text(encoding="utf-8"))
+
+    def test_the_comfyui_build_reads_its_secret_from_inside_the_stack_directory(self) -> None:
+        template = (ROLE / "templates" / "compose.yml.j2").read_text(encoding="utf-8")
+        variables = yaml.safe_load((ROLE / "vars" / "main.yml").read_text(encoding="utf-8"))
+        environment = jinja2.Environment(undefined=jinja2.ChainableUndefined)  # noqa: S701
+        stack = yaml.safe_load(
+            environment.from_string(template).render(
+                animonio_gpu=True,
+                animonio_llm_enabled=False,
+                animonio_download_cache={"address": "172.17.0.2", "hosts": cache_hosts()},
+                animonio_system_certificates=variables["animonio_system_certificates"],
+                animonio_cache_certificates=variables["animonio_cache_certificates"],
+            )
+        )
+        self.assertEqual(stack["services"]["comfyui"]["build"]["secrets"], ["animonio-cache"])
+        self.assertEqual(sorted(stack["secrets"]), ["animonio-cache"])
+        path = PurePosixPath(stack["secrets"]["animonio-cache"]["file"])
+        self.assertFalse(path.is_absolute())
+        self.assertNotIn("..", path.parts)
 
     def test_the_cache_image_is_pinned_by_digest(self) -> None:
         self.assertRegex(
