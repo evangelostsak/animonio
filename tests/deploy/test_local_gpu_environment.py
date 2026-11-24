@@ -7,7 +7,7 @@ from typing import Any
 import yaml
 
 from tests.deploy.controller import LOCAL_HOST, in_controller, in_stack, make, run, start_fresh
-from tests.repository import ROOT, recap
+from tests.repository import ROOT, cache_variable, recap
 
 NVIDIA = yaml.safe_load(
     (ROOT / "roles" / "nvidia" / "vars" / "main.yml").read_text(encoding="utf-8")
@@ -95,6 +95,7 @@ def local_deploy(tags: str, overrides: dict[str, object]) -> subprocess.Complete
     variables = {
         "animonio_version": os.environ["ANIMONIO_APP_IMAGE"].rsplit(":", 1)[1],
         "animonio_gpu": True,
+        "animonio_download_cache": cache_variable(),
         **overrides,
     }
     return in_controller(
