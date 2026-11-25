@@ -1,3 +1,4 @@
+import os
 import re
 import subprocess
 from functools import cache
@@ -8,6 +9,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
+CACHE_HOSTS = ROOT / "cache" / "hosts.txt"
+SYSTEM_CERTIFICATES = "/etc/ssl/certs/ca-certificates.crt"
 PINNED_ACTION = re.compile(
     r"^(?P<repo>[\w.-]+/[\w.-]+)(?P<path>/[\w./-]+)?@(?P<sha>[0-9a-f]{40}) # (?P<tag>v[\w.-]+)$"
 )
@@ -76,3 +79,39 @@ def action_references(path: Path) -> list[str]:
         for line in path.read_text(encoding="utf-8").splitlines()
         if (match := pattern.match(line))
     ]
+
+
+def cache_hosts() -> list[str]:
+    return CACHE_HOSTS.read_text(encoding="utf-8").split()
+
+
+def cache_address() -> str:
+    return os.environ["ANIMONIO_CACHE_ADDRESS"]
+
+
+def cache_host_arguments() -> list[str]:
+    address = cache_address()
+    return [
+        argument
+        for host in cache_hosts()
+        if address
+        for argument in ("--add-host", f"{host}:{address}")
+    ]
+
+
+def cache_arguments() -> list[str]:
+    certificates = os.environ["ANIMONIO_CACHE_CERTIFICATES"]
+    if not certificates:
+        return []
+    return [
+        *cache_host_arguments(),
+        *("--volume", f"{certificates}:{SYSTEM_CERTIFICATES}:ro"),
+        *("--env", f"SSL_CERT_FILE={SYSTEM_CERTIFICATES}"),
+        *("--env", f"REQUESTS_CA_BUNDLE={SYSTEM_CERTIFICATES}"),
+        *("--env", "HF_HUB_DISABLE_XET=1"),
+    ]
+
+
+def cache_variable() -> dict[str, object]:
+    address = cache_address()
+    return {"address": address, "hosts": cache_hosts()} if address else {}

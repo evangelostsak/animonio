@@ -131,6 +131,7 @@ class ImageTest(unittest.TestCase):
     def test_comfyui_is_pinned_to_a_full_commit(self) -> None:
         dockerfile = (CONTEXT / "Dockerfile").read_text(encoding="utf-8")
         self.assertRegex(dockerfile, r"(?m)^ARG COMFYUI_COMMIT=[0-9a-f]{40}$")
+        self.assertRegex(dockerfile, r"(?m)^ARG COMFYUI_SHA256=[0-9a-f]{64}$")
 
     def test_the_deployed_and_the_tested_torch_have_a_lock_that_make_regenerates(self) -> None:
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")

@@ -1,0 +1,34 @@
+x-cache-address: &cache-address >-
+  ${ANIMONIO_CACHE_ADDRESS:?ANIMONIO_CACHE_ADDRESS is required; start the stack with make up}
+
+services:
+  controller:
+    # Exception: the cache answers on the default bridge only, so the controller joins it instead of its own network.
+    network_mode: bridge
+    environment:
+      # Exception: the Python that runs Ansible reads /etc/ssl/cert.pem and the hashed certificates, not the bundle.
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+    extra_hosts:
+      archive.ubuntu.com: *cache-address
+      deb.debian.org: *cache-address
+      download-r2.pytorch.org: *cache-address
+      download.docker.com: *cache-address
+      download.pytorch.org: *cache-address
+      files.pythonhosted.org: *cache-address
+      ghcr.io: *cache-address
+      github.com: *cache-address
+      huggingface.co: *cache-address
+      nvidia.github.io: *cache-address
+      registry-1.docker.io: *cache-address
+      registry.npmjs.org: *cache-address
+      registry.ollama.ai: *cache-address
+      releases.astral.sh: *cache-address
+      security.ubuntu.com: *cache-address
+      storage.googleapis.com: *cache-address
+    volumes:
+      # Exception: the cache's bundle replaces the system bundle, which already holds every package the controller
+      # installs, so no package script rewrites it; a disposable server instead adds the CA before ca-certificates.
+      - type: bind
+        source: ${ANIMONIO_CACHE_CERTIFICATES:?ANIMONIO_CACHE_CERTIFICATES is required; start the stack with make up}
+        target: /etc/ssl/certs/ca-certificates.crt
+        read_only: true

@@ -10,7 +10,7 @@ import yaml
 
 from tests.image.containers import image
 from tests.image.test_controller_ansible import ROLE_TASKS_PLAYBOOK
-from tests.repository import ROOT
+from tests.repository import ROOT, cache_arguments
 from tests.unit.character.kit import write_style
 
 ROLE_VARS = yaml.safe_load((ROOT / "roles" / "animonio" / "vars" / "main.yml").read_text())
@@ -42,6 +42,7 @@ def lay_out_the_model_store(workspace: Path) -> None:
     checked(
         *("run", "--rm", "--volume", f"{ROOT}:/workspace:ro"),
         *("--volume", f"{workspace}:/test:ro", "--volume", f"{MODELS_VOLUME}:/models"),
+        *cache_arguments(),
         *("--workdir", "/workspace", "--entrypoint", "ansible-playbook"),
         image("ANIMONIO_CONTROLLER_IMAGE"),
         *("--extra-vars", "animonio_llm_models_directory=/models", "/test/ollama.yml"),

@@ -5,7 +5,11 @@ FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a3698
 FROM node AS hyperframes
 WORKDIR /opt/hyperframes
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+# Exception: the slim Node image has no system CA store, so npm trusts the download cache's bundle only when make
+# passes it as the animonio-cache secret, and an empty NODE_EXTRA_CA_CERTS adds nothing otherwise.
+RUN --mount=type=secret,id=animonio-cache,target=/run/secrets/animonio-cache,mode=0444 \
+    NODE_EXTRA_CA_CERTS="$(test -s /run/secrets/animonio-cache && echo /run/secrets/animonio-cache)" \
+    npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad AS base
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -28,7 +32,8 @@ FROM download AS rhubarb
 ARG RHUBARB_VERSION=1.14.0
 ARG RHUBARB_SHA256=a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667
 ARG RHUBARB_RELEASE=Rhubarb-Lip-Sync-${RHUBARB_VERSION}-Linux
-RUN curl -fsSL --output /tmp/rhubarb.zip \
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    curl -fsSL --output /tmp/rhubarb.zip \
     "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v${RHUBARB_VERSION}/${RHUBARB_RELEASE}.zip" \
  && printf '%s  %s\n' "${RHUBARB_SHA256}" /tmp/rhubarb.zip > /tmp/rhubarb.sha256 \
  && sha256sum --check --strict /tmp/rhubarb.sha256 \
@@ -39,7 +44,8 @@ RUN curl -fsSL --output /tmp/rhubarb.zip \
 FROM download AS chrome
 ARG CHROME_VERSION=152.0.7977.30
 ARG CHROME_SHA256=1b150320178ecabe39726bcf3198ebb896ba2b7a07d870db1710914c42d55221
-RUN curl -fsSL --output /tmp/chrome.zip \
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    curl -fsSL --output /tmp/chrome.zip \
     "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-headless-shell-linux64.zip" \
  && printf '%s  %s\n' "${CHROME_SHA256}" /tmp/chrome.zip > /tmp/chrome.sha256 \
  && sha256sum --check --strict /tmp/chrome.sha256 \
@@ -48,27 +54,35 @@ RUN curl -fsSL --output /tmp/chrome.zip \
 
 FROM base AS python
 COPY --from=uv /uv /usr/local/bin/uv
+# Exception: SSL_CERT_FILE points uv at the system bundle instead of its built-in roots, so the download cache's
+# bundle that make mounts over it is trusted too.
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON=3.12.15 \
     UV_PYTHON_INSTALL_DIR=/opt/python \
     UV_PYTHON_PREFERENCE=only-managed \
-    UV_PROJECT_ENVIRONMENT=/opt/venv
-RUN uv python install 3.12.15
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    uv python install 3.12.15
 WORKDIR /src
 COPY pyproject.toml uv.lock README.md LICENSE ./
 
 FROM python AS app-build
-RUN uv sync --frozen --no-dev --no-install-project
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    uv sync --frozen --no-dev --no-install-project
 COPY src ./src
-RUN uv sync --frozen --no-dev --no-editable
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    uv sync --frozen --no-dev --no-editable
 
 FROM python AS controller-build
-RUN uv sync --frozen --no-install-project
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    uv sync --frozen --no-install-project
 COPY requirements.yml ./
 # Exception: --no-cache, because ansible-core retries a failed Galaxy call into the blank cache entry it wrote first
 # and fails with "Missing expected 'results' in ansible-galaxy cache" instead of asking Galaxy again.
-RUN /opt/venv/bin/ansible-galaxy collection install --requirements-file requirements.yml \
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    /opt/venv/bin/ansible-galaxy collection install --requirements-file requirements.yml \
     --collections-path /usr/share/ansible/collections --no-cache
 
 FROM base AS app
@@ -104,8 +118,10 @@ FROM base AS controller
 # into this image keeps one Docker source instead of adding a duplicate that apt warns about.
 # Exception: the gettys and the console setup are masked because the container is privileged, so they would take
 # over the host's virtual terminals and end the desktop session of the workstation that runs make up.
+# Exception: apt downloads as the _apt user, so the download cache's bundle is mounted readable by everyone.
 # hadolint ignore=DL3008
-RUN apt-get update \
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    apt-get update \
  && apt-get install -y --no-install-recommends curl git make openssh-client systemd systemd-sysv \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \

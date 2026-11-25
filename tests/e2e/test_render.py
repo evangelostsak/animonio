@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 import yaml
 
-from tests.repository import ROOT
+from tests.repository import ROOT, cache_arguments
 
 APP_IMAGE = os.environ["ANIMONIO_APP_IMAGE"]
 ROLE_VARS = ROOT / "roles" / "animonio" / "vars" / "main.yml"
@@ -109,10 +109,12 @@ class RenderTest(unittest.TestCase):
         speech = docker(
             "run",
             *("--detach", "--rm", "--network", cls.network, "--network-alias", "speech"),
-            *("--volume", f"{MODELS_VOLUME}:{MODELS_DIRECTORY}"),
+            *("--volume", f"{MODELS_VOLUME}:{MODELS_DIRECTORY}", *cache_arguments()),
             SPEECH_IMAGE,
         )
         cls.addClassCleanup(docker, "rm", "--force", speech)
+        if cache_arguments():
+            docker("network", "connect", "bridge", speech)
         speech_ready(speech)
         for model in MODELS:
             download(speech, model)

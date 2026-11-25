@@ -4,12 +4,13 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 import yaml
 
 from tests.lint.test_makefile import targets
-from tests.repository import ROOT
+from tests.repository import ROOT, cache_hosts
 
 LOCAL_HOST = yaml.safe_load(
     (ROOT / "inventories" / "local" / "hosts.yml").read_text(encoding="utf-8")
@@ -90,6 +91,17 @@ class MakefileBehaviourTest(unittest.TestCase):
         self.assertIn("--volume /run/agent.sock:/run/ssh-agent.sock", playbook)
         self.assertNotIn("ssh-agent", check)
 
+    def test_deploy_downloads_straight_from_upstream_even_with_the_cache_on(self) -> None:
+        result = make(
+            *("--dry-run", "deploy", "INVENTORY=inventories/production"),
+            *("VAULT_PASSWORD_FILE=/run/vault-password", "SSH_AUTH_SOCK=/run/agent.sock"),
+            *("ANIMONIO_CACHE=true", "CACHE_ADDRESS=10.9.8.7"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("animonio-cache", result.stdout)
+        self.assertNotIn("10.9.8.7", result.stdout)
+        self.assertNotIn("--add-host", result.stdout)
+
     def test_deploy_check_runs_in_check_and_diff_mode(self) -> None:
         result = make(
             "--dry-run",
@@ -159,7 +171,8 @@ class MakefileBehaviourTest(unittest.TestCase):
                     ],
                 )
                 self.assertEqual(
-                    json.loads(extra_vars), {"animonio_version": tag, "animonio_gpu": False}
+                    json.loads(extra_vars),
+                    {"animonio_version": tag, "animonio_gpu": False, "animonio_download_cache": {}},
                 )
         self.assertEqual(LOCAL_HOST["animonio_image_archive"], "/workspace/build/images/app.tar")
         self.assertEqual(LOCAL_HOST["animonio_image_repository"], "animonio/app")
@@ -171,7 +184,10 @@ class MakefileBehaviourTest(unittest.TestCase):
             f"{compose} --file compose.yml --file compose-gpu.yml up --detach --wait controller",
             commands,
         )
-        self.assertEqual(json.loads(extra_vars), {"animonio_version": tag, "animonio_gpu": True})
+        self.assertEqual(
+            json.loads(extra_vars),
+            {"animonio_version": tag, "animonio_gpu": True, "animonio_download_cache": {}},
+        )
         self.assertNotIn("animonio_gpu", LOCAL_HOST)
 
     def test_gpu_other_than_true_or_false_is_refused_before_anything_runs(self) -> None:
@@ -191,6 +207,99 @@ class MakefileBehaviourTest(unittest.TestCase):
         result = make("--dry-run", "down", "PURGE=yes")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("PURGE must be true or false; got yes", result.stderr)
+
+    def test_cache_up_starts_the_pinned_cache_and_cache_down_removes_its_store_on_request(
+        self,
+    ) -> None:
+        result = make("--dry-run", "cache-up", "CACHE_SIZE=5g")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(
+            result.stdout.strip(),
+            r"^ANIMONIO_CACHE_IMAGE=nginx:[\w.-]+@sha256:[0-9a-f]{64} ANIMONIO_CACHE_SIZE=5g "
+            r"docker compose --file cache/compose.yml up --detach --wait$",
+        )
+        for purge, suffix in (("", "down"), ("false", "down"), ("true", "down --volumes")):
+            with self.subTest(purge=purge):
+                result = make("--dry-run", "cache-down", f"PURGE={purge}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(
+                    result.stdout.rstrip().endswith(f"--file cache/compose.yml {suffix}")
+                )
+
+    def test_cache_switch_other_than_true_or_false_is_refused(self) -> None:
+        result = make("--dry-run", "build", "ANIMONIO_CACHE=yes")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ANIMONIO_CACHE must be true or false; got yes", result.stderr)
+
+    def test_builds_without_the_cache_download_straight_from_upstream(self) -> None:
+        for switch in ("", "false"):
+            with self.subTest(switch=switch):
+                result = make("--dry-run", "build", "build-comfyui", f"ANIMONIO_CACHE={switch}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("--add-host", result.stdout)
+                self.assertNotIn("--secret", result.stdout)
+                self.assertNotIn("animonio-cache", result.stdout)
+
+    def test_builds_with_the_cache_resolve_every_cached_host_to_it_and_trust_its_bundle(
+        self,
+    ) -> None:
+        result = make(
+            *("--dry-run", "build", "build-comfyui"),
+            *("ANIMONIO_CACHE=true", "CACHE_ADDRESS=10.9.8.7"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        builds = [line for line in result.stdout.splitlines() if line.startswith("docker build ")]
+        hosts = " ".join(f"--add-host {host}:10.9.8.7" for host in cache_hosts())
+        bundle = f"--secret id=animonio-cache,src={ROOT}/build/cache/certificates.crt"
+        self.assertEqual(len(builds), 3)
+        for build in builds:
+            with self.subTest(build=build):
+                self.assertTrue(build.startswith(f"docker build {hosts} {bundle} "))
+
+    def test_a_target_with_the_cache_on_but_not_healthy_fails_naming_the_cache(self) -> None:
+        name = f"animonio-cache-absent-{uuid.uuid4().hex[:12]}"
+        result = make("build", "ANIMONIO_CACHE=true", f"CACHE_NAME={name}")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            f"{name} is not healthy: run 'make cache-up' or set ANIMONIO_CACHE=false "
+            "to download straight from upstream",
+            result.stderr,
+        )
+        self.assertNotIn("docker build", result.stdout)
+
+    def test_suites_that_download_check_the_cache_first_and_hermetic_suites_do_not(self) -> None:
+        for target, checked in (
+            ("test-image", True),
+            ("test-e2e", True),
+            ("test-golden-update", True),
+            ("test-speech", True),
+            ("test-deploy", True),
+            ("test-unit", False),
+            ("test-integration", False),
+        ):
+            with self.subTest(target=target):
+                result = make("--dry-run", target, "ANIMONIO_CACHE=true", "CACHE_ADDRESS=10.9.8.7")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("animonio-cache is not healthy" in result.stdout, checked)
+
+    def test_up_with_the_cache_sends_the_controller_and_the_stack_through_it(self) -> None:
+        result = make("--dry-run", "up", "ANIMONIO_CACHE=true", "CACHE_ADDRESS=10.9.8.7")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = result.stdout.replace("\\\n\t", "").splitlines()
+        certificates = f"{ROOT}/build/cache/certificates.crt"
+        started = [command for command in commands if "up --detach --wait controller" in command]
+        self.assertEqual(len(started), 1)
+        self.assertRegex(
+            started[0],
+            rf"^ANIMONIO_CACHE_ADDRESS=10\.9\.8\.7 ANIMONIO_CACHE_CERTIFICATES={certificates} "
+            r"ANIMONIO_CONTROLLER_IMAGE=\S+ docker compose --file compose\.yml "
+            r"--file cache/controller\.yml up --detach --wait controller$",
+        )
+        extra_vars = json.loads(re.findall(r"--extra-vars '([^']+)'", commands[-1])[0])
+        self.assertEqual(
+            extra_vars["animonio_download_cache"],
+            {"address": "10.9.8.7", "hosts": cache_hosts()},
+        )
 
     def test_nvidia_toolkit_targets_run_their_scripts_with_sudo(self) -> None:
         for action in ("install", "remove"):

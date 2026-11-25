@@ -32,7 +32,26 @@ RENDER_WORKERS := 2
 RENDER_NAME = $(subst /,-,$(patsubst %/,%,$(dir $(PROJECT))))
 RENDER_INPUT = $(RENDER_ROOT)/input/$(RENDER_NAME)
 RENDER_OUTPUT = $(RENDER_ROOT)/output/$(RENDER_NAME)
-UP_COMPOSE = $(strip $(COMPOSE) $(if $(filter true,$(GPU)),--file compose.yml --file compose-gpu.yml))
+UP_FILES = $(if $(filter true,$(GPU))$(CACHE),--file compose.yml $(if $(filter true,$(GPU)),--file compose-gpu.yml) \
+	$(if $(CACHE),--file cache/controller.yml))
+UP_CACHE = $(if $(CACHE),ANIMONIO_CACHE_ADDRESS=$(CACHE_ADDRESS) ANIMONIO_CACHE_CERTIFICATES=$(CACHE_CERTIFICATES))
+UP_COMPOSE = $(strip $(UP_CACHE) $(COMPOSE) $(UP_FILES))
+comma := ,
+empty :=
+space := $(empty) $(empty)
+CACHE_NAME := animonio-cache
+CACHE_IMAGE := nginx:1.30.7-trixie@sha256:7fad6c0dff97965adbddf28027d934b111fc0221a554315dc274712f3fba24d3
+CACHE_SIZE := 100g
+CACHE_HOSTS := $(shell cat cache/hosts.txt)
+CACHE_DIRECTORY := build/cache
+CACHE_CERTIFICATES := $(CURDIR)/$(CACHE_DIRECTORY)/certificates.crt
+CACHE_AUTHORITY := $(CURDIR)/$(CACHE_DIRECTORY)/authority.crt
+CACHE_COMPOSE = ANIMONIO_CACHE_IMAGE=$(CACHE_IMAGE) ANIMONIO_CACHE_SIZE=$(CACHE_SIZE) docker compose --file cache/compose.yml
+CACHE = $(if $(filter-out true false,$(ANIMONIO_CACHE)),$(error ANIMONIO_CACHE must be true or false; got $(ANIMONIO_CACHE)),$(filter true,$(ANIMONIO_CACHE)))
+CACHE_ADDRESS = $(if $(CACHE),$(shell docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' $(CACHE_NAME) 2>/dev/null))
+CACHE_BUILD_ARGS = $(if $(CACHE),$(call cache_hosts,$(CACHE_ADDRESS)) --secret id=animonio-cache$(comma)src=$(CACHE_CERTIFICATES))
+CACHE_ROLE = $(if $(CACHE),{"address": "$(CACHE_ADDRESS)"$(comma) "hosts": [$(subst $(space),$(comma) ,$(patsubst %,"%",$(CACHE_HOSTS)))]},{})
+CACHE_SUITES := test-image test-e2e test-golden-update test-speech test-deploy
 CONTROLLER_ANSIBLE = docker run --rm --volume $(CURDIR):/workspace:ro --workdir /workspace \
 	--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
 	--env ANSIBLE_VAULT_PASSWORD_FILE=/run/secrets/vault-password
@@ -53,6 +72,18 @@ endef
 
 define require_image
 	@docker image inspect $(1) > /dev/null 2>&1 || { echo "$(1) is missing: run 'make build'" >&2; exit 1; }
+endef
+
+# Param: $(1) the address every host of cache/hosts.txt resolves to.
+define cache_hosts
+$(foreach host,$(CACHE_HOSTS),--add-host $(host):$(1))
+endef
+
+define require_cache
+	$(if $(CACHE),@test "$$(docker inspect --format '{{.State.Health.Status}}' $(CACHE_NAME) 2>/dev/null)" = healthy || { echo "$(CACHE_NAME) is not healthy: run 'make cache-up' or set ANIMONIO_CACHE=false to download straight from upstream" >&2; exit 1; })
+	$(if $(CACHE),@mkdir -p $(CACHE_DIRECTORY))
+	$(if $(CACHE),@docker exec $(CACHE_NAME) cat /var/cache/animonio/tls/certificates.crt > $(CACHE_CERTIFICATES))
+	$(if $(CACHE),@docker exec $(CACHE_NAME) cat /var/cache/animonio/tls/authority.crt > $(CACHE_AUTHORITY))
 endef
 
 define require_deploy_vars
@@ -171,6 +202,7 @@ test-lint: ## Run repository rule tests
 test-e2e: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
 test-e2e: ## Build the wheel and render every example inside the app image against a speaches container (needs make build)
 	$(call require_image,$(APP_IMAGE))
+	$(call require_cache)
 	$(call run_suite,e2e)
 
 .PHONY: test-golden-update
@@ -178,6 +210,7 @@ test-golden-update: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
 test-golden-update: export ANIMONIO_GOLDEN_UPDATE = true
 test-golden-update: ## Render every example and replace its golden frames under tests/e2e/golden/ (needs make build)
 	$(call require_image,$(APP_IMAGE))
+	$(call require_cache)
 	$(call run_suite,e2e,-k golden)
 
 .PHONY: test-external
@@ -190,16 +223,27 @@ test-performance: ## Run performance budget tests on this host
 
 .PHONY: test-speech
 test-speech: ## Run animonio speak and captions against a real speaches container serving Kokoro and faster-whisper (needs Docker)
+	$(call require_cache)
 	$(call run_suite,speech)
 
 .PHONY: build
 build: ## Build the app and controller images from the Dockerfile
-	docker build --target app --tag $(APP_IMAGE) .
-	docker build --target controller --tag $(CONTROLLER_IMAGE) .
+	$(call require_cache)
+	docker build $(strip $(CACHE_BUILD_ARGS) --target app --tag $(APP_IMAGE)) .
+	docker build $(strip $(CACHE_BUILD_ARGS) --target controller --tag $(CONTROLLER_IMAGE)) .
 
 .PHONY: build-comfyui
 build-comfyui: ## Build the CPU variant of the comfyui image that make test-image runs ComfyUI from
-	docker build --build-arg COMFYUI_TORCH=cpu --tag $(COMFYUI_IMAGE) $(COMFYUI_CONTEXT)
+	$(call require_cache)
+	docker build $(strip $(CACHE_BUILD_ARGS) --build-arg COMFYUI_TORCH=cpu --tag $(COMFYUI_IMAGE)) $(COMFYUI_CONTEXT)
+
+.PHONY: cache-up
+cache-up: ## Start the animonio-cache container that ANIMONIO_CACHE=true sends the downloads of builds, make up, and tests through
+	$(CACHE_COMPOSE) up --detach --wait
+
+.PHONY: cache-down
+cache-down: ## Stop the animonio-cache container and keep its store, or remove the store too with PURGE=true
+	$(CACHE_COMPOSE) down $(PURGE_ARGS)
 
 .PHONY: comfyui-lock
 comfyui-lock: ## Re-resolve the hashed Python packages of the comfyui image from ComfyUI's requirements at its pinned commit
@@ -213,8 +257,9 @@ up: build ## Build both images, start the controller, and deploy inventories/loc
 	mkdir -p $(dir $(APP_ARCHIVE))
 	docker image save --output $(APP_ARCHIVE) $(APP_IMAGE)
 	$(UP_COMPOSE) up --detach --wait controller
-	$(COMPOSE) exec -T controller ansible-playbook --inventory inventories/local \
-		--extra-vars '{"animonio_version": "$(IMAGE_TAG)", "animonio_gpu": $(GPU_ENABLED)}' $(PLAYBOOK)
+	$(COMPOSE) exec -T controller ansible-playbook --inventory inventories/local --extra-vars \
+		'{"animonio_version": "$(IMAGE_TAG)", "animonio_gpu": $(GPU_ENABLED), "animonio_download_cache": $(CACHE_ROLE)}' \
+		$(PLAYBOOK)
 
 .PHONY: down
 down: ## Stop the controller and keep its volumes, or remove them too with PURGE=true
@@ -265,6 +310,7 @@ test-image: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
 test-image: export ANIMONIO_COMFYUI_IMAGE = $(COMFYUI_IMAGE)
 test-image: ## Check the tools inside the images built by make build and make build-comfyui
 	$(call require_image,$(COMFYUI_IMAGE))
+	$(call require_cache)
 	$(call run_suite,image)
 
 .PHONY: test-deploy
@@ -273,7 +319,12 @@ test-deploy: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
 test-deploy: ## Deploy over SSH into disposable Debian and Ubuntu servers and through make up into a fresh controller (needs make build)
 	$(call require_image,$(APP_IMAGE))
 	$(call require_image,$(CONTROLLER_IMAGE))
+	$(call require_cache)
 	$(call run_suite,deploy)
+
+$(CACHE_SUITES): export ANIMONIO_CACHE_ADDRESS = $(CACHE_ADDRESS)
+$(CACHE_SUITES): export ANIMONIO_CACHE_CERTIFICATES = $(if $(CACHE),$(CACHE_CERTIFICATES))
+$(CACHE_SUITES): export ANIMONIO_CACHE_AUTHORITY = $(if $(CACHE),$(CACHE_AUTHORITY))
 
 .PHONY: image-scan
 image-scan: ## Fail on fixable critical vulnerabilities in the app, controller, and comfyui images

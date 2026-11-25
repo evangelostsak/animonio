@@ -15,6 +15,8 @@ animonio_speech_models:
   whisper: Systran/faster-whisper-tiny.en
 animonio_transcription_model: whisper
 animonio_download_timeout: 1800
+animonio_system_certificates: /etc/ssl/certs/ca-certificates.crt
+animonio_cache_certificates: download-cache.crt
 animonio_gpu_services:
   - comfyui
 animonio_gpu_device: nvidia.com/gpu=all

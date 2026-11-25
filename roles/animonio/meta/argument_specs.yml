@@ -21,6 +21,13 @@ argument_specs:
         description: >-
           Whether the stack runs the llm service, Ollama with Qwen3 4B on the CPU, which animonio character describe
           asks for suggestions; only then does the role download the model.
+      animonio_download_cache:
+        type: dict
+        required: true
+        description: >-
+          Download cache that the speech service and the build of the comfyui image reach the host names under hosts
+          through, at address, trusting the host's system CA bundle; an empty mapping downloads straight from upstream.
+          make up and make test-deploy set it from the animonio-cache container when ANIMONIO_CACHE is true.
       animonio_version:
         type: str
         required: true

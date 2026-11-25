@@ -1,0 +1,29 @@
+name: animonio-cache
+
+services:
+  cache:
+    image: ${ANIMONIO_CACHE_IMAGE:?ANIMONIO_CACHE_IMAGE is required; start the cache with make cache-up}
+    pull_policy: missing
+    container_name: animonio-cache
+    # Exception: image builds run their steps on the default bridge, so the cache answers there and on no other network.
+    network_mode: bridge
+    restart: unless-stopped
+    environment:
+      ANIMONIO_CACHE_SIZE: ${ANIMONIO_CACHE_SIZE:?ANIMONIO_CACHE_SIZE is required; start the cache with make cache-up}
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "true"
+    volumes:
+      - store:/var/cache/animonio
+      - ./hosts.txt:/etc/animonio-cache/hosts.txt:ro
+      - ./certificates.sh:/docker-entrypoint.d/40-animonio-cache-certificates.sh:ro
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --output, /dev/null, "http://127.0.0.1/.health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+
+volumes:
+  store:
+    name: animonio-cache
