@@ -13,7 +13,10 @@ name = "animonio"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "image2live2d" },
+    { name = "numpy" },
     { name = "pillow" },
+    { name = "psd-tools" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "websockets" },
@@ -39,7 +42,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "image2live2d", url = "https://github.com/Wzhang3912/image2live2d/archive/714e7cc9191f1ef6c9a1732c80e8b566ec127d6b.tar.gz" },
+    { name = "numpy", specifier = "==2.5.4" },
     { name = "pillow", specifier = "==13.0.0" },
+    { name = "psd-tools", specifier = "==1.26.1" },
     { name = "pydantic", specifier = "==2.14.2" },
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "websockets", specifier = "==17.4" },
@@ -488,6 +494,38 @@ wheels = [
 ]
 
 [[package]]
+name = "image2live2d"
+version = "0.2.0"
+source = { url = "https://github.com/Wzhang3912/image2live2d/archive/714e7cc9191f1ef6c9a1732c80e8b566ec127d6b.tar.gz" }
+dependencies = [
+    { name = "pydantic" },
+]
+sdist = { hash = "sha256:ba4cabfd5cf7b16cae133f6c1a5621ad74a36c30429b06b2c9f9bcf36a1695f4" }
+
+[package.metadata]
+requires-dist = [
+    { name = "mypy", marker = "extra == 'dev'" },
+    { name = "numpy", marker = "extra == 'app'" },
+    { name = "numpy", marker = "extra == 'decompose'" },
+    { name = "numpy", marker = "extra == 'mesh'" },
+    { name = "numpy", marker = "extra == 'preprocess'" },
+    { name = "numpy", marker = "extra == 'rig'" },
+    { name = "opencv-python", marker = "extra == 'rig'" },
+    { name = "pillow", marker = "extra == 'app'" },
+    { name = "pillow", marker = "extra == 'decompose'" },
+    { name = "pillow", marker = "extra == 'preprocess'" },
+    { name = "psd-tools", marker = "extra == 'app'" },
+    { name = "psd-tools", marker = "extra == 'decompose'" },
+    { name = "pydantic", specifier = ">=2.6" },
+    { name = "pytest", marker = "extra == 'dev'" },
+    { name = "rembg", marker = "extra == 'preprocess'" },
+    { name = "ruff", marker = "extra == 'dev'" },
+    { name = "torch", marker = "extra == 'decompose'" },
+    { name = "triangle", marker = "extra == 'mesh'" },
+]
+provides-extras = ["decompose", "preprocess", "mesh", "rig", "app", "dev"]
+
+[[package]]
 name = "iniconfig"
 version = "2.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -704,6 +742,25 @@ wheels = [
 ]
 
 [[package]]
+name = "numpy"
+version = "2.5.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/95/b0/c7453d0b6e2073c3264468b106ee1563750cecc910965e67357e3698c83e/numpy-2.5.4.tar.gz", hash = "sha256:9a94cf751c9ad8ebaa835bcd3d40dacf8534ad086b88c38029b65123c7999d2a", size = 20866315, upload-time = "2026-10-10T20:05:31.422Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d0/97/ba2074e92b7befea137e77ea8471e768bbd87c339b7e8c9f5a931949f977/numpy-2.5.4-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:c6342f54c67093cae5c0227eb0eb772fdb79f2a2c37a6eb278b9909ee06aa356", size = 17001609, upload-time = "2026-10-10T20:02:40.843Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/a9/bac826765e971d8e16e2064e9ac7525fd69b40ac17c905033a7f5442023f/numpy-2.5.4-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:b11e8fda06a7d69f15ebf542660b74466c2e51094800c1fb794f47ad4faeef17", size = 12015718, upload-time = "2026-10-10T20:02:43.45Z" },
+    { url = "https://files.pythonhosted.org/packages/31/2f/5ea3570fcb8ccd0882bea99436a513b2c85dad8f774a2057849130a8fb99/numpy-2.5.4-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:9cb18a327b49c5c337f972b03682f6a49855525faaf3c0d3e9c96cd0fd8880a8", size = 5451717, upload-time = "2026-10-10T20:02:46.169Z" },
+    { url = "https://files.pythonhosted.org/packages/34/f2/b4fc1bafca03868220b5eaf729d2f21ebd7d7b151c0f9e144fe212bbca35/numpy-2.5.4-cp312-cp312-macosx_14_0_x86_64.whl", hash = "sha256:aec3fc4b32ff82421274f5d205c559c51c840c8df66a78efd7f3612dd005a26a", size = 6789926, upload-time = "2026-10-10T20:02:48.139Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/96/8319e2457ae4333c62c815c7006b869a4f60985c1e01024c2f8c6c040fe5/numpy-2.5.4-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:fe4d21ab149f15e4e6043dfb0de87e6e5f34ac176cde83060e9802981fca2ac2", size = 15695312, upload-time = "2026-10-10T20:02:50.115Z" },
+    { url = "https://files.pythonhosted.org/packages/43/a3/c799c62e19c337e6d3770b08e475887fb30ce8477d3c09efca6b2f0228a6/numpy-2.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fbde6962867ee75b48b0ee29b2b9372ec5d617799dbaf38e82dc0596f2f7738a", size = 16727283, upload-time = "2026-10-10T20:02:53.186Z" },
+    { url = "https://files.pythonhosted.org/packages/39/6b/3604e53fb00314d0dc1b94ec9125a1484f649c0a17480b1f0f0c7a9d6250/numpy-2.5.4-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:381a7a3d2e65e64c0ec302795ab9dc12bb1e73f150904699c153716177eebdaf", size = 17047890, upload-time = "2026-10-10T20:02:56.038Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/7a/e8b58a5289a0d464c52885de47c35a935cdd70c03a4c3ab94a5126416dd0/numpy-2.5.4-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:b89d0aaae2fe498c648f4c4795c084db535af5bd98ef942b2a3681fb74ce8645", size = 18485839, upload-time = "2026-10-10T20:02:59.018Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/c9/47094f597015009f310b8c900def59065ef1ff5a6fe7b51fc65ec58ec2c6/numpy-2.5.4-cp312-cp312-win32.whl", hash = "sha256:9968ab7e49b93ac6e1c3b2239732183152c9150f16308d30b66a372cffe3483c", size = 6138936, upload-time = "2026-10-10T20:03:01.626Z" },
+    { url = "https://files.pythonhosted.org/packages/12/33/fefe62073dc8acfd0f2b9ed7c003af2f50aa61555e113e6db02b8f79f145/numpy-2.5.4-cp312-cp312-win_amd64.whl", hash = "sha256:a7b1b6353e36a7e50de2973a38d705c88ee93adcf120673cee7f45a4a3fa223a", size = 12573091, upload-time = "2026-10-10T20:03:04.349Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/07/161270b0c2eec56e4c905f6d6d22e1b836887b2cb189d3f5820aa588e9dd/numpy-2.5.4-cp312-cp312-win_arm64.whl", hash = "sha256:aa1cce2ff3f8d953de38b76bf44602caeb69f101430208f64a10067f7cb4b1d3", size = 10521630, upload-time = "2026-10-10T20:03:06.767Z" },
+]
+
+[[package]]
 name = "packaging"
 version = "26.3"
 source = { registry = "https://pypi.org/simple" }
@@ -775,6 +832,32 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3a/c3/6965c2690ddce885ec75121572d065a5b94c5a5d8d3e657927ecda9fd715/pre_commit-4.7.0.tar.gz", hash = "sha256:1f3deee12b914c8fa184bd2b5953391c2e4f36763e403d4a23dc9983fa7c6e86", size = 198120, upload-time = "2026-10-12T20:45:40.32Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/eb/83/ce0a196e4f7b20b11ce3aa1fc72fb973f64b7628d51c1b8aebad37fb7f81/pre_commit-4.7.0-py2.py3-none-any.whl", hash = "sha256:2e229038ad3656081b70c27913157e4b636ef306f643f024a8a8e3f0f7b2f877", size = 226261, upload-time = "2026-10-12T20:45:38.858Z" },
+]
+
+[[package]]
+name = "psd-tools"
+version = "1.26.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "attrs" },
+    { name = "numpy" },
+    { name = "pillow" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fb/66/7f685f78a21728b4d6ca3e69232087e4624caf0d10d52a96bfadf8da6c29/psd_tools-1.26.1-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:97d315c95e89db712bba461b46c6a3d00892b766279d1a32ecb0477bbee8ffd6", size = 519583, upload-time = "2026-11-11T08:01:29.891Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/2f/81c06e140c6bd4cd80c1e0f4422a0e4303eb32093e74c680acb458c3f96a/psd_tools-1.26.1-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:267834b37769c7a0ed6a7005e036b46ad581649ab8484440c5dc307957dac2ee", size = 518632, upload-time = "2026-11-11T08:01:31.323Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/ec/3c59b423ea4889f07767f98be464db2585dfb1652927db3239f34a951c09/psd_tools-1.26.1-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:87169dee4d8fc6b984da7c2a3e9e329eb97866a95cf2a2a54f138365df101737", size = 927991, upload-time = "2026-11-11T08:01:32.997Z" },
+    { url = "https://files.pythonhosted.org/packages/07/41/81bcbce83c8878cbf90b6277ebbd82861efa06807303828522a354b231ed/psd_tools-1.26.1-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6c3e7704303b9416f0a8810e962001db03dec5ed00026793d8f651e1337eaa04", size = 929549, upload-time = "2026-11-11T08:01:34.606Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/b7/33c20ea7c78c7e8d865ecd7f5fda7b42508706beb93d5a865b7ddac326ad/psd_tools-1.26.1-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:bc3dfe694ef404e6bcf82dfd53c4bfc1e3e7089600032d0f8e61affa8c79d5ef", size = 1900538, upload-time = "2026-11-11T08:01:36.006Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/f8/9a6979225d1b86dc16f652506449c01813d6c442f419cee1f231b0b1d86a/psd_tools-1.26.1-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:f2c1ca6cca3e2f60099b129b20d6dff5b67a48c62a32a46e307b269f02f8908a", size = 1958580, upload-time = "2026-11-11T08:01:37.62Z" },
+    { url = "https://files.pythonhosted.org/packages/79/2f/86903538f64c0865b9aaa5dd069f45802677eebbdcb975951673395747e0/psd_tools-1.26.1-cp312-cp312-win_amd64.whl", hash = "sha256:f242759e516a4e1ad549f579fe0a49d0009ad237c2026f152505306ac2e7234a", size = 702164, upload-time = "2026-11-11T08:01:38.825Z" },
+    { url = "https://files.pythonhosted.org/packages/78/22/23b9c32d6580b2290c506de1a01a44a1874fdbeaa72895f9d57ed5542c21/psd_tools-1.26.1-cp312-cp312-win_arm64.whl", hash = "sha256:3b793a32af787c1574a25deb7cc143c7b7eae6de50914628158bfc08a736f950", size = 864962, upload-time = "2026-11-11T08:01:40.235Z" },
+    { url = "https://files.pythonhosted.org/packages/40/80/e67019f7c1030db82c796d8ba13ba2c3422986cf9b1397980498ed6d376c/psd_tools-1.26.1-cp313-abi3-macosx_10_13_x86_64.whl", hash = "sha256:53013672576e606e41885e0b42d0b6ad64018af13291e0459a7fd65fa3b1b2fb", size = 510083, upload-time = "2026-11-11T08:01:41.483Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/9e/f315d3114cb05478585af7d811ff56c2d2f1ef3642258590f9c3247e9bc5/psd_tools-1.26.1-cp313-abi3-macosx_11_0_arm64.whl", hash = "sha256:c5c9337672d3e31bb1ddbe4403197f6e8d831f1f10a5ed0e2138e519d147756c", size = 508982, upload-time = "2026-11-11T08:01:42.622Z" },
+    { url = "https://files.pythonhosted.org/packages/67/d5/186cdf17cc7e2b7a461a75d3f28ba9146cda9e2e2d2f3a9e9c5e8fe8a3f3/psd_tools-1.26.1-cp313-abi3-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a0def15201e528e613ca97030b665a57a0d09b6767692c629ab97009f716aeef", size = 844597, upload-time = "2026-11-11T08:01:43.95Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/a3/75ab4348097c563f806163ce117cde63c277b46da37391636b780f3799f3/psd_tools-1.26.1-cp313-abi3-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ea4cdf1c81c01400a5be42b224c879dc02c676871e84ddf530f42cb0f19cbbd6", size = 848318, upload-time = "2026-11-11T08:01:45.592Z" },
+    { url = "https://files.pythonhosted.org/packages/21/04/363b8ede90a31e93e8b81480839018c285f15c17d47b9184f548efd268de/psd_tools-1.26.1-cp313-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:089524793aed7c9daccd1fe648babde652375d6cd574e2b77ee1f9e65b741026", size = 1820679, upload-time = "2026-11-11T08:01:46.941Z" },
+    { url = "https://files.pythonhosted.org/packages/01/8a/a3f6684aebb2fa592905c198b695c20d8b578288509b8591775f054e868e/psd_tools-1.26.1-cp313-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:d4b238d44be89fa9f6358d8ae0ee63568b7034b0ac8e1305aa283c9b6f240c70", size = 1879116, upload-time = "2026-11-11T08:01:48.244Z" },
 ]
 
 [[package]]
