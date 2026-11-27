@@ -23,6 +23,7 @@ from tests.unit.character.drawings import (
     write_character,
 )
 from tests.unit.character.drawings import definition as document
+from tests.unit.generation.puppet.puppets import puppet, write_puppet
 
 
 def messages(error: CharacterError, store: Path) -> list[str]:
@@ -162,7 +163,37 @@ class LoadTest(CharacterTest):
                     name: directory / "layers" / f"{name}.svg"
                     for name in sorted(EVERY_LAYER, key=lambda name: f"{name}.svg")
                 },
+                puppet={},
             ),
+        )
+
+    def test_a_puppet_is_loaded_with_its_model(self) -> None:
+        directory = write_puppet(self.store, "mia")
+        character = load(self.store, "mia")
+        self.assertEqual(character.definition.kind, "puppet")
+        self.assertEqual(character.puppet, {"model.inp": directory / "puppet" / "model.inp"})
+
+    def test_puppet_files_are_checked_after_the_layers(self) -> None:
+        directory = write_puppet(self.store, "mia")
+        (directory / "layers" / "head.svg").unlink()
+        (directory / "puppet" / "model.inp").write_bytes(b"broken")
+        (directory / "puppet" / "notes.txt").write_text("todo", encoding="utf-8")
+        self.assertEqual(
+            self.failure("mia"),
+            [
+                "mia/layers/head.svg: is missing",
+                "mia/puppet/notes.txt: is not a file of a puppet: only model.inp and live2d.zip",
+                "mia/puppet/model.inp: is not a nijilive puppet: it does not start with TRNSRTS",
+            ],
+        )
+
+    def test_another_kind_of_character_holds_no_puppet(self) -> None:
+        directory = write_character(self.store, "max", document(), EVERY_LAYER)
+        (directory / "puppet").mkdir()
+        (directory / "puppet" / "model.inp").write_bytes(puppet())
+        self.assertEqual(
+            self.failure("max"),
+            ["max/puppet/model.inp: belongs only to a character of kind puppet"],
         )
 
     def test_an_id_that_is_not_an_id_is_refused_before_any_path_is_read(self) -> None:
