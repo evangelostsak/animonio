@@ -1816,7 +1816,13 @@ class RigCommandTest(unittest.TestCase):
                 "usage: animonio character rig [-h] --characters DIR --engines FILE ID "
             )
         )
-        self.assertIn("--engines FILE the engines file", described)
+        for line in (
+            "ID the character id",
+            "--characters DIR the directory that holds the characters",
+            "--engines FILE the engines file",
+        ):
+            with self.subTest(line=line):
+                self.assertIn(line, described)
 
     def test_a_puppet_is_rigged_from_the_command_line(self) -> None:
         self.write_engines()
