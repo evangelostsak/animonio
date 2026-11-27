@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from animonio.character import images, layers
 from animonio.character.errors import CharacterError, file_problem, located
+from animonio.generation.puppet import files as puppet
 from animonio.spec.character import Definition
 from animonio.spec.load import parse
 from animonio.spec.models import ID_PATTERN
@@ -27,6 +28,7 @@ class Character:
     directory: Path
     definition: Definition
     layers: dict[str, Path]
+    puppet: dict[str, Path]
 
 
 def definition(path: Path) -> Definition:
@@ -76,12 +78,14 @@ def load(store: Path, character_id: str) -> Character:
     path = directory / DEFINITION
     character = definition(path)
     found, problems = layers.find(directory, character.layer_format)
-    problems = located(path, anchor_problems(character)) + problems
+    rigged, misplaced = puppet.find(directory, character.kind)
+    problems = located(path, anchor_problems(character)) + problems + misplaced
     problems += [
         file_problem(layer, problem)
         for layer in found.values()
         for problem in image_problems(layer, character)
     ]
+    problems += puppet.problems(rigged)
     if problems:
         raise CharacterError(problems)
-    return Character(character_id, directory, character, found)
+    return Character(character_id, directory, character, found, rigged)
