@@ -9,7 +9,6 @@ from PIL import Image
 from animonio.character.errors import CharacterError, file_problem
 from animonio.character.load import NOT_AN_ID
 from animonio.generation.puppet.rig import (
-    STAMP,
     Rigged,
     archive,
     grown,
@@ -193,7 +192,7 @@ class Live2DTest(RigTest):
         self.assertEqual(
             [entry.filename for entry in entries], ["model.model3.json", "textures/000_tex.png"]
         )
-        self.assertEqual({entry.date_time for entry in entries}, {STAMP})
+        self.assertEqual({entry.date_time for entry in entries}, {(1980, 1, 1, 0, 0, 0)})
         self.assertEqual({entry.external_attr >> 16 for entry in entries}, {0o644})
         self.assertEqual({entry.compress_type for entry in entries}, {zipfile.ZIP_DEFLATED})
         first = path.read_bytes()
