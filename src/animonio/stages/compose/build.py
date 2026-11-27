@@ -179,8 +179,11 @@ def puppet_part(context: Context, spot: Spot, element: CharacterElement) -> Part
     data, images = model(rigged, ref)
     fps = context.video.fps
     start, end = window(element, spot.timed)
-    lines = {line.id: line for line in spot.timed.lines}
-    switches = [(lines[line].start, turn) for line, turn in element.turns.items()]
+    switches = [
+        (line.start, element.turns[line.id])
+        for line in spot.timed.lines
+        if line.id in element.turns
+    ]
     acting = Acting(
         spoken(context, spot, element),
         schedule(context.project.seed, spot.node, start, end, fps),
