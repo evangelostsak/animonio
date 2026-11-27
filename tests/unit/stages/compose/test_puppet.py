@@ -24,7 +24,7 @@ from animonio.stages.compose.puppet import (
 )
 from animonio.stages.compose.schedule import Schedule
 from animonio.stages.compose.tracks import Spoken
-from tests.unit.generation.puppet.puppets import inp, payload, puppet, texture, textures
+from tests.unit.generation.puppet.puppets import inp, part, payload, puppet, texture, textures
 
 TURNED = Turn(head_yaw=-10, body_roll=5)
 
@@ -73,6 +73,16 @@ class CropTest(unittest.TestCase):
         self.assertEqual(pixels(cut)[0], (1, 1))
         self.assertEqual(uvs, [1.0, 1.0, 1.0, 1.0])
 
+    def test_texture_points_beyond_the_texture_keep_its_nearest_pixel(self) -> None:
+        data = texture((4, 4), (0, 0, 1, 1), "#ff0000")
+        cut, uvs = crop(data, [-0.5, -0.5, -0.25, -0.25], "mia@v1")
+        self.assertEqual(pixels(cut), ((1, 1), [(255, 0, 0, 255)]))
+        self.assertEqual(uvs, [-2.0, -2.0, -1.0, -1.0])
+        data = texture((4, 4), (3, 3, 4, 4), "#0000ff")
+        cut, uvs = crop(data, [1.25, 1.5, 1.5, 1.25], "mia@v1")
+        self.assertEqual(pixels(cut), ((1, 1), [(0, 0, 255, 255)]))
+        self.assertEqual(uvs, [2.0, 3.0, 3.0, 2.0])
+
     def test_a_texture_that_is_no_image_is_refused(self) -> None:
         with self.assertRaises(ComposeError) as raised:
             crop(b"not a png", [0.0, 0.0], "mia@v1")
@@ -120,6 +130,22 @@ class FlattenTest(unittest.TestCase):
             [part.name for part, _ in drawn],
             ["24_face_base", "70_mouth", "52_eye_closed_l", "12_torso"],
         )
+
+    def test_the_children_of_a_part_come_right_after_it(self) -> None:
+        document = payload()
+        torso = document["nodes"]["children"][0]["children"][0]
+        torso["children"] = [part(9, "13_belt", (300.0, -400.0, 700.0, -350.0), 0, zsort=-1.0)]
+        _, drawn, indices = flatten(sample(document).root)
+        self.assertEqual(indices, {1: 0, 7: 1, 3: 2, 9: 3, 2: 4, 4: 5, 5: 6, 6: 7})
+        self.assertEqual(
+            [part.name for part, _ in drawn],
+            ["12_torso", "13_belt", "24_face_base", "52_eye_closed_l", "70_mouth"],
+        )
+
+    def test_a_disabled_root_draws_nothing(self) -> None:
+        document = payload()
+        document["nodes"]["enabled"] = False
+        self.assertEqual(flatten(sample(document).root), ([], [], {}))
 
     def test_disabled_nodes_and_their_children_are_left_out(self) -> None:
         document = payload()
@@ -301,7 +327,7 @@ class TrackTest(unittest.TestCase):
         self.assertEqual([ease(0.0), ease(0.25), ease(0.5), ease(1.0)], [0.0, 0.15625, 0.5, 1.0])
 
     def test_the_puppet_eases_to_each_turn_over_four_tenths_of_a_second(self) -> None:
-        switches = [(40, Turn()), (20, TURNED)]
+        switches = [(20, TURNED), (40, Turn())]
         keys = turning(Turn(head_yaw=10), switches, 10)
         self.assertEqual(
             keys["ParamAngleX"],
