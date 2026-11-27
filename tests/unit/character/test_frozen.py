@@ -9,6 +9,7 @@ from animonio.character.frozen import load_version, read_manifest, verify
 from animonio.character.load import load
 from animonio.spec.problems import Problem
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.generation.puppet.puppets import write_puppet
 
 
 class FrozenTest(unittest.TestCase):
@@ -134,6 +135,14 @@ class LoadVersionTest(FrozenTest):
             character.layers,
             {name: self.version / "layers" / f"{name}.svg" for name in EVERY_LAYER},
         )
+
+    def test_a_frozen_puppet_is_loaded_with_its_own_model(self) -> None:
+        directory = write_puppet(self.store, "mia")
+        freeze(load(self.store, "mia"))
+        (directory / "puppet" / "model.inp").write_bytes(b"changed")
+        character = load_version(self.store, "mia@v1")
+        self.assertEqual(character.puppet, {"model.inp": directory / "v1" / "puppet" / "model.inp"})
+        self.assertEqual(verify(self.store, "mia@v1"), [])
 
     def test_a_version_that_fails_verification_is_not_loaded(self) -> None:
         self.writable("layers/head.svg").write_bytes(b"<svg/>")
