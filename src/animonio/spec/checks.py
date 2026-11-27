@@ -42,6 +42,8 @@ def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]
             )
             for switch in element.poses:
                 problems += unknown(f"{at}.poses.{switch}", "line", switch, order)
+            for switch in element.turns:
+                problems += unknown(f"{at}.turns.{switch}", "line", switch, order)
         if isinstance(element, ImageElement):
             problems += unknown(f"{at}.asset", "asset", element.asset, project.assets)
         problems += animations(at, element.enter, element.exit)
