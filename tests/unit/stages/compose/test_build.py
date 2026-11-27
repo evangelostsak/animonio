@@ -7,6 +7,7 @@ from typing import Any
 from animonio.character.freeze import freeze
 from animonio.character.layers import REQUIRED
 from animonio.character.load import load as load_character
+from animonio.generation.puppet.model import parse
 from animonio.spec.models import TextElement
 from animonio.stages.compose.build import (
     COMPOSITION,
@@ -20,9 +21,12 @@ from animonio.stages.compose.build import (
     window,
 )
 from animonio.stages.compose.inputs import ComposeError
+from animonio.stages.compose.puppet import blinking, model
+from animonio.stages.compose.schedule import schedule
 from animonio.stages.compose.tracks import Video
 from animonio.stages.timeline.layout import LineTime, SceneTime, TimelineError
 from tests.unit.character.drawings import definition, write_character
+from tests.unit.generation.puppet.puppets import puppet, write_puppet
 from tests.unit.stages.compose.studio import LOGO, PAPER, Studio, document
 
 GOLDEN = "f44f1f575edd7e4e305581e92345c7290aa5b1c5285f5ef577598dbf7c6f7122"
@@ -349,6 +353,100 @@ class CharacterTest(ComposeTest):
         self.assertEqual(
             self.failure(document()),
             f"line intro-1: no mouth cues at {cues}; run animonio lipsync first",
+        )
+
+
+class PuppetTest(ComposeTest):
+    def setUp(self) -> None:
+        super().setUp()
+        write_puppet(self.studio.characters, "mia")
+        freeze(load_character(self.studio.characters, "mia"))
+
+    def rigged(self, **fields: object) -> dict[str, Any]:
+        value = document()
+        value["characters"]["max"]["ref"] = "mia@v1"
+        element = value["scenes"][0]["elements"][0]
+        del element["pose"], element["poses"]
+        element.update(fields)
+        return value
+
+    def test_a_puppet_is_drawn_on_a_canvas_from_its_converted_model(self) -> None:
+        self.compose(self.rigged())
+        directory = self.studio.work / COMPOSITION
+        folder = directory / "characters/mia/v1/puppet"
+        data, images = model(parse(puppet()), "mia@v1")
+        self.assertEqual(json.loads((folder / "model.json").read_bytes()), data)
+        self.assertEqual(
+            [(folder / f"textures/{number}.png").read_bytes() for number in range(4)], images
+        )
+        self.assertFalse((folder / "textures/4.png").exists())
+        for name in ("pixi/pixi.min.js", "pixi/mit.txt"):
+            with self.subTest(name=name):
+                self.assertEqual((directory / name).read_bytes(), (STATIC / name).read_bytes())
+        self.assertIn(
+            '<div id="element-intro-0" class="element character" style="left: 30%; top: 60%">'
+            '<canvas class="puppet" width="64" height="96"></canvas></div>',
+            self.page(),
+        )
+        self.assertIn(
+            '<script src="pixi/pixi.min.js"></script><script src="player.js"></script>',
+            self.page(),
+        )
+
+    def test_the_puppet_track_drives_the_parameters_its_model_has(self) -> None:
+        self.compose(self.rigged(turn={"head_roll": 6}, turns={"intro-2": {}}))
+        node = self.nodes()["element-intro-0"]
+        self.assertEqual(node["motion"][4], [4, REST])
+        timing = schedule(3, "element-intro-0", 0, 60, 10)
+        self.assertEqual(
+            node["puppet"],
+            {
+                "model": "characters/mia/v1/puppet/model.json",
+                "params": {
+                    "ParamMouthOpenY": [[0, 0.0], [9, 0.2], [16, 0.1], [24, 0.0]],
+                    "ParamEyeLOpen": [list(key) for key in blinking(timing)["ParamEyeLOpen"]],
+                    "ParamAngleZ": [[0, 6.0], [28, 5.0625], [29, 3.0], [30, 0.9375], [31, 0.0]],
+                },
+            },
+        )
+        self.assertNotIn("slots", node)
+
+    def test_only_a_puppet_turns(self) -> None:
+        cases: list[dict[str, Any]] = [{"turn": {"head_yaw": 5}}, {"turns": {"intro-2": {}}}]
+        for fields in cases:
+            value = document()
+            value["scenes"][0]["elements"][0].update(fields)
+            with self.subTest(fields=fields):
+                self.assertEqual(
+                    self.failure(value),
+                    "scenes[0].elements[0].turn: max@v1 is a recipe character, "
+                    "and only a puppet turns",
+                )
+        value = document()
+        value["scenes"][0]["elements"][0]["turn"] = {"head_yaw": 0}
+        self.compose(value)
+
+    def test_a_puppet_turns_instead_of_switching_poses(self) -> None:
+        for fields in ({"pose": "wave"}, {"poses": {"intro-2": None}}):
+            with self.subTest(fields=fields):
+                self.assertEqual(
+                    self.failure(self.rigged(**fields)),
+                    "scenes[0].elements[0].pose: mia@v1 is a puppet, "
+                    "which turns instead of switching poses",
+                )
+
+    def test_a_frozen_puppet_animonio_cannot_draw_is_reported(self) -> None:
+        character = load_character(self.studio.characters, "mia")
+        broken = puppet().replace(b'"Normal"', b'"Screen"', 1)
+        character.puppet["model.inp"].write_bytes(broken)
+        version = freeze(character)
+        model_file = version / "puppet" / "model.inp"
+        value = self.rigged()
+        value["characters"]["max"]["ref"] = "mia@v2"
+        self.assertEqual(
+            self.failure(value),
+            f"scenes[0].elements[0].character: {model_file} part '12_torso' blends with Screen, "
+            "but animonio draws only Normal",
         )
 
 
