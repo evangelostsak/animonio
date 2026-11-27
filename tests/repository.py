@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CACHE_HOSTS = ROOT / "cache" / "hosts.txt"
 SYSTEM_CERTIFICATES = "/etc/ssl/certs/ca-certificates.crt"
+# Exception: a vendored bundle stays byte for byte the release it pins, so the text rules skip it.
+VENDORED = {
+    ROOT / "src" / "animonio" / "stages" / "compose" / "static" / "pixi" / "pixi.min.js": (
+        "a2c8ff6d25df3c712e87c7e4a2ddd9e2e2387e2fba01ee9f26d935ed183c0a3b",
+        "PixiJS - v8.23.0",
+    )
+}
 PINNED_ACTION = re.compile(
     r"^(?P<repo>[\w.-]+/[\w.-]+)(?P<path>/[\w./-]+)?@(?P<sha>[0-9a-f]{40}) # (?P<tag>v[\w.-]+)$"
 )
