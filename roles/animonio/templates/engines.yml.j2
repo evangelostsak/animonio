@@ -13,3 +13,4 @@ generation: {url: {{ animonio_comfyui_url }}, timeout: {{ animonio_comfyui_timeo
 {% if animonio_llm_enabled %}
 assistant: {url: {{ animonio_llm_url }}, model: {{ animonio_llm_model }}, timeout: {{ animonio_llm_timeout }}, retries: {{ animonio_llm_retries }}}
 {% endif %}
+cubism: {{ animonio_cubism_enabled | to_json }}
