@@ -26,7 +26,7 @@ from animonio.stages.compose.schedule import schedule
 from animonio.stages.compose.tracks import Video
 from animonio.stages.timeline.layout import LineTime, SceneTime, TimelineError
 from tests.unit.character.drawings import definition, write_character
-from tests.unit.generation.puppet.puppets import puppet, write_puppet
+from tests.unit.generation.puppet.puppets import inp, payload, puppet, textures, write_puppet
 from tests.unit.stages.compose.studio import LOGO, PAPER, Studio, document
 
 GOLDEN = "f44f1f575edd7e4e305581e92345c7290aa5b1c5285f5ef577598dbf7c6f7122"
@@ -375,7 +375,9 @@ class PuppetTest(ComposeTest):
         directory = self.studio.work / COMPOSITION
         folder = directory / "characters/mia/v1/puppet"
         data, images = model(parse(puppet()), "mia@v1")
-        self.assertEqual(json.loads((folder / "model.json").read_bytes()), data)
+        self.assertEqual(
+            (folder / "model.json").read_bytes(), json.dumps(data, separators=(",", ":")).encode()
+        )
         self.assertEqual(
             [(folder / f"textures/{number}.png").read_bytes() for number in range(4)], images
         )
@@ -396,7 +398,17 @@ class PuppetTest(ComposeTest):
     def test_the_puppet_track_drives_the_parameters_its_model_has(self) -> None:
         self.compose(self.rigged(turn={"head_roll": 6}, turns={"intro-2": {}}))
         node = self.nodes()["element-intro-0"]
-        self.assertEqual(node["motion"][4], [4, REST])
+        self.assertEqual(
+            node["motion"],
+            [
+                [0, [1.0, -32.77, 0.0, 1.0]],
+                [1, [1.0, -13.82, 0.0, 1.0]],
+                [2, [1.0, -4.1, 0.0, 1.0]],
+                [3, [1.0, -0.51, 0.0, 1.0]],
+                [4, REST],
+                *faded(40, 60)[6:],
+            ],
+        )
         timing = schedule(3, "element-intro-0", 0, 60, 10)
         self.assertEqual(
             node["puppet"],
@@ -447,6 +459,18 @@ class PuppetTest(ComposeTest):
             self.failure(value),
             f"scenes[0].elements[0].character: {model_file} part '12_torso' blends with Screen, "
             "but animonio draws only Normal",
+        )
+
+    def test_a_frozen_puppet_with_a_broken_texture_names_its_version(self) -> None:
+        character = load_character(self.studio.characters, "mia")
+        broken = inp(payload(), [b"not a png", *textures()[1:]])
+        character.puppet["model.inp"].write_bytes(broken)
+        freeze(character)
+        value = self.rigged()
+        value["characters"]["max"]["ref"] = "mia@v2"
+        self.assertEqual(
+            self.failure(value),
+            "mia@v2 has a texture that is no PNG image; run animonio character rig again",
         )
 
 
