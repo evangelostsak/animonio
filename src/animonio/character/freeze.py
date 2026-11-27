@@ -44,7 +44,11 @@ def freeze(character: Character) -> Path:
     number = max(versions(character.directory), default=0) + 1
     target = character.directory / f"v{number}"
     target.mkdir()
-    sources = [character.directory / DEFINITION, *character.layers.values()]
+    sources = [
+        character.directory / DEFINITION,
+        *character.layers.values(),
+        *character.puppet.values(),
+    ]
     files = {
         path.relative_to(character.directory).as_posix(): copy(
             path, target / path.relative_to(character.directory)
