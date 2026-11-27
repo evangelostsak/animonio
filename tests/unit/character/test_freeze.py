@@ -11,6 +11,7 @@ from animonio.character.freeze import MANIFEST, READ_ONLY, copy, digest, freeze,
 from animonio.character.load import load
 from animonio.spec.character import Manifest
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.generation.puppet.puppets import write_puppet
 
 PROVENANCE = {"models": [{"name": "flux2-klein", "version": "4b"}], "seeds": [7], "workflows": {}}
 
@@ -99,6 +100,15 @@ class FreezeVersionTest(FreezeTest):
                 },
             ),
         )
+
+    def test_a_puppet_is_frozen_with_its_model(self) -> None:
+        directory = write_puppet(self.store, "mia")
+        target = freeze(load(self.store, "mia"))
+        model = target / "puppet" / "model.inp"
+        self.assertEqual(model.read_bytes(), (directory / "puppet" / "model.inp").read_bytes())
+        self.assertEqual(mode(model), READ_ONLY)
+        manifest = Manifest.model_validate(yaml.safe_load((target / MANIFEST).read_text()))
+        self.assertEqual(manifest.files["puppet/model.inp"], digest(model.read_bytes()))
 
     def test_each_freeze_stores_the_next_version_without_earlier_ones(self) -> None:
         directory = write_character(self.store, "max", definition(), EVERY_LAYER)
