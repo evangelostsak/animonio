@@ -4,7 +4,15 @@ from pathlib import Path
 from typing import Any
 
 from animonio.generation.puppet.model import MAGIC, PuppetError, parse, read
-from tests.unit.generation.puppet.puppets import QUAD, inp, payload, puppet, textures
+from tests.unit.generation.puppet.puppets import (
+    QUAD,
+    binding,
+    inp,
+    payload,
+    puppet,
+    still,
+    textures,
+)
 
 
 def named(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -57,6 +65,15 @@ class ContainerTest(unittest.TestCase):
         self.assertEqual(
             refusal(data),
             "has no texture section after its puppet; run animonio character rig again",
+        )
+
+    def test_the_texture_count_may_end_the_file(self) -> None:
+        self.assertEqual(
+            refusal(inp(payload(), [])),
+            "part '12_torso' names a texture that the puppet does not hold; "
+            "part '24_face_base' names a texture that the puppet does not hold; "
+            "part '70_mouth' names a texture that the puppet does not hold; "
+            "part '52_eye_closed_l' names a texture that the puppet does not hold",
         )
 
     def test_every_texture_is_a_png(self) -> None:
@@ -135,13 +152,20 @@ class PayloadTest(unittest.TestCase):
         )
 
     def test_axis_points_rise_within_0_and_1_over_a_range(self) -> None:
-        for axis in ([], [0.5, 0.0], [-0.1, 1.0], [0.0, 1.5]):
+        for axis in (
+            [],
+            [0.5, 0.0],
+            [-0.1, 1.0],
+            [0.0, 1.5],
+            [0.0, 0.5, 1.5],
+            [0.0, 0.5, 0.5, 1.0],
+        ):
             document = payload()
             parameters(document)["ParamHairFront"]["axis_points"][0] = axis
             with self.subTest(axis=axis):
                 self.assertEqual(
                     self.refused(document),
-                    "parameter 'ParamHairFront' has axis points outside 0 to 1 or out of order",
+                    "parameter 'ParamHairFront' has axis points outside 0 to 1 or not rising",
                 )
         document = payload()
         parameters(document)["ParamHairFront"]["max"] = [-1.0, 0.0]
@@ -150,17 +174,25 @@ class PayloadTest(unittest.TestCase):
             "parameter 'ParamHairFront' has no range between its minimum and maximum",
         )
 
+    def test_only_the_first_number_of_a_range_counts(self) -> None:
+        document = payload()
+        parameters(document)["ParamHairFront"] |= {"min": [-1.0, 2.0], "max": [1.0, 2.0]}
+        hair = parse(inp(document, textures())).parameters[3]
+        self.assertEqual((hair.min, hair.max), ((-1.0, 2.0), (1.0, 2.0)))
+
     def test_bindings_drive_drawn_nodes_that_can_take_them(self) -> None:
         document = payload()
         bound = parameters(document)
         bound["ParamMouthOpenY"]["bindings"][0]["node"] = 42
         bound["ParamAngleZ"]["bindings"][0]["node"] = 8
         bound["ParamEyeLOpen"]["bindings"][0]["node"] = 2
+        bound["ParamHairFront"]["bindings"] = [binding(7, "deform", [still(4)] * 3)]
         self.assertEqual(
             self.refused(document),
             "parameter 'ParamMouthOpenY' binds deform of node 42, which is not drawn; "
             "parameter 'ParamAngleZ' binds transform.r.z of node 8, which is not drawn; "
-            "parameter 'ParamEyeLOpen' binds opacity of 'head', which is not a part",
+            "parameter 'ParamEyeLOpen' binds opacity of 'head', which is not a part; "
+            "parameter 'ParamHairFront' binds deform of 'body', which is not a part",
         )
 
     def test_bindings_hold_a_set_value_per_axis_point(self) -> None:
