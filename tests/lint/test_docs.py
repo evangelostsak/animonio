@@ -8,6 +8,7 @@ import yaml
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
+from animonio.generation.puppet import brief as puppet
 from animonio.spec import character, checks, engines, generation, models, recipe, workflow
 from tests.repository import ROOT, files_with_suffix, relative
 
@@ -42,6 +43,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Lines": models.Line,
         "Common Element Fields": models.Placement,
         "Character Elements": models.CharacterElement,
+        "Turns": models.Turn,
         "Image Elements": models.ImageElement,
         "Text Elements": models.TextElement,
     },
@@ -67,6 +69,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Boxes": generation.Box,
         "Recipe Suggestion": recipe.RecipeSuggestion,
         "Generation Suggestion": generation.GenerationSuggestion,
+        "Puppet Brief": puppet.Brief,
     },
     SPEECH: {
         "Engines": engines.Engines,
@@ -284,6 +287,11 @@ class FormatReferenceTest(unittest.TestCase):
             ),
             [],
         )
+
+    def test_the_puppet_example_is_a_valid_brief_that_sets_every_field(self) -> None:
+        parsed = puppet.Brief.model_validate(example(CHARACTER_FORMAT, "Puppet Example"))
+        tables = TABLES[CHARACTER_FORMAT]
+        self.assertEqual(unset_fields(parsed, {"Puppet Brief": tables["Puppet Brief"]}), [])
 
     def test_the_suggestion_example_is_a_valid_recipe_suggestion_that_sets_every_field(
         self,
