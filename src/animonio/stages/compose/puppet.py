@@ -3,10 +3,11 @@ from __future__ import annotations
 import io
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from PIL import Image, UnidentifiedImageError
 
+from animonio.generation import cutout
 from animonio.generation.puppet.model import (
     EYES,
     MOUTH_FORM,
@@ -54,36 +55,34 @@ def rounded(values: Iterable[float], places: int) -> list[float]:
 def crop(data: bytes, uvs: Sequence[float], where: str) -> tuple[bytes, list[float]]:
     try:
         with Image.open(io.BytesIO(data)) as image:
-            picture = image.convert("RGBA")
+            picture = image.copy()
     except (OSError, UnidentifiedImageError):
         message = f"{where} has a texture that is no PNG image; run animonio character rig again"
         raise ComposeError(message) from None
     width, height = picture.size
     us = [u * width for u in uvs[0::2]]
     vs = [v * height for v in uvs[1::2]]
-    left = max(0, math.floor(min(us)) - 1)
-    top = max(0, math.floor(min(vs)) - 1)
-    right = min(width, max(math.ceil(max(us)) + 1, left + 1))
-    bottom = min(height, max(math.ceil(max(vs)) + 1, top + 1))
-    output = io.BytesIO()
-    picture.crop((left, top, right, bottom)).save(output, format="PNG")
-    mapped = [
-        value
-        for u, v in zip(us, vs, strict=True)
-        for value in ((u - left) / (right - left), (v - top) / (bottom - top))
-    ]
-    return output.getvalue(), rounded(mapped, UV_PLACES)
+    left = min(max(math.floor(min(us)) - 1, 0), width - 1)
+    top = min(max(math.floor(min(vs)) - 1, 0), height - 1)
+    right = max(min(math.ceil(max(us)) + 1, width), left + 1)
+    bottom = max(min(math.ceil(max(vs)) + 1, height), top + 1)
+    mapped = list(uvs)
+    mapped[0::2] = [(u - left) / (right - left) for u in us]
+    mapped[1::2] = [(v - top) / (bottom - top) for v in vs]
+    return cutout.encode(picture.crop((left, top, right, bottom))), rounded(mapped, UV_PLACES)
+
+
+def shown(node: Element) -> TypeGuard[Node | Part]:
+    return not isinstance(node, Physics) and node.enabled
 
 
 def flatten(root: Node) -> tuple[list[Data], list[tuple[Part, int]], dict[int, int]]:
     nodes: list[Data] = []
     found: list[tuple[float, int, Part, int]] = []
     indices: dict[int, int] = {}
-    pending: list[tuple[Element, int, float]] = [(root, -1, 0.0)]
+    pending: list[tuple[Node | Part, int, float]] = [(root, -1, root.zsort)] if shown(root) else []
     while pending:
-        node, parent, depth = pending.pop(0)
-        if isinstance(node, Physics) or not node.enabled:
-            continue
+        node, parent, z = pending.pop(0)
         index = len(nodes)
         indices[node.uuid] = index
         transform = node.transform
@@ -95,10 +94,9 @@ def flatten(root: Node) -> tuple[list[Data], list[tuple[Part, int]], dict[int, i
                 "scale": rounded(transform.scale, VALUE_PLACES),
             }
         )
-        z = depth + node.zsort
         if isinstance(node, Part):
             found.append((z, len(found), node, index))
-        pending[0:0] = [(child, index, z) for child in node.children]
+        pending[0:0] = [(child, index, z + child.zsort) for child in node.children if shown(child)]
     drawn = [
         (part, index) for _, _, part, index in sorted(found, key=lambda item: (-item[0], item[1]))
     ]
@@ -106,7 +104,7 @@ def flatten(root: Node) -> tuple[list[Data], list[tuple[Part, int]], dict[int, i
 
 
 def binding(item: Binding, parts: dict[int, int], nodes: dict[int, int]) -> Data | None:
-    cells = [column[0] for column in item.values]
+    cells: list[Any] = [column[0] for column in item.values]
     if item.param_name in {"deform", "opacity"}:
         if item.node not in parts:
             return None
@@ -117,11 +115,10 @@ def binding(item: Binding, parts: dict[int, int], nodes: dict[int, int]) -> Data
         return None
     if item.param_name == "deform":
         values: list[list[float]] | list[float] = [
-            rounded((value for pair in cast("list[list[float]]", cell) for value in pair), PLACES)
-            for cell in cells
+            rounded((value for pair in cell for value in pair), PLACES) for cell in cells
         ]
     else:
-        values = rounded(cast("list[float]", cells), VALUE_PLACES)
+        values = rounded(cells, VALUE_PLACES)
     return {"target": target, "kind": item.param_name.removeprefix("transform."), "values": values}
 
 
@@ -194,7 +191,7 @@ def turning(first: Turn, switches: Iterable[tuple[int, Turn]], fps: int) -> dict
     span = max(1, round(TURN_SECONDS * fps))
     keys = {name: [(0, float(getattr(first, field)))] for field, name in ANGLES.items()}
     current = first
-    for frame, turn in sorted(switches, key=lambda switch: switch[0]):
+    for frame, turn in switches:
         for field, name in ANGLES.items():
             start, end = getattr(current, field), getattr(turn, field)
             keys[name] += [
