@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 BRIEF = "puppet.yml"
 SPLIT = "split"
 NAME = "model"
-STAMP = (1980, 1, 1, 0, 0, 0)
 EYE_ROLES = frozenset({"eye_l", "eye_r", "eye_white_l", "eye_white_r", "pupil_l", "pupil_r"})
 MOUTH_ROLES = frozenset({"mouth"})
 SHUT_EYES = frozenset({"eye_closed_l", "eye_closed_r"})
@@ -67,20 +66,22 @@ def square(image: Image.Image, side: int) -> Image.Image:
     return canvas
 
 
-def split(source: Path, target: Path, scratch: Path) -> tuple[int, frozenset[str]]:
+def split(source: Path, target: Path) -> tuple[int, frozenset[str]]:
     if not source.is_file():
         message = "is missing; save the character's layers there as a layered PSD"
         raise CharacterError([file_problem(source, message)])
-    try:
-        stack = from_psd(source, scratch)
-    except (OSError, ValueError, AssertionError) as error:
-        raise CharacterError([file_problem(source, f"is not a layered PSD: {error}")]) from None
-    side = max(stack.canvas_width, stack.canvas_height)
-    target.mkdir()
-    names = frozenset(Path(layer.texture_path).name for layer in stack.layers)
-    for layer in stack.layers:
-        with Image.open(layer.texture_path) as image:
-            square(image.convert("RGBA"), side).save(target / Path(layer.texture_path).name)
+    with tempfile.TemporaryDirectory() as scratch:
+        try:
+            stack = from_psd(source, Path(scratch))
+        except (OSError, ValueError, AssertionError) as error:
+            problem = file_problem(source, f"is not a layered PSD: {error}")
+            raise CharacterError([problem]) from None
+        side = max(stack.canvas_width, stack.canvas_height)
+        target.mkdir()
+        names = frozenset(Path(layer.texture_path).name for layer in stack.layers)
+        for layer in stack.layers:
+            with Image.open(layer.texture_path) as image:
+                square(image, side).save(target / Path(layer.texture_path).name)
     return side, names
 
 
@@ -131,7 +132,7 @@ def body(target: Path, side: int) -> Image.Image:
     composite = cutout.blank((side, side))
     for path in sorted(target.glob("*.png")):
         with Image.open(path) as image:
-            composite = Image.alpha_composite(composite, image.convert("RGBA"))
+            composite = Image.alpha_composite(composite, image)
     return cutout.cleared(composite)
 
 
@@ -182,9 +183,9 @@ def contract(drawing: Drawing, rest: Image.Image, found: Regions) -> dict[str, I
 
 
 def archive(source: Path, target: Path) -> None:
-    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+    with zipfile.ZipFile(target, "w") as bundle:
         for path in sorted(path for path in source.rglob("*") if path.is_file()):
-            entry = zipfile.ZipInfo(path.relative_to(source).as_posix(), date_time=STAMP)
+            entry = zipfile.ZipInfo(path.relative_to(source).as_posix())
             entry.compress_type = zipfile.ZIP_DEFLATED
             entry.external_attr = 0o644 << 16
             bundle.writestr(entry, path.read_bytes())
@@ -202,7 +203,7 @@ def rig(store: Path, character_id: str, *, cubism: bool, rigger: Rigger) -> Rigg
     source = directory / brief.layers
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
-        side, originals = split(source, work / SPLIT, work / "psd")
+        side, originals = split(source, work / SPLIT)
         found = regions(work / SPLIT, source)
         rest = body(work / SPLIT, side)
         made = rigger.convert(work / SPLIT, work / "rig", name=NAME, live2d=cubism)
@@ -212,10 +213,11 @@ def rig(store: Path, character_id: str, *, cubism: bool, rigger: Rigger) -> Rigg
         if cubism:
             archive(work / "rig" / f"{NAME}_live2d", staged / LIVE2D)
         layers = work / LAYERS
+        layers.mkdir()
         drawing = Drawing(work / SPLIT, originals, made.rig, side, rigger.render)
         for name, image in contract(drawing, rest, found).items():
             path = layers / f"{name}.png"
-            path.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(exist_ok=True)
             path.write_bytes(cutout.encode(image))
         warnings = tuple(made.qa.reasons)
         for name in (SPLIT, FOLDER, LAYERS):
