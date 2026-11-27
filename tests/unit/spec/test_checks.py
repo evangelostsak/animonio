@@ -182,6 +182,16 @@ class ReferencesTest(unittest.TestCase):
             ],
         )
 
+    def test_turns_name_lines_of_the_scene(self) -> None:
+        document = with_scene(
+            elements=[{"type": "character", "character": "max", "turns": {"l01": {}, "l07": {}}}]
+        )
+        document["characters"] = {"max": {"ref": "max@v1", "voice": "narrator"}}
+        self.assertEqual(
+            messages(references(project(document))),
+            ["scenes[0].elements[0].turns.l07: unknown line 'l07', expected one of: l01"],
+        )
+
     def test_animations_name_the_motion_library(self) -> None:
         enters = "enter animation {}, expected one of: fade-in, pop-in, rise, slide-in-left, "
         enters += "slide-in-right"
