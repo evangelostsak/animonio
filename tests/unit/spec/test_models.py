@@ -4,6 +4,7 @@ import unittest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
 from animonio.spec.models import (
     CHARACTER_REF_PATTERN,
@@ -18,6 +19,7 @@ from animonio.spec.models import (
     Speech,
     TextElement,
     Timeline,
+    Turn,
     Verification,
 )
 from tests.unit.spec.documents import errors, minimal, with_line, with_scene
@@ -478,6 +480,57 @@ class ElementTest(unittest.TestCase):
                 ),
             ],
         )
+
+    def test_a_character_faces_the_viewer_until_it_turns_by_line_id(self) -> None:
+        turns = {"l01": {"head_yaw": 20}, "l02": {}}
+        element = (
+            Project.model_validate(
+                with_element({"type": "character", "character": "max", "turns": turns})
+            )
+            .scenes[0]
+            .elements[0]
+        )
+        self.assertEqual(
+            element,
+            CharacterElement(
+                type="character",
+                character="max",
+                turn=Turn(head_yaw=0, head_pitch=0, head_roll=0, body_yaw=0, body_pitch=0),
+                turns={"l01": Turn(head_yaw=20.0), "l02": Turn(body_roll=0)},
+            ),
+        )
+
+    def test_the_head_turns_up_to_30_degrees_and_the_body_up_to_10(self) -> None:
+        limits = {"head_yaw": 30, "head_pitch": -30, "head_roll": 30.0}
+        limits |= {"body_yaw": -10, "body_pitch": 10.0, "body_roll": -10}
+        self.assertEqual(Turn.model_validate(limits), Turn(**limits))
+        beyond = {"head_yaw": 30.5, "head_pitch": -31, "head_roll": 45}
+        beyond |= {"body_yaw": -10.5, "body_pitch": 11, "body_roll": 20}
+        self.assertEqual(
+            [(error["loc"], error["type"]) for error in self.validation_errors(Turn, beyond)],
+            [
+                (("head_yaw",), "less_than_equal"),
+                (("head_pitch",), "greater_than_equal"),
+                (("head_roll",), "less_than_equal"),
+                (("body_yaw",), "greater_than_equal"),
+                (("body_pitch",), "less_than_equal"),
+                (("body_roll",), "less_than_equal"),
+            ],
+        )
+        self.assertEqual(
+            errors(with_element({"type": "character", "character": "max", "turns": {"L1": {}}})),
+            [
+                (
+                    ("scenes", 0, "elements", 0, "character", "turns", "L1", "[key]"),
+                    "string_pattern_mismatch",
+                )
+            ],
+        )
+
+    def validation_errors(self, model: type[Turn], document: object) -> list[ErrorDetails]:
+        with self.assertRaises(ValidationError) as caught:
+            model.model_validate(document)
+        return caught.exception.errors()
 
     def test_position_is_a_fraction_of_the_frame(self) -> None:
         self.assertEqual(errors(with_element({"type": "text", "text": "a", "x": 0, "y": 1})), [])
