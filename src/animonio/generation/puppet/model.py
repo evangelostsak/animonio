@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -220,24 +221,23 @@ def value_problems(
     if not all(flag for column in binding.isSet for flag in column):
         return [f"{where} leaves keyforms of {target.name!r} unset, which animonio cannot draw"]
     cells = [column[0] for column in binding.values]
-    if binding.param_name != "deform":
-        if all(number(cell) for cell in cells):
+    if isinstance(target, Part) and binding.param_name == "deform":
+        if all(offsets(cell, len(target.mesh.verts)) for cell in cells):
             return []
-        return [f"{where} binds {binding.param_name} of {target.name!r} to a non-number"]
-    vertices = len(target.mesh.verts) // PAIR if isinstance(target, Part) else 0
-    if all(offsets(cell, vertices) for cell in cells):
+        return [f"{where} moves another number of vertices than {target.name!r} has"]
+    if all(number(cell) for cell in cells):
         return []
-    return [f"{where} moves another number of vertices than {target.name!r} has"]
+    return [f"{where} binds {binding.param_name} of {target.name!r} to a non-number"]
 
 
 def number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
-def offsets(cell: object, vertices: int) -> bool:
+def offsets(cell: object, numbers: int) -> bool:
     return (
         isinstance(cell, list)
-        and len(cell) == vertices
+        and len(cell) * PAIR == numbers
         and all(
             isinstance(pair, list) and len(pair) == PAIR and all(map(number, pair)) for pair in cell
         )
@@ -246,8 +246,8 @@ def offsets(cell: object, vertices: int) -> bool:
 
 def parameter_problems(parameter: Parameter, nodes: dict[int, Element]) -> list[str]:
     axis = parameter.axis_points[0]
-    if not axis or axis != sorted(axis) or not 0 <= axis[0] <= axis[-1] <= 1:
-        return [f"parameter {parameter.name!r} has axis points outside 0 to 1 or out of order"]
+    if not axis or axis[0] < 0 or axis[-1] > 1 or any(b <= a for a, b in pairwise(axis)):
+        return [f"parameter {parameter.name!r} has axis points outside 0 to 1 or not rising"]
     if parameter.max[0] <= parameter.min[0]:
         return [f"parameter {parameter.name!r} has no range between its minimum and maximum"]
     return [
