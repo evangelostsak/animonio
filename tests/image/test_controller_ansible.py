@@ -25,6 +25,7 @@ INVENTORY = """animonio_servers:
       animonio_image_archive: /workspace/build/images/app.tar
       animonio_comfyui_models: []
       animonio_llm_enabled: false
+      animonio_cubism_enabled: false
 """
 ROLE_TASKS_PLAYBOOK = """- name: Run tasks of the animonio role
   hosts: localhost

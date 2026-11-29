@@ -44,6 +44,7 @@ GROUP_VARS = {
     "animonio_gpu": False,
     "animonio_comfyui_models": [],
     "animonio_llm_enabled": False,
+    "animonio_cubism_enabled": False,
     "docker_version": "29.9.2",
     "docker_compose_version": "5.6.1",
     "docker_log_max_size": "10m",

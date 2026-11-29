@@ -21,6 +21,12 @@ argument_specs:
         description: >-
           Whether the stack runs the llm service, Ollama with Qwen3 4B on the CPU, which animonio character describe
           asks for suggestions; only then does the role download the model.
+      animonio_cubism_enabled:
+        type: bool
+        required: true
+        description: >-
+          Whether the owner accepted Live2D's license for its Cubism runtime, so animonio character rig also writes
+          every puppet as Live2D model JSON; the worker's engines file carries it as cubism.
       animonio_download_cache:
         type: dict
         required: true

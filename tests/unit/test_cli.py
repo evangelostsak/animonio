@@ -46,6 +46,8 @@ from tests.unit.character.kit import write_recipe as write_document
 from tests.unit.generation.fakes import PROMPT_ID, FakeComfyUI, event, history, image, succeeded
 from tests.unit.generation.fakes import Reply as ComfyReply
 from tests.unit.generation.painter import Painter
+from tests.unit.generation.puppet.rigging import PARTS as RIG_PARTS
+from tests.unit.generation.puppet.rigging import FakeRigger, layered, write_brief
 from tests.unit.generation.test_studio import WORKFLOWS
 from tests.unit.spec.test_generation import brief
 from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
@@ -1778,6 +1780,96 @@ class StudioCommandTest(unittest.TestCase):
         code, _, stderr = self.command("pick", "max", "0")
         self.assertEqual(code, 2)
         self.assertIn("argument CANDIDATE: '0' is not a whole number above 0", stderr)
+
+
+class RigCommandTest(unittest.TestCase):
+    root: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.store = self.root / "characters"
+        self.directory = write_brief(self.store, "mia")
+        layered(self.directory / "mia.psd", (64, 96), RIG_PARTS)
+        self.engines = self.root / "engines.yml"
+        self.rigger = FakeRigger()
+
+    def write_engines(self, **sections: Any) -> None:
+        speech = {"speech": {"url": "http://speech:8000", "timeout": 5, "models": {"k": KOKORO}}}
+        self.engines.write_text(yaml.safe_dump({"engines": speech, **sections}), encoding="utf-8")
+
+    def rig(self) -> tuple[object, str, str]:
+        argv = ["character", "rig", "--characters", str(self.store), "--engines", str(self.engines)]
+        with mock.patch.object(cli, "IMAGE2LIVE2D", self.rigger.tools()):
+            return run_main([*argv, "mia"])
+
+    def test_rig_help_describes_its_arguments(self) -> None:
+        _, actions, _ = run_main(["character", "--help"])
+        self.assertIn(
+            "rig rig a puppet character from the layered PSD of its brief", words(actions)
+        )
+        _, usage, _ = run_main(["character", "rig", "--help"])
+        described = words(usage)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio character rig [-h] --characters DIR --engines FILE ID "
+            )
+        )
+        for line in (
+            "ID the character id",
+            "--characters DIR the directory that holds the characters",
+            "--engines FILE the engines file",
+        ):
+            with self.subTest(line=line):
+                self.assertIn(line, described)
+
+    def test_a_puppet_is_rigged_from_the_command_line(self) -> None:
+        self.write_engines()
+        self.assertEqual(
+            self.rig(),
+            (0, f"{self.directory}: rigged as a puppet on a 96x96 canvas\n", ""),
+        )
+        self.assertEqual([live2d for _, _, live2d in self.rigger.converted], [False])
+        self.assertEqual(load(self.store, "mia").definition.kind, "puppet")
+
+    def test_the_engines_file_lets_rig_write_the_live2d_model(self) -> None:
+        self.write_engines(cubism=True)
+        self.assertEqual(self.rig()[0], 0)
+        self.assertEqual([live2d for _, _, live2d in self.rigger.converted], [True])
+        self.assertTrue((self.directory / "puppet" / "live2d.zip").is_file())
+
+    def test_warnings_of_image2live2d_go_to_standard_error(self) -> None:
+        self.write_engines()
+        self.rigger.reasons.extend(["lint:mesh_too_coarse", "sweep:fold"])
+        code, _, stderr = self.rig()
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            stderr,
+            f"{self.directory}: image2live2d warns about lint:mesh_too_coarse\n"
+            f"{self.directory}: image2live2d warns about sweep:fold\n",
+        )
+
+    def test_a_broken_engines_file_is_reported(self) -> None:
+        self.engines.write_text("engines: {}\n", encoding="utf-8")
+        code, stdout, stderr = self.rig()
+        self.assertEqual((code, stdout), (1, ""))
+        self.assertEqual(
+            stderr,
+            f"{self.engines}: engines: Dictionary should have at least 1 item after validation, "
+            "not 0\n",
+        )
+
+    def test_character_problems_are_reported_with_their_paths(self) -> None:
+        self.write_engines()
+        (self.directory / "mia.psd").unlink()
+        code, stdout, stderr = self.rig()
+        self.assertEqual((code, stdout), (1, ""))
+        self.assertEqual(
+            stderr,
+            f"{self.directory / 'mia.psd'}: is missing; "
+            "save the character's layers there as a layered PSD\n",
+        )
 
 
 class AssistantCommandTest(unittest.TestCase):

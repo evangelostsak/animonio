@@ -1,3 +1,4 @@
+import json
 import re
 import unittest
 from pathlib import Path, PurePosixPath
@@ -6,6 +7,7 @@ from typing import Any
 import jinja2
 import yaml
 
+from animonio.spec.engines import Engines
 from tests.repository import ROOT, cache_hosts
 
 CONTROLLER_STACK = (
@@ -99,6 +101,21 @@ class DownloadCacheTest(unittest.TestCase):
         path = PurePosixPath(stack["secrets"]["animonio-cache"]["file"])
         self.assertFalse(path.is_absolute())
         self.assertNotIn("..", path.parts)
+
+    def test_the_worker_engines_file_carries_the_cubism_switch(self) -> None:
+        template = (ROLE / "templates" / "engines.yml.j2").read_text(encoding="utf-8")
+        variables = yaml.safe_load((ROLE / "vars" / "main.yml").read_text(encoding="utf-8"))
+        environment = jinja2.Environment(undefined=jinja2.StrictUndefined)  # noqa: S701
+        environment.filters["to_json"] = json.dumps
+        for enabled in (True, False):
+            rendered = environment.from_string(template).render(
+                variables,
+                animonio_gpu=False,
+                animonio_llm_enabled=False,
+                animonio_cubism_enabled=enabled,
+            )
+            with self.subTest(enabled=enabled):
+                self.assertIs(Engines.model_validate(yaml.safe_load(rendered)).cubism, enabled)
 
     def test_the_cache_image_is_pinned_by_digest(self) -> None:
         self.assertRegex(

@@ -15,6 +15,8 @@ Text = Annotated[str, Field(pattern=TEXT_PATTERN)]
 Seconds = Annotated[float, Field(ge=0)]
 Fraction = Annotated[float, Field(ge=0, le=1)]
 Pixels = Annotated[int, Field(gt=0, le=8192, multiple_of=2)]
+HeadAngle = Annotated[float, Field(ge=-30, le=30)]
+BodyAngle = Annotated[float, Field(ge=-10, le=10)]
 
 
 class Strict(BaseModel):
@@ -227,6 +229,25 @@ class Placement(Strict):
     ] = None
 
 
+class Turn(Strict):
+    head_yaw: Annotated[
+        HeadAngle,
+        Field(description="Degrees the head turns towards the right edge of the video."),
+    ] = 0.0
+    head_pitch: Annotated[HeadAngle, Field(description="Degrees the head tilts up.")] = 0.0
+    head_roll: Annotated[
+        HeadAngle, Field(description="Degrees the head leans towards the right edge of the video.")
+    ] = 0.0
+    body_yaw: Annotated[
+        BodyAngle,
+        Field(description="Degrees the body turns towards the right edge of the video."),
+    ] = 0.0
+    body_pitch: Annotated[BodyAngle, Field(description="Degrees the body leans back.")] = 0.0
+    body_roll: Annotated[
+        BodyAngle, Field(description="Degrees the body leans towards the right edge of the video.")
+    ] = 0.0
+
+
 class CharacterElement(Placement):
     type: Annotated[Literal["character"], Field(description="Always character.")]
     character: Annotated[Id, Field(description="Id of the character.")]
@@ -239,6 +260,17 @@ class CharacterElement(Placement):
             description=(
                 "Pose the character switches to at the start of each named scene line; "
                 "null returns to its default pose."
+            )
+        ),
+    ] = {}
+    turn: Annotated[
+        Turn, Field(description="Angles a puppet character starts at; all 0 faces the viewer.")
+    ] = Turn()
+    turns: Annotated[
+        dict[Id, Turn],
+        Field(
+            description=(
+                "Angles a puppet character turns to at the start of each named scene line."
             )
         ),
     ] = {}

@@ -39,5 +39,13 @@ def schedule(seed: int, key: str, start: int, end: int, fps: int) -> Schedule:
     return Schedule(tuple(blinks), period, phase)
 
 
+def wave(timing: Schedule, frame: int, fps: int) -> float:
+    return math.sin(math.tau * frame / fps / timing.period + timing.phase)
+
+
 def breath(timing: Schedule, frame: int, fps: int) -> float:
-    return 1 + BREATH_DEPTH * math.sin(math.tau * frame / fps / timing.period + timing.phase)
+    return 1 + BREATH_DEPTH * wave(timing, frame, fps)
+
+
+def inhale(timing: Schedule, frame: int, fps: int) -> float:
+    return (1 + wave(timing, frame, fps)) / 2

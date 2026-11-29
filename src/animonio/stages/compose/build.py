@@ -10,11 +10,15 @@ from typing import TYPE_CHECKING
 
 from animonio import textfile
 from animonio.character.frozen import load_version
-from animonio.spec.models import CharacterElement, ImageElement
+from animonio.generation.puppet.files import MODEL
+from animonio.generation.puppet.model import PuppetError
+from animonio.generation.puppet.model import read as read_puppet
+from animonio.spec.models import CharacterElement, ImageElement, Turn
 from animonio.stages.captions.build import milliseconds
 from animonio.stages.captions.cues import cues
 from animonio.stages.compose import glyphs
 from animonio.stages.compose.inputs import ComposeError, shapes, words
+from animonio.stages.compose.puppet import Acting, model, tracks
 from animonio.stages.compose.schedule import schedule
 from animonio.stages.compose.tracks import (
     Spoken,
@@ -42,6 +46,8 @@ COMPOSITION = "composition"
 INDEX = "index.html"
 STATIC = Path(__file__).with_name("static")
 COPIED = ("composition.css", "fonts/noto-sans-regular.ttf", "fonts/ofl.txt", "player.js")
+PIXI = ("pixi/pixi.min.js", "pixi/mit.txt")
+LIBRARY = '<script src="pixi/pixi.min.js"></script>'
 TEXT_SIZE = 0.08
 CAPTION_SIZE = 0.05
 CAPTION_Y = 0.88
@@ -62,6 +68,7 @@ class Part:
     markup: str
     nodes: tuple[Node, ...]
     files: dict[str, Path]
+    made: dict[str, bytes]
 
 
 @dataclass(frozen=True)
@@ -158,9 +165,59 @@ def spoken(context: Context, spot: Spot, element: CharacterElement) -> list[Spok
     return said
 
 
+def puppet_part(context: Context, spot: Spot, element: CharacterElement) -> Part:
+    character = context.cast[element.character]
+    ref = context.project.characters[element.character].ref
+    if element.pose is not None or element.poses:
+        message = f"{spot.at}.pose: {ref} is a puppet, which turns instead of switching poses"
+        raise ComposeError(message)
+    try:
+        rigged = read_puppet(character.puppet[MODEL])
+    except PuppetError as error:
+        message = f"{spot.at}.character: {character.puppet[MODEL]} {error}"
+        raise ComposeError(message) from None
+    data, images = model(rigged, ref)
+    fps = context.video.fps
+    start, end = window(element, spot.timed)
+    switches = [
+        (line.start, element.turns[line.id])
+        for line in spot.timed.lines
+        if line.id in element.turns
+    ]
+    acting = Acting(
+        spoken(context, spot, element),
+        schedule(context.project.seed, spot.node, start, end, fps),
+        (start, end),
+        element.turn,
+        switches,
+    )
+    keys = tracks({parameter.name for parameter in rigged.parameters}, acting, fps)
+    folder = f"characters/{character.id}/{character.directory.name}/puppet"
+    made = {f"{folder}/model.json": json.dumps(data, separators=(",", ":")).encode()}
+    made |= {f"{folder}/textures/{number}.png": image for number, image in enumerate(images)}
+    canvas = character.definition.canvas
+    markup = (
+        f'<div id="{spot.node}" class="element character" '
+        f'style="{placement(element.x, element.y)}">'
+        f'<canvas class="puppet" width="{canvas.width}" height="{canvas.height}"></canvas></div>'
+    )
+    track = {
+        "id": spot.node,
+        "motion": motion(start, end, element.enter, element.exit, context.video),
+        "puppet": {"model": f"{folder}/model.json", "params": keys},
+    }
+    return Part(markup, (track,), {}, made)
+
+
 def character_part(context: Context, spot: Spot, element: CharacterElement) -> Part:
     character = context.cast[element.character]
     ref = context.project.characters[element.character].ref
+    kind = character.definition.kind
+    if kind == "puppet":
+        return puppet_part(context, spot, element)
+    if element.turn != Turn() or element.turns:
+        message = f"{spot.at}.turn: {ref} is a {kind} character, and only a puppet turns"
+        raise ComposeError(message)
     fps = context.video.fps
     at, node = spot.at, spot.node
     start, end = window(element, spot.timed)
@@ -201,7 +258,7 @@ def character_part(context: Context, spot: Spot, element: CharacterElement) -> P
         "slots": slots,
         "breath": breathing(timing, start, end, fps),
     }
-    return Part(markup, (track,), files)
+    return Part(markup, (track,), files, {})
 
 
 def image_part(context: Context, spot: Spot, element: ImageElement) -> Part:
@@ -215,7 +272,7 @@ def image_part(context: Context, spot: Spot, element: ImageElement) -> Part:
         "id": spot.node,
         "motion": motion(start, end, element.enter, element.exit, context.video),
     }
-    return Part(markup, (track,), files)
+    return Part(markup, (track,), files, {})
 
 
 def text_part(context: Context, spot: Spot, element: TextElement) -> Part:
@@ -227,7 +284,7 @@ def text_part(context: Context, spot: Spot, element: TextElement) -> Part:
         "id": spot.node,
         "motion": motion(start, end, element.enter, element.exit, context.video),
     }
-    return Part(markup, (track,), {})
+    return Part(markup, (track,), {}, {})
 
 
 def element_part(context: Context, spot: Spot, element: Element) -> Part:
@@ -250,19 +307,22 @@ def scene_part(context: Context, index: int, scene: Scene, timed: SceneTime) -> 
         for number, element in enumerate(scene.elements)
     ]
     files: dict[str, Path] = {}
+    made: dict[str, bytes] = {}
     background = ""
     if scene.background is not None:
         published, files = asset(context, scene.background)
         background = f'<img class="background" src="{published}" alt="">'
     for child in children:
         files.update(child.files)
+        made.update(child.made)
     node = f"scene-{scene.id}"
     markup = (
         f'<section id="{node}" class="scene">{background}'
         f"{''.join(child.markup for child in children)}</section>"
     )
     track = {"id": node, "motion": motion(timed.start, timed.end, None, None, context.video)}
-    return Part(markup, (track, *(node for child in children for node in child.nodes)), files)
+    nodes = (track, *(node for child in children for node in child.nodes))
+    return Part(markup, nodes, files, made)
 
 
 def frame(milliseconds: int, fps: int) -> int:
@@ -304,7 +364,11 @@ def caption_part(context: Context, laid: Layout) -> Part:
                 ),
             }
         )
-    return Part("".join(markup), tuple(tracks), {})
+    return Part("".join(markup), tuple(tracks), {}, {})
+
+
+def puppeteered(parts: list[Part]) -> bool:
+    return any("puppet" in node for part in parts for node in part.nodes)
 
 
 def page(context: Context, laid: Layout, parts: list[Part]) -> str:
@@ -321,6 +385,7 @@ def page(context: Context, laid: Layout, parts: list[Part]) -> str:
         fps=video.fps,
         nodes="\n".join(part.markup for part in parts),
         data=json.dumps(data, separators=(",", ":")),
+        libraries=LIBRARY if puppeteered(parts) else "",
     )
 
 
@@ -334,9 +399,12 @@ def compose(project: Project, source: Path, characters: Path, work: Path) -> Com
     ]
     if project.captions.burn_in:
         parts.append(caption_part(context, laid))
-    files = {name: STATIC / name for name in COPIED}
+    libraries = PIXI if puppeteered(parts) else ()
+    files = {name: STATIC / name for name in (*COPIED, *libraries)}
+    made: dict[str, bytes] = {}
     for part in parts:
         files.update(part.files)
+        made.update(part.made)
     directory = work / COMPOSITION
     if directory.exists():
         shutil.rmtree(directory)
@@ -344,5 +412,9 @@ def compose(project: Project, source: Path, characters: Path, work: Path) -> Com
         target = directory / published
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(origin, target)
+    for published, data in sorted(made.items()):
+        target = directory / published
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
     textfile.write(directory / INDEX, page(context, laid, parts))
     return Composed(directory, laid.frames, video.fps)

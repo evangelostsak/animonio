@@ -13,6 +13,7 @@ from animonio.spec.models import Project
 from animonio.stages.lipsync.rhubarb import LipSyncError
 from animonio.stages.lipsync.sync import Synced, extended_shapes, key, sync
 from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.generation.puppet.puppets import rig
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
 
 GOLDEN = "c5d8068f628ef5f6ef23cd499ce2c2fb5bac27b60048c461eb730833fb8848de"
@@ -80,7 +81,9 @@ class SyncTest(unittest.TestCase):
         self.directory = Path(workspace.name)
         self.store = self.directory / "characters"
         for name, (kind, layers) in CHARACTERS.items():
-            write_character(self.store, name, definition(kind=kind), layers)
+            directory = write_character(self.store, name, definition(kind=kind), layers)
+            if kind == "puppet":
+                rig(directory)
             freeze(load(self.store, name))
         self.work = self.directory / "work"
         (self.work / "takes").mkdir(parents=True)

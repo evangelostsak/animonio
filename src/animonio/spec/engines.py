@@ -121,3 +121,12 @@ class Engines(Strict):
             )
         ),
     ] = None
+    cubism: Annotated[
+        bool,
+        Field(
+            description=(
+                "Whether animonio character rig also writes every puppet as Live2D model JSON "
+                "for Live2D's Cubism runtime."
+            )
+        ),
+    ] = False

@@ -229,6 +229,29 @@
           },
           "title": "Poses",
           "type": "object"
+        },
+        "turn": {
+          "$ref": "#/$defs/Turn",
+          "default": {
+            "head_yaw": 0.0,
+            "head_pitch": 0.0,
+            "head_roll": 0.0,
+            "body_yaw": 0.0,
+            "body_pitch": 0.0,
+            "body_roll": 0.0
+          },
+          "description": "Angles a puppet character starts at; all 0 faces the viewer."
+        },
+        "turns": {
+          "default": {},
+          "description": "Angles a puppet character turns to at the start of each named scene line.",
+          "patternProperties": {
+            "^[a-z0-9]+(-[a-z0-9]+)*$": {
+              "$ref": "#/$defs/Turn"
+            }
+          },
+          "title": "Turns",
+          "type": "object"
         }
       },
       "required": [
@@ -700,6 +723,61 @@
         }
       },
       "title": "Timeline",
+      "type": "object"
+    },
+    "Turn": {
+      "additionalProperties": false,
+      "properties": {
+        "head_yaw": {
+          "default": 0.0,
+          "description": "Degrees the head turns towards the right edge of the video.",
+          "maximum": 30,
+          "minimum": -30,
+          "title": "Head Yaw",
+          "type": "number"
+        },
+        "head_pitch": {
+          "default": 0.0,
+          "description": "Degrees the head tilts up.",
+          "maximum": 30,
+          "minimum": -30,
+          "title": "Head Pitch",
+          "type": "number"
+        },
+        "head_roll": {
+          "default": 0.0,
+          "description": "Degrees the head leans towards the right edge of the video.",
+          "maximum": 30,
+          "minimum": -30,
+          "title": "Head Roll",
+          "type": "number"
+        },
+        "body_yaw": {
+          "default": 0.0,
+          "description": "Degrees the body turns towards the right edge of the video.",
+          "maximum": 10,
+          "minimum": -10,
+          "title": "Body Yaw",
+          "type": "number"
+        },
+        "body_pitch": {
+          "default": 0.0,
+          "description": "Degrees the body leans back.",
+          "maximum": 10,
+          "minimum": -10,
+          "title": "Body Pitch",
+          "type": "number"
+        },
+        "body_roll": {
+          "default": 0.0,
+          "description": "Degrees the body leans towards the right edge of the video.",
+          "maximum": 10,
+          "minimum": -10,
+          "title": "Body Roll",
+          "type": "number"
+        }
+      },
+      "title": "Turn",
       "type": "object"
     },
     "Verification": {

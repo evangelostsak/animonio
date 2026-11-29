@@ -4,6 +4,8 @@ import subprocess
 import time
 import unittest
 
+import yaml
+
 from tests.deploy.servers import (
     GROUP_VARS,
     SUPPORTED,
@@ -74,6 +76,7 @@ class AnimonioRoleTest(unittest.TestCase):
         variables = {
             **GROUP_VARS,
             "animonio_llm_enabled": True,
+            "animonio_cubism_enabled": True,
             "animonio_image_repository": REPOSITORY,
             "animonio_image_source": "load",
             "animonio_image_archive": ARCHIVE,
@@ -96,6 +99,7 @@ class AnimonioRoleTest(unittest.TestCase):
             {
                 **GROUP_VARS,
                 "animonio_llm_enabled": True,
+                "animonio_cubism_enabled": True,
                 "animonio_image_repository": PULLED_REPOSITORY,
                 "animonio_image_source": "pull",
             },
@@ -192,6 +196,11 @@ class AnimonioRoleTest(unittest.TestCase):
     def test_stack_directory_holds_the_compose_file_the_env_and_the_engines_file(self) -> None:
         names = self.server.run("find", STACK, "-mindepth", "1", "-printf", "%P\n").split()
         self.assertEqual(sorted(names), [".env", "compose.yml", "config", "config/engines.yml"])
+
+    def test_the_engines_file_lets_rig_write_live2d_models_where_cubism_is_enabled(self) -> None:
+        engines = yaml.safe_load(self.server.run("cat", f"{STACK}/config/engines.yml"))
+        self.assertIsInstance(engines["cubism"], bool)
+        self.assertTrue(engines["cubism"])
 
     def test_the_worker_renders_an_example_through_the_speech_service(self) -> None:
         self.assertEqual(self.rendered.returncode, 0, self.rendered.stderr[-4000:])

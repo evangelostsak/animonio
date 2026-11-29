@@ -28,6 +28,7 @@ from animonio.character.recipe import build as build_character
 from animonio.generation.client import GenerationError, Progress, Stepped
 from animonio.generation.generate import Request as GenerationRequest
 from animonio.generation.generate import generate
+from animonio.generation.puppet.rig import IMAGE2LIVE2D, rig
 from animonio.generation.studio import Studio, candidates, pick, variants
 from animonio.generation.studio import comfyui as comfyui_runner
 from animonio.generation.workflow import WorkflowError, load_workflow
@@ -367,6 +368,20 @@ def add_studio_commands(actions: argparse._SubParsersAction[argparse.ArgumentPar
     picker.add_argument(
         "candidate", type=positive, metavar="CANDIDATE", help="the number of the candidate"
     )
+    rigger = strict(
+        actions.add_parser("rig", help="rig a puppet character from the layered PSD of its brief")
+    )
+    rigger.add_argument(
+        "--characters",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the directory that holds the characters",
+    )
+    rigger.add_argument(
+        "--engines", type=Path, required=True, metavar="FILE", help="the engines file"
+    )
+    rigger.add_argument("id", metavar="ID", help="the character id")
 
 
 def add_character_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -917,6 +932,23 @@ def studio(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def rigging(arguments: argparse.Namespace) -> int:
+    try:
+        engines = load_engines(arguments.engines)
+    except SpecError as error:
+        return report(arguments.engines, error)
+    try:
+        rigged = rig(arguments.characters, arguments.id, cubism=engines.cubism, rigger=IMAGE2LIVE2D)
+    except CharacterError as error:
+        return character_problems(error)
+    sys.stderr.writelines(
+        f"{rigged.directory}: image2live2d warns about {warning}\n" for warning in rigged.warnings
+    )
+    side = f"{rigged.side}x{rigged.side}"
+    sys.stdout.write(f"{rigged.directory}: rigged as a puppet on a {side} canvas\n")
+    return 0
+
+
 def generate_images(arguments: argparse.Namespace) -> int:
     try:
         engine = comfyui(arguments.engines)
@@ -955,6 +987,7 @@ CHARACTER_ACTIONS: dict[str, Callable[[argparse.Namespace], int]] = {
     "variants": studio,
     "describe": suggest,
     "accept": keep,
+    "rig": rigging,
 }
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "validate": validate,

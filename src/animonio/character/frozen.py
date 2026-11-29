@@ -9,6 +9,7 @@ from animonio.character import layers
 from animonio.character.errors import CharacterError, file_problem, located
 from animonio.character.freeze import MANIFEST, digest
 from animonio.character.load import DEFINITION, Character, definition
+from animonio.generation.puppet import files as puppet
 from animonio.spec.character import Manifest
 from animonio.spec.load import parse
 from animonio.spec.models import CHARACTER_REF_PATTERN
@@ -67,4 +68,5 @@ def load_version(store: Path, ref: str) -> Character:
     directory = store / character_id / f"v{number}"
     character = definition(directory / DEFINITION)
     found, _ = layers.find(directory, character.layer_format)
-    return Character(character_id, directory, character, found)
+    rigged, _ = puppet.find(directory, character.kind)
+    return Character(character_id, directory, character, found, rigged)
