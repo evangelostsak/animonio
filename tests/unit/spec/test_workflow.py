@@ -90,7 +90,8 @@ class DeclarationTest(unittest.TestCase):
             problems(declaration(inputs={"size": bad})),
             [
                 Problem(
-                    "inputs.size.type", "Input should be 'text', 'integer', 'number' or 'image'"
+                    "inputs.size.type",
+                    "Input should be 'text', 'integer', 'number', 'image' or 'audio'",
                 ),
                 Problem(
                     "inputs.size.targets",
