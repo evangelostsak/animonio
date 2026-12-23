@@ -45,7 +45,9 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Character Elements": models.CharacterElement,
         "Turns": models.Turn,
         "Image Elements": models.ImageElement,
+        "Video Elements": models.VideoElement,
         "Text Elements": models.TextElement,
+        "Clips": models.Clip,
     },
     CHARACTER_FORMAT: {
         "Character": character.Definition,
@@ -85,7 +87,12 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Outputs": workflow.Output,
     },
 }
-ELEMENTS = (models.CharacterElement, models.ImageElement, models.TextElement)
+ELEMENTS = (
+    models.CharacterElement,
+    models.ImageElement,
+    models.VideoElement,
+    models.TextElement,
+)
 
 
 def markdown_files() -> tuple[Path, ...]:
