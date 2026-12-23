@@ -8,6 +8,7 @@ import yaml
 
 from animonio.stages.compose.build import COMPOSITION, compose
 from tests.image.containers import checked, image, offline
+from tests.image.stages.media import TOOLS
 from tests.unit.stages.compose.studio import Studio, document
 
 DRIVER = """\
@@ -72,7 +73,8 @@ class RendererContract(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.studio = Studio()
         work = cls.studio.work
-        compose(cls.studio.project(document()), cls.studio.source, cls.studio.characters, work)
+        project = cls.studio.project(document())
+        compose(project, cls.studio.source, cls.studio.characters, work, TOOLS)
         cls.probed, cls.digests, cls.reports = {}, {}, {}
         for workers in (1, 2):
             video = work / f"video-{workers}.mp4"
