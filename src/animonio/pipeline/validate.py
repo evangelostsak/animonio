@@ -7,6 +7,7 @@ from animonio.character.frozen import verify
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
 from animonio.stages.captions.build import transcriber
+from animonio.stages.compose import clips
 from animonio.stages.speech.speak import engine_problems
 
 if TYPE_CHECKING:
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from animonio.spec.engines import Engines
     from animonio.spec.models import Project
     from animonio.spec.problems import Problem
+    from animonio.stages.qa.probe import FFprobe
 
 
 class InvalidError(Exception):
@@ -39,12 +41,17 @@ def located(path: Path, problems: Sequence[Problem]) -> InvalidError:
 
 
 def validate(
-    project_file: Path, engines_file: Path, characters: Path, ffmpeg_version: Callable[[], str]
+    project_file: Path,
+    engines_file: Path,
+    characters: Path,
+    ffprobe: FFprobe,
+    ffmpeg_version: Callable[[], str],
 ) -> Validated:
     """Args:
     project_file: the project file to load and check.
     engines_file: the engines file whose engines speak and transcribe the lines.
     characters: the directory that holds the frozen character versions the project names.
+    ffprobe: runs ffprobe on every clip the project shows.
     ffmpeg_version: asks the installed FFmpeg for its version.
 
     Returns the project and the engines once every check passed, with the FFmpeg version.
@@ -53,6 +60,9 @@ def validate(
         project = load(project_file)
     except SpecError as error:
         raise located(project_file, error.problems) from None
+    unreadable = clips.problems(project, project_file.parent, ffprobe)
+    if unreadable:
+        raise located(project_file, unreadable)
     try:
         engines = load_engines(engines_file)
     except SpecError as error:
