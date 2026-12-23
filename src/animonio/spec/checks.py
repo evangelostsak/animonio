@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from animonio.spec.models import CharacterElement, ImageElement
+from animonio.spec.models import CharacterElement, ImageElement, VideoElement
 from animonio.spec.problems import Problem
 from animonio.stages.compose.motion import ENTERS, EXITS
 
@@ -28,7 +28,11 @@ def animations(path: str, enter: str | None, leave: str | None) -> list[Problem]
 
 
 def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]:
-    problems = unknown(f"{path}.background", "asset", scene.background, project.assets)
+    if scene.background_video is None:
+        problems = unknown(f"{path}.background", "asset", scene.background, project.assets)
+    else:
+        clip = scene.background_video.asset
+        problems = unknown(f"{path}.background_video.asset", "asset", clip, project.assets)
     for index, line in enumerate(scene.lines):
         at = f"{path}.lines[{index}]"
         problems += unknown(f"{at}.speaker", "character", line.speaker, project.characters)
@@ -44,7 +48,7 @@ def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]
                 problems += unknown(f"{at}.poses.{switch}", "line", switch, order)
             for switch in element.turns:
                 problems += unknown(f"{at}.turns.{switch}", "line", switch, order)
-        if isinstance(element, ImageElement):
+        if isinstance(element, ImageElement | VideoElement):
             problems += unknown(f"{at}.asset", "asset", element.asset, project.assets)
         problems += animations(at, element.enter, element.exit)
         problems += unknown(f"{at}.from_line", "line", element.from_line, order)
