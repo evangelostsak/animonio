@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 GRAPH_SUFFIX = ".json"
 SAVE_IMAGE = "SaveImage"
 INTEGER = re.compile(r"^-?[0-9]+$")
+UPLOADED = frozenset({"image", "audio"})
 
 type Value = str | int | float
 
@@ -133,7 +134,7 @@ def value_problem(kind: str, given: str) -> str | None:
             number = math.nan
         if not math.isfinite(number):
             return f"{given!r} is not a finite number"
-    if kind == "image" and not Path(given).is_file():
+    if kind in UPLOADED and not Path(given).is_file():
         return f"{given!r} is not a file"
     return None
 
@@ -163,7 +164,7 @@ def values(workflow: Workflow, pairs: Sequence[tuple[str, str]]) -> dict[str, Va
             parsed[name] = int(given[name])
         elif entry.type == "number":
             parsed[name] = float(given[name])
-        elif entry.type == "image":
+        elif entry.type in UPLOADED:
             parsed[name] = Path(given[name])
         else:
             parsed[name] = given[name]
