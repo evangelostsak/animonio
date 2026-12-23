@@ -4,6 +4,7 @@ import html
 import json
 import shutil
 import string
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
@@ -13,10 +14,11 @@ from animonio.character.frozen import load_version
 from animonio.generation.puppet.files import MODEL
 from animonio.generation.puppet.model import PuppetError
 from animonio.generation.puppet.model import read as read_puppet
-from animonio.spec.models import CharacterElement, ImageElement, Turn
+from animonio.spec.models import CharacterElement, ImageElement, Turn, VideoElement
 from animonio.stages.captions.build import milliseconds
 from animonio.stages.captions.cues import cues
 from animonio.stages.compose import glyphs
+from animonio.stages.compose.clips import SUFFIX, Cut, extract
 from animonio.stages.compose.inputs import ComposeError, shapes, words
 from animonio.stages.compose.puppet import Acting, model, tracks
 from animonio.stages.compose.schedule import schedule
@@ -24,6 +26,7 @@ from animonio.stages.compose.tracks import (
     Spoken,
     Video,
     breathing,
+    clip_frames,
     eyes,
     motion,
     mouth_layer,
@@ -39,7 +42,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from animonio.character.load import Character
-    from animonio.spec.models import Element, Project, Scene, TextElement
+    from animonio.spec.models import Clip, Element, Project, Scene, TextElement
+    from animonio.stages.compose.clips import Tools
     from animonio.stages.timeline.layout import Layout, SceneTime
 
 COMPOSITION = "composition"
@@ -86,6 +90,7 @@ class Context:
     work: Path
     video: Video
     cast: dict[str, Character]
+    clips: dict[str, list[Path]]
 
 
 def cast(project: Project, characters: Path) -> dict[str, Character]:
@@ -136,6 +141,19 @@ def window(element: Element, timed: SceneTime) -> tuple[int, int]:
     start = timed.start if element.from_line is None else lines[element.from_line].start
     end = timed.end if element.until_line is None else lines[element.until_line].end
     return start, end
+
+
+def clip_lengths(project: Project, laid: Layout) -> dict[str, int]:
+    spans: list[tuple[str, int]] = []
+    for index, scene in enumerate(project.scenes):
+        timed = laid.scenes[index]
+        if scene.background_video is not None:
+            spans.append((scene.background_video.asset, timed.end - timed.start))
+        for element in scene.elements:
+            if isinstance(element, VideoElement):
+                start, end = window(element, timed)
+                spans.append((element.asset, end - start))
+    return {name: max(length for other, length in spans if other == name) for name, _ in spans}
 
 
 def checked_pose(where: str, pose: str | None, character: Character, ref: str) -> str | None:
@@ -275,6 +293,35 @@ def image_part(context: Context, spot: Spot, element: ImageElement) -> Part:
     return Part(markup, (track,), files, {})
 
 
+def first_picture(clip: Clip) -> str:
+    return f"assets/{clip.asset}/1{SUFFIX}"
+
+
+def moving(
+    context: Context, clip: Clip, start: int, end: int
+) -> tuple[dict[str, object], dict[str, Path]]:
+    pictures, folder = context.clips[clip.asset], f"assets/{clip.asset}"
+    loops = clip.after_end == "loop"
+    frames = clip_frames(start, end, len(pictures), loops=loops)
+    track: dict[str, object] = {"folder": folder, "frames": frames}
+    return track, {f"{folder}/{picture.name}": picture for picture in pictures}
+
+
+def video_part(context: Context, spot: Spot, element: VideoElement) -> Part:
+    start, end = window(element, spot.timed)
+    clip, files = moving(context, element, start, end)
+    markup = (
+        f'<img id="{spot.node}" class="element clip" src="{first_picture(element)}" alt="" '
+        f'style="{placement(element.x, element.y)}">'
+    )
+    track = {
+        "id": spot.node,
+        "motion": motion(start, end, element.enter, element.exit, context.video),
+        "clip": clip,
+    }
+    return Part(markup, (track,), files, {})
+
+
 def text_part(context: Context, spot: Spot, element: TextElement) -> Part:
     text = legible(f"{spot.at}.text", element.text)
     style = f"{placement(element.x, element.y)}; {font_size(context.video, TEXT_SIZE)}"
@@ -292,6 +339,8 @@ def element_part(context: Context, spot: Spot, element: Element) -> Part:
         return character_part(context, spot, element)
     if isinstance(element, ImageElement):
         return image_part(context, spot, element)
+    if isinstance(element, VideoElement):
+        return video_part(context, spot, element)
     return text_part(context, spot, element)
 
 
@@ -312,15 +361,22 @@ def scene_part(context: Context, index: int, scene: Scene, timed: SceneTime) -> 
     if scene.background is not None:
         published, files = asset(context, scene.background)
         background = f'<img class="background" src="{published}" alt="">'
+    node = f"scene-{scene.id}"
+    track: dict[str, object] = {
+        "id": node,
+        "motion": motion(timed.start, timed.end, None, None, context.video),
+    }
+    if scene.background_video is not None:
+        track["clip"], files = moving(context, scene.background_video, timed.start, timed.end)
+        source = first_picture(scene.background_video)
+        background = f'<img class="background clip" src="{source}" alt="">'
     for child in children:
         files.update(child.files)
         made.update(child.made)
-    node = f"scene-{scene.id}"
     markup = (
         f'<section id="{node}" class="scene">{background}'
         f"{''.join(child.markup for child in children)}</section>"
     )
-    track = {"id": node, "motion": motion(timed.start, timed.end, None, None, context.video)}
     nodes = (track, *(node for child in children for node in child.nodes))
     return Part(markup, nodes, files, made)
 
@@ -389,15 +445,12 @@ def page(context: Context, laid: Layout, parts: list[Part]) -> str:
     )
 
 
-def compose(project: Project, source: Path, characters: Path, work: Path) -> Composed:
-    laid = read(project, work)
-    video = Video(project.format.fps, project.format.width, project.format.height)
-    context = Context(project, source, work, video, cast(project, characters))
+def publish(context: Context, laid: Layout) -> Composed:
     parts = [
         scene_part(context, index, scene, laid.scenes[index])
-        for index, scene in enumerate(project.scenes)
+        for index, scene in enumerate(context.project.scenes)
     ]
-    if project.captions.burn_in:
+    if context.project.captions.burn_in:
         parts.append(caption_part(context, laid))
     libraries = PIXI if puppeteered(parts) else ()
     files = {name: STATIC / name for name in (*COPIED, *libraries)}
@@ -405,7 +458,7 @@ def compose(project: Project, source: Path, characters: Path, work: Path) -> Com
     for part in parts:
         files.update(part.files)
         made.update(part.made)
-    directory = work / COMPOSITION
+    directory = context.work / COMPOSITION
     if directory.exists():
         shutil.rmtree(directory)
     for published, origin in sorted(files.items()):
@@ -417,4 +470,29 @@ def compose(project: Project, source: Path, characters: Path, work: Path) -> Com
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     textfile.write(directory / INDEX, page(context, laid, parts))
-    return Composed(directory, laid.frames, video.fps)
+    return Composed(directory, laid.frames, context.video.fps)
+
+
+def compose(project: Project, source: Path, characters: Path, work: Path, tools: Tools) -> Composed:
+    """Args:
+    project: the project to compose.
+    source: the directory of the project file, which asset paths start from.
+    characters: the directory that holds the frozen character versions.
+    work: the work directory that holds the timeline, the cues, and the words.
+    tools: runs FFmpeg and ffprobe, only for a project that shows clips.
+
+    Returns where the composition is, with its length and frame rate.
+    """
+    laid = read(project, work)
+    video = Video(project.format.fps, project.format.width, project.format.height)
+    drawn = cast(project, characters)
+    with tempfile.TemporaryDirectory(dir=work) as staged:
+        clips = {
+            name: extract(
+                tools,
+                Cut(name, source / project.assets[name], video.fps, frames),
+                Path(staged) / name,
+            )
+            for name, frames in clip_lengths(project, laid).items()
+        }
+        return publish(Context(project, source, work, video, drawn, clips), laid)
