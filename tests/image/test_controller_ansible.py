@@ -293,8 +293,8 @@ class ModelDownloadTest(RoleTasksTest):
         self.assertNotEqual(self.unknown.returncode, 0)
         self.assertIn(
             "animonio_comfyui_models names sdxl, which the model manifest does not list; "
-            "it lists birefnet, flux2-klein-4b, qwen-image-2512, qwen-image-edit-2511, "
-            "qwen-image-layered, z-image-turbo",
+            "it lists birefnet, flux2-klein-4b, infinitetalk, qwen-image-2512, "
+            "qwen-image-edit-2511, qwen-image-layered, z-image-turbo",
             self.unknown.stdout,
         )
         self.assertEqual(recap(self.unknown.stdout)["localhost"]["changed"], 0)
