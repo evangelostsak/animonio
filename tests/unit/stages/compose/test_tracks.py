@@ -7,6 +7,7 @@ from animonio.stages.compose.tracks import (
     Spoken,
     Video,
     breathing,
+    clip_frames,
     eyes,
     motion,
     mouth_layer,
@@ -32,6 +33,26 @@ class StepsTest(unittest.TestCase):
 
     def test_a_key_that_repeats_the_value_before_it_is_dropped(self) -> None:
         self.assertEqual(steps([(0, "a"), (3, "a"), (5, "b"), (7, "b")]), [(0, "a"), (5, "b")])
+
+
+class ClipFramesTest(unittest.TestCase):
+    def test_a_clip_plays_from_its_first_picture_and_is_cut_at_the_end(self) -> None:
+        for loops in (False, True):
+            with self.subTest(loops=loops):
+                self.assertEqual(clip_frames(20, 23, 9, loops=loops), [(20, 1), (21, 2), (22, 3)])
+
+    def test_a_short_clip_holds_its_last_picture(self) -> None:
+        self.assertEqual(clip_frames(20, 26, 3, loops=False), [(20, 1), (21, 2), (22, 3)])
+
+    def test_a_short_clip_loops(self) -> None:
+        self.assertEqual(
+            clip_frames(20, 27, 3, loops=True),
+            [(20, 1), (21, 2), (22, 3), (23, 1), (24, 2), (25, 3), (26, 1)],
+        )
+
+    def test_a_single_picture_stays_either_way(self) -> None:
+        self.assertEqual(clip_frames(5, 9, 1, loops=True), [(5, 1)])
+        self.assertEqual(clip_frames(5, 9, 1, loops=False), [(5, 1)])
 
 
 class PlacedTest(unittest.TestCase):
