@@ -87,7 +87,11 @@ class Run:
         log, started = Log(path), self.clock()
         try:
             valid = validate(
-                request.project, request.engines, request.characters, tools.ffmpeg_version
+                request.project,
+                request.engines,
+                request.characters,
+                tools.ffprobe,
+                tools.ffmpeg_version,
             )
         except InvalidError as error:
             for problem in error.problems:
