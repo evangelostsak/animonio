@@ -19,6 +19,7 @@ GRAPH: dict[str, Any] = {
     "12": {"class_type": "LoadImage", "inputs": {"image": "reference.png"}},
     "13": {"class_type": "SaveImage", "inputs": {"images": ["11", 0], "filename_prefix": "x"}},
     "14": {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0]}},
+    "16": {"class_type": "LoadAudio", "inputs": {"audio": "speech.wav"}},
 }
 INPUTS: dict[str, Any] = {
     "prompt": {
@@ -41,6 +42,11 @@ INPUTS: dict[str, Any] = {
         "type": "image",
         "targets": [{"node": "12", "input": "image"}],
     },
+    "speech": {
+        "description": "Speech.",
+        "type": "audio",
+        "targets": [{"node": "16", "input": "audio"}],
+    },
 }
 
 
@@ -53,6 +59,8 @@ class WorkflowTest(unittest.TestCase):
         self.directory = Path(workspace.name)
         self.reference = self.directory / "reference.png"
         self.reference.write_bytes(b"\x89PNG")
+        self.speech = self.directory / "speech.wav"
+        self.speech.write_bytes(b"RIFF")
 
     def write(self, document: dict[str, Any], graph: object = GRAPH) -> Path:
         path = self.directory / "draw.yml"
@@ -202,8 +210,8 @@ class LoadTest(WorkflowTest):
 
 class ValuesTest(WorkflowTest):
     def given(self, **overrides: str) -> list[tuple[str, str]]:
-        pairs = {"prompt": "a fox", "width": "-512", "strength": "0.5", "reference": ""}
-        pairs["reference"] = str(self.reference)
+        pairs = {"prompt": "a fox", "width": "-512", "strength": "0.5"}
+        pairs |= {"reference": str(self.reference), "speech": str(self.speech)}
         pairs.update(overrides)
         return list(pairs.items())
 
@@ -217,7 +225,13 @@ class ValuesTest(WorkflowTest):
         workflow = load_workflow(self.write(declaration(inputs=INPUTS)))
         self.assertEqual(
             values(workflow, self.given(strength="1e-1")),
-            {"prompt": "a fox", "width": -512, "strength": 0.1, "reference": self.reference},
+            {
+                "prompt": "a fox",
+                "width": -512,
+                "strength": 0.1,
+                "reference": self.reference,
+                "speech": self.speech,
+            },
         )
 
     def test_every_input_is_required_once_and_unknown_inputs_are_refused(self) -> None:
@@ -243,18 +257,24 @@ class ValuesTest(WorkflowTest):
 
     def test_values_that_do_not_fit_their_type_are_refused(self) -> None:
         missing = str(self.directory / "missing.png")
+        silent = str(self.directory / "missing.wav")
+        given = self.given(width="1.5", strength="inf", reference=missing, speech=silent)
         self.assertEqual(
-            self.failures(self.given(width="1.5", strength="inf", reference=missing)),
+            self.failures(given),
             [
                 Problem("input reference", f"{missing!r} is not a file"),
+                Problem("input speech", f"{silent!r} is not a file"),
                 Problem("input strength", "'inf' is not a finite number"),
                 Problem("input width", "'1.5' is not a whole number"),
             ],
         )
+        folder = str(self.directory)
+        given = self.given(width="", strength="half", reference=folder, speech=folder)
         self.assertEqual(
-            self.failures(self.given(width="", strength="half", reference=str(self.directory))),
+            self.failures(given),
             [
-                Problem("input reference", f"{str(self.directory)!r} is not a file"),
+                Problem("input reference", f"{folder!r} is not a file"),
+                Problem("input speech", f"{folder!r} is not a file"),
                 Problem("input strength", "'half' is not a finite number"),
                 Problem("input width", "'' is not a whole number"),
             ],
@@ -269,6 +289,7 @@ class BindTest(WorkflowTest):
             "width": 512,
             "strength": 0.5,
             "reference": "ab.png",
+            "speech": "cd.wav",
         }
         graph = bind(workflow, bound, 42)
         self.assertEqual(graph["7"]["inputs"], {"noise_seed": 42})
@@ -276,4 +297,5 @@ class BindTest(WorkflowTest):
         self.assertEqual(graph["9"]["inputs"], {"steps": 0.5, "width": 512})
         self.assertEqual(graph["10"]["inputs"], {"width": 512, "batch_size": 1})
         self.assertEqual(graph["12"]["inputs"], {"image": "ab.png"})
+        self.assertEqual(graph["16"]["inputs"], {"audio": "cd.wav"})
         self.assertEqual(workflow.graph, GRAPH)
