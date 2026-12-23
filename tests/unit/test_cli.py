@@ -51,6 +51,7 @@ from tests.unit.generation.puppet.rigging import FakeRigger, layered, write_brie
 from tests.unit.generation.test_studio import WORKFLOWS
 from tests.unit.spec.test_generation import brief
 from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
+from tests.unit.stages.compose.fakes import FakeClips
 from tests.unit.stages.compose.studio import TIMELINE, Studio, document
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
 from tests.unit.stages.qa.fakes import (
@@ -560,6 +561,22 @@ class ValidateTest(unittest.TestCase):
             (code, stderr), (1, f"{path}: cannot be read: No such file or directory\n")
         )
 
+    def test_a_clip_that_shows_no_video_is_reported_with_its_asset(self) -> None:
+        (self.directory / "forest.mp4").write_bytes(b"video")
+        path = self.project(
+            f"{VALID}  - id: walk\n    min_duration: 1\n    background_video: {{asset: forest}}\n"
+            "assets: {forest: forest.mp4}\n"
+        )
+        fake = FakeClips({"forest.mp4": None})
+        with mock.patch.object(probe, "run", fake.ffprobe):
+            self.assertEqual(
+                run_main(["validate", str(path)]),
+                (1, "", f"{path}: assets.forest: 'forest.mp4' holds no video\n"),
+            )
+            fake.codecs["forest.mp4"] = "h264"
+            self.assertEqual(run_main(["validate", str(path)]), (0, f"{path}: valid\n", ""))
+        self.assertEqual(fake.probed[0][-1], str(self.directory / "forest.mp4"))
+
     def test_validate_needs_a_project(self) -> None:
         code, _, stderr = run_main(["validate"])
         self.assertEqual(code, 2)
@@ -978,6 +995,32 @@ class ComposeCommandTest(unittest.TestCase):
             self.command(),
             (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
         )
+
+    def test_clips_are_cut_by_the_installed_ffmpeg_and_ffprobe(self) -> None:
+        value = document()
+        value["assets"]["forest"] = "forest.mp4"
+        value["scenes"][1]["background_video"] = {"asset": "forest"}
+        (self.studio.source / "forest.mp4").write_bytes(b"video")
+        self.studio.project(value)
+        fake = FakeClips({"forest.mp4": "h264"})
+        with (
+            mock.patch.object(ffmpeg, "run", fake.ffmpeg),
+            mock.patch.object(probe, "run", fake.ffprobe),
+        ):
+            self.assertEqual(self.command()[0], 0)
+        folder = self.studio.work / "composition" / "assets" / "forest"
+        self.assertEqual(len(list(folder.iterdir())), 20)
+
+        def broken(_: list[str]) -> str:
+            message = "ffmpeg exited with status 1: Conversion failed!"
+            raise FFmpegError(message)
+
+        with (
+            mock.patch.object(ffmpeg, "run", broken),
+            mock.patch.object(probe, "run", fake.ffprobe),
+        ):
+            failed = "asset forest: ffmpeg exited with status 1: Conversion failed!"
+            self.assertEqual(self.command(), (1, "", f"{self.project}: {failed}\n"))
 
     def test_compose_needs_characters_work_and_a_project_and_rejects_abbreviations(self) -> None:
         for argv, missing in (
