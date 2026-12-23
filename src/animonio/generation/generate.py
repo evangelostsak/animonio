@@ -28,13 +28,13 @@ class Generated:
     images: dict[str, list[Path]]
 
 
-def stored(engine: Generation, image: Path) -> str:
+def stored(engine: Generation, file: Path) -> str:
     try:
-        data = image.read_bytes()
+        data = file.read_bytes()
     except OSError as error:
-        message = f"{image} cannot be read: {error.strerror}"
+        message = f"{file} cannot be read: {error.strerror}"
         raise GenerationError(message) from None
-    return upload(engine, hashlib.sha256(data).hexdigest() + image.suffix.lower(), data)
+    return upload(engine, hashlib.sha256(data).hexdigest() + file.suffix.lower(), data)
 
 
 def generate(
