@@ -8,7 +8,7 @@ from animonio.spec.models import Id, Name, Strict, Text
 NODE_PATTERN = r"^[0-9]+(:[0-9]+)*$"
 
 Node = Annotated[str, Field(pattern=NODE_PATTERN)]
-Kind = Literal["text", "integer", "number", "image"]
+Kind = Literal["text", "integer", "number", "image", "audio"]
 
 
 class Target(Strict):
@@ -22,8 +22,8 @@ class Input(Strict):
         Kind,
         Field(
             description=(
-                "text, integer, number, or image; an image is a local file that is uploaded "
-                "to ComfyUI and named in the targets."
+                "text, integer, number, image, or audio; an image or audio is a local file that "
+                "is uploaded to ComfyUI and named in the targets."
             )
         ),
     ]
