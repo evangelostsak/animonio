@@ -22,7 +22,11 @@ MODEL_INPUTS = {
     ("CLIPLoader", "clip_name"): "text_encoders",
     ("VAELoader", "vae_name"): "vae",
     ("LoadBackgroundRemovalModel", "bg_removal_name"): "background_removal",
+    ("LoraLoaderModelOnly", "lora_name"): "loras",
+    ("ModelPatchLoader", "name"): "model_patches",
+    ("AudioEncoderLoader", "audio_encoder_name"): "audio_encoders",
 }
+OPTIONAL_MODELS = {"talking-portrait": ["infinitetalk"]}
 PINNED_URL = re.compile(
     r"^https://huggingface\.co/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/resolve/[0-9a-f]{40}/\S+$"
 )
@@ -40,6 +44,10 @@ def name(path: Path) -> str:
 
 def declarations() -> list[Path]:
     return sorted(WORKFLOWS.rglob("*.yml"))
+
+
+def provided(workflow: str) -> list[dict[str, str]]:
+    return manifest_files(BASE_MODELS + OPTIONAL_MODELS.get(workflow, []))
 
 
 def graphs() -> dict[str, dict[str, Any]]:
@@ -60,6 +68,7 @@ class WorkflowTest(unittest.TestCase):
                 "references-to-image/2",
                 "references-to-image/3",
                 "remove-background",
+                "talking-portrait",
                 "text-to-image",
             ],
         )
@@ -68,23 +77,31 @@ class WorkflowTest(unittest.TestCase):
                 load_workflow(path)
         self.assertEqual(sorted(graphs()), [name(path) for path in declarations()])
 
-    def test_every_model_a_workflow_loads_is_a_base_model_file_in_its_folder(self) -> None:
-        provided = {(file["directory"], file["name"]) for file in manifest_files(BASE_MODELS)}
+    def test_every_model_a_workflow_loads_is_a_file_of_its_models_in_its_folder(self) -> None:
         for workflow, graph in graphs().items():
+            files = {(file["directory"], file["name"]) for file in provided(workflow)}
             for node, entry in graph.items():
                 for field, value in entry["inputs"].items():
                     folder = MODEL_INPUTS.get((entry["class_type"], field))
                     with self.subTest(workflow=workflow, node=node, input=field):
                         if folder is not None:
-                            self.assertIn((folder, value), provided)
+                            self.assertIn((folder, value), files)
                         else:
                             self.assertFalse(str(value).endswith(".safetensors"), value)
+
+    def test_an_optional_model_is_a_manifest_model_outside_the_base_models(self) -> None:
+        self.assertLessEqual(set(OPTIONAL_MODELS), set(graphs()))
+        for workflow, models in OPTIONAL_MODELS.items():
+            for model in models:
+                with self.subTest(workflow=workflow, model=model):
+                    self.assertIn(model, MANIFEST)
+                    self.assertNotIn(model, BASE_MODELS)
 
     def test_every_declaration_lists_the_model_files_its_graph_loads_with_their_sha256(
         self,
     ) -> None:
-        digests = {file["name"]: file["sha256"] for file in manifest_files(BASE_MODELS)}
         for path in declarations():
+            digests = {file["name"]: file["sha256"] for file in provided(name(path))}
             workflow = load_workflow(path)
             loaded = {
                 value
