@@ -1,7 +1,12 @@
+import shutil
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from animonio.pipeline.cache import digest, tree
+from animonio.pipeline.log import Log
 from animonio.pipeline.run import render_project
 from animonio.pipeline.stages import STAGES, Job, Stage, drawn_assets
 from animonio.pipeline.validate import validate
@@ -16,6 +21,7 @@ from tests.unit.pipeline.studio import (
     Studio,
     document,
 )
+from tests.unit.stages.compose.fakes import FakeClips
 from tests.unit.stages.speech.fakes import FakeEngine
 
 NARRATOR = {"engine": "speech", "model": "kokoro", "voice": "af_heart", "settings": {}}
@@ -48,7 +54,13 @@ class StagesTest(unittest.TestCase):
         if fields:
             studio.write_project({**document(), **fields})
             self.addCleanup(studio.write_project, document())
-        valid = validate(studio.project, studio.engines, studio.characters, lambda: FFMPEG_VERSION)
+        valid = validate(
+            studio.project,
+            studio.engines,
+            studio.characters,
+            studio.ffprobe,
+            lambda: FFMPEG_VERSION,
+        )
         return Job(
             valid.project,
             studio.project,
@@ -209,10 +221,48 @@ class InputsTest(StagesTest):
                     "digest": digest(self.studio.source / "paper.svg"),
                 }
             },
+            "ffmpeg": None,
         }
         self.assertEqual(self.stage("compose").inputs(job), expected)
         unburnt = self.job(captions={"burn_in": False})
         self.assertIsNone(self.stage("compose").inputs(unburnt)["words"])
+
+    def clipped(self) -> Job:
+        clip = self.studio.source / "forest.mp4"
+        clip.write_bytes(b"video")
+        self.addCleanup(clip.unlink)
+        value = document()
+        value["scenes"][1]["background_video"] = {"asset": "forest"}
+        return self.job(assets={**value["assets"], "forest": "forest.mp4"}, scenes=value["scenes"])
+
+    def test_compose_keys_on_its_clips_and_the_ffmpeg_that_cuts_them(self) -> None:
+        inputs = self.stage("compose").inputs(self.clipped())
+        clip = self.studio.source / "forest.mp4"
+        self.assertEqual(
+            inputs["assets"],
+            {
+                "forest": {"path": "forest.mp4", "digest": digest(clip)},
+                "paper": {
+                    "path": "paper.svg",
+                    "digest": digest(self.studio.source / "paper.svg"),
+                },
+            },
+        )
+        self.assertEqual(inputs["ffmpeg"], FFMPEG_VERSION)
+
+    def test_compose_cuts_its_clips_and_logs_the_command(self) -> None:
+        job, fake = self.clipped(), FakeClips({"forest.mp4": "h264"})
+        composition = self.studio.work / "composition"
+        with tempfile.TemporaryDirectory() as directory:
+            kept = Path(directory) / "composition"
+            shutil.copytree(composition, kept)
+            log = Log(Path(directory) / "compose.log")
+            tools = replace(job.tools, ffmpeg=fake.ffmpeg, ffprobe=fake.ffprobe)
+            self.stage("compose").run(replace(job, tools=tools), log)
+            self.assertTrue((composition / "assets" / "forest" / "10.webp").is_file())
+            self.assertIn("-frames:v 10", (Path(directory) / "compose.log").read_text("utf-8"))
+            shutil.rmtree(composition)
+            shutil.copytree(kept, composition)
 
     def test_the_mix_keys_on_the_takes_the_music_and_the_loudness(self) -> None:
         expected = {
@@ -270,15 +320,18 @@ class InputsTest(StagesTest):
 
 
 class DrawnAssetsTest(unittest.TestCase):
-    def test_backgrounds_and_images_are_drawn_but_music_is_not(self) -> None:
+    def test_backgrounds_images_and_clips_are_drawn_but_music_is_not(self) -> None:
         project = Project.model_validate(
             {
                 **document(),
-                "assets": {"paper": "p.svg", "logo": "l.png", "bed": "b.wav"},
+                "assets": {"paper": "p.svg", "logo": "l.png", "bed": "b.wav", "forest": "f.mp4"},
                 "scenes": [
                     {
                         "id": "intro",
-                        "elements": [{"type": "image", "asset": "logo"}],
+                        "elements": [
+                            {"type": "image", "asset": "logo"},
+                            {"type": "video", "asset": "forest"},
+                        ],
                         "lines": [{"id": "l01", "voice": "narrator", "text": "Hi."}],
                     },
                     {"id": "outro", "background": "paper", "min_duration": 1.0},
@@ -286,4 +339,4 @@ class DrawnAssetsTest(unittest.TestCase):
                 ],
             }
         )
-        self.assertEqual(drawn_assets(project), ["logo", "paper"])
+        self.assertEqual(drawn_assets(project), ["forest", "logo", "paper"])
