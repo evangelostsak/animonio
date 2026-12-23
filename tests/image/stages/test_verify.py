@@ -14,7 +14,7 @@ from animonio.stages.compose.build import compose
 from animonio.stages.speech.audio import encode
 from animonio.stages.timeline.layout import Layout, write
 from tests.image.containers import checked, image, offline
-from tests.image.stages.media import TAKE, chord
+from tests.image.stages.media import TAKE, TOOLS, chord
 
 IMAGES = re.compile(r'href="data:image/jpeg;base64,([^"]+)"')
 TEXT = "Hi there, I am Max, and I love a good story."
@@ -76,7 +76,7 @@ class VerifyCommandTest(unittest.TestCase):
             takes[line] = {"take": f"takes/{line}.wav", "duration": TAKE.duration}
         (work / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
         cls.laid = write(load(project), work).layout
-        compose(load(project), root, characters, work)
+        compose(load(project), root, characters, work, TOOLS)
         checked(root, "animonio", "video", "--workers", "2", "--work", str(work), str(project))
         checked(root, "animonio", "mix", "--work", str(work), str(project))
         mux(root, work, root / "out.mp4")
