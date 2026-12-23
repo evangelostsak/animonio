@@ -44,6 +44,7 @@ from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.audio.mix import MixError, describe, mix
 from animonio.stages.captions.build import build
+from animonio.stages.compose import clips
 from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.lipsync.rhubarb import LipSyncError
@@ -585,9 +586,12 @@ def report(path: Path, error: SpecError) -> int:
 def validate(arguments: argparse.Namespace) -> int:
     project = arguments.project
     try:
-        load(project)
+        loaded = load(project)
     except SpecError as error:
         return report(project, error)
+    unreadable = clips.problems(loaded, project.parent, probe.run)
+    if unreadable:
+        return report(project, SpecError(unreadable))
     sys.stdout.write(f"{project}: valid\n")
     return 0
 
@@ -682,13 +686,16 @@ def lip_sync(arguments: argparse.Namespace) -> int:
 
 def composition(arguments: argparse.Namespace) -> int:
     project = arguments.project
+    tools = clips.Tools(ffmpeg.run, probe.run)
     try:
-        composed = compose(load(project), project.parent, arguments.characters, arguments.work)
+        composed = compose(
+            load(project), project.parent, arguments.characters, arguments.work, tools
+        )
     except SpecError as error:
         return report(project, error)
     except CharacterError as error:
         return character_problems(error)
-    except (TimelineError, ComposeError) as error:
+    except (TimelineError, ComposeError, FFmpegError) as error:
         sys.stderr.write(f"{project}: {error}\n")
         return 1
     sys.stdout.write(f"{composed.directory}: {composed.frames} frames at {composed.fps} fps\n")
