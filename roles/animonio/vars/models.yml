@@ -102,6 +102,47 @@ animonio_comfyui_manifest:
           https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors
         license: Apache-2.0
         sha256: afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38
+  infinitetalk:
+    description: >-
+      InfiniteTalk on Wan2.1 I2V 14B in fp8 with the lightx2v step-distill LoRA, for talking portrait clips
+    project: https://github.com/MeiGen-AI/InfiniteTalk
+    files:
+      - directory: diffusion_models
+        name: Wan2_1-I2V-14B-480p_fp8_e4m3fn_scaled_KJ.safetensors
+        url: >-
+          https://huggingface.co/Kijai/WanVideo_comfy_fp8_scaled/resolve/033a4e487f60220b3d6e469599a6aebc46e13cee/I2V/Wan2_1-I2V-14B-480p_fp8_e4m3fn_scaled_KJ.safetensors
+        license: Apache-2.0
+        sha256: 2ff922282cd84589702e6e8c26e083d1160bfc2b217dd44e1ae2688441dc495d
+      - directory: loras
+        name: lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors
+        url: >-
+          https://huggingface.co/Kijai/WanVideo_comfy/resolve/8260d429d19fd7a72304cad059160b95d843913f/Lightx2v/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors
+        license: Apache-2.0
+        sha256: 85c4a61c30e0497aa44b91d93a893b624708461a56fe5485183b28fa07e2dfb3
+      - directory: model_patches
+        name: wan2.1_infiniteTalk_single_fp16.safetensors
+        url: >-
+          https://huggingface.co/Comfy-Org/Wan-2.1/resolve/d6258323e18f14c60d37899da97ca555f3118259/split_files/model_patches/wan2.1_infiniteTalk_single_fp16.safetensors
+        license: Apache-2.0
+        sha256: bf212c5c647eaf1c019b2158d2edf4a360d97e38b746c4bac994fee485e09fc3
+      - directory: text_encoders
+        name: umt5_xxl_fp8_e4m3fn_scaled.safetensors
+        url: >-
+          https://huggingface.co/Comfy-Org/Wan-2.1/resolve/d6258323e18f14c60d37899da97ca555f3118259/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors
+        license: Apache-2.0
+        sha256: c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68
+      - directory: audio_encoders
+        name: wav2vec2-chinese-base_fp16.safetensors
+        url: >-
+          https://huggingface.co/Kijai/wav2vec2_safetensors/resolve/87847d3bc53702afda44078249e7c33e867827c4/wav2vec2-chinese-base_fp16.safetensors
+        license: MIT
+        sha256: 000813e441020f18cff844c969d2d5d4adc2a5ce46b2db1f23950b05d88805b4
+      - directory: vae
+        name: Wan2_1_VAE_bf16.safetensors
+        url: >-
+          https://huggingface.co/Kijai/WanVideo_comfy/resolve/8260d429d19fd7a72304cad059160b95d843913f/Wan2_1_VAE_bf16.safetensors
+        license: Apache-2.0
+        sha256: 1ab9a32cc2c740f6e39d80d367ce5dcc28db8c71b79b28670546b8973e9d75f9
 animonio_comfyui_base_models:
   - flux2-klein-4b
   - birefnet
