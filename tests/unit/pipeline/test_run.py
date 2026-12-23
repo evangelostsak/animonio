@@ -1,5 +1,6 @@
 import json
 import unittest
+from dataclasses import replace
 from typing import Any, ClassVar
 from unittest import mock
 
@@ -19,6 +20,7 @@ from tests.unit.pipeline.studio import (
     Studio,
     document,
 )
+from tests.unit.stages.compose.fakes import FakeClips
 from tests.unit.stages.speech.fakes import FakeEngine, closed_port
 
 NAMES = [
@@ -196,7 +198,9 @@ class FirstRenderTest(PipelineTest):
     def test_a_stamp_key_hashes_the_stage_name_the_version_and_its_inputs(self) -> None:
         studio = self.studio
         self.render()
-        valid = validate(studio.project, studio.engines, studio.characters, lambda: "")
+        valid = validate(
+            studio.project, studio.engines, studio.characters, studio.ffprobe, lambda: ""
+        )
         job = Job(
             valid.project,
             studio.project,
@@ -425,6 +429,21 @@ class FailureTest(PipelineTest):
         self.assertEqual((report["models"], report["versions"]["ffmpeg"]), (None, None))
         self.assertEqual(
             [stage["status"] for stage in report["stages"]], ["failed", *(["not run"] * 9)]
+        )
+
+    def test_a_clip_that_holds_no_video_fails_in_validate(self) -> None:
+        studio = self.studio
+        value = document()
+        value["assets"]["forest"] = "forest.mp4"
+        value["scenes"][1]["background_video"] = {"asset": "forest"}
+        studio.write_project(value)
+        (studio.source / "forest.mp4").write_bytes(b"video")
+        tools = replace(studio.tools(), ffprobe=FakeClips({"forest.mp4": None}).ffprobe)
+        self.assertFalse(
+            render_project(studio.request(None), tools, studio.console(), Clock(), STAGES)
+        )
+        self.assertEqual(
+            studio.warned[0], f"{studio.project}: assets.forest: 'forest.mp4' holds no video"
         )
 
     def test_a_missing_ffmpeg_fails_in_validate(self) -> None:
