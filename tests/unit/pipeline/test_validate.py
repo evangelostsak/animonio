@@ -6,13 +6,16 @@ from animonio.spec.engines import Engines
 from animonio.spec.load import load, load_engines
 from animonio.stages.audio.ffmpeg import FFmpegError
 from tests.unit.pipeline.studio import FFMPEG_VERSION, Studio, document
+from tests.unit.stages.compose.fakes import FakeClips
 
 
 class ValidateTest(unittest.TestCase):
     studio: Studio
+    clips: FakeClips
 
     def setUp(self) -> None:
         self.studio = self.enterContext(Studio())
+        self.clips = FakeClips({})
         self.asked: list[str] = []
 
     def version(self) -> str:
@@ -21,7 +24,9 @@ class ValidateTest(unittest.TestCase):
 
     def validate(self) -> Validated:
         studio = self.studio
-        return validate(studio.project, studio.engines, studio.characters, self.version)
+        return validate(
+            studio.project, studio.engines, studio.characters, self.clips.ffprobe, self.version
+        )
 
     def problems(self) -> list[str]:
         with self.assertRaises(InvalidError) as raised:
@@ -50,6 +55,22 @@ class ValidateTest(unittest.TestCase):
             self.problems(),
             [f"{self.studio.project}: format.fps: Input should be greater than or equal to 1"],
         )
+
+    def test_a_clip_that_holds_no_video_carries_the_project_file(self) -> None:
+        value = document()
+        value["assets"]["forest"] = "forest.mp4"
+        value["scenes"][1]["background_video"] = {"asset": "forest"}
+        self.studio.write_project(value)
+        clip = self.studio.source / "forest.mp4"
+        clip.write_bytes(b"video")
+        self.clips.codecs["forest.mp4"] = None
+        self.assertEqual(
+            self.problems(),
+            [f"{self.studio.project}: assets.forest: 'forest.mp4' holds no video"],
+        )
+        self.assertEqual([call[-1] for call in self.clips.probed], [str(clip)])
+        self.clips.codecs["forest.mp4"] = "h264"
+        self.assertEqual(self.validate().project, load(self.studio.project))
 
     def test_engines_problems_carry_the_engines_file(self) -> None:
         self.studio.engines.write_text("engines: {}\n", encoding="utf-8")
@@ -88,7 +109,7 @@ class ValidateTest(unittest.TestCase):
 
         studio = self.studio
         with self.assertRaises(FFmpegError):
-            validate(studio.project, studio.engines, studio.characters, broken)
+            validate(studio.project, studio.engines, studio.characters, self.clips.ffprobe, broken)
 
 
 class InvalidErrorTest(unittest.TestCase):
