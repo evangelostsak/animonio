@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 import yaml
 
 from animonio import __version__, textfile
-from animonio.character.load import DEFINITION
-from animonio.spec.character import Manifest
+from animonio.character.figure.files import Figure, source
+from animonio.spec.character import Manifest, Provenance
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,27 +40,27 @@ def copy(source: Path, destination: Path) -> str:
     return digest(data)
 
 
-def freeze(character: Character) -> Path:
+def freeze(character: Character | Figure) -> Path:
     number = max(versions(character.directory), default=0) + 1
     target = character.directory / f"v{number}"
     target.mkdir()
-    sources = [
-        character.directory / DEFINITION,
-        *character.layers.values(),
-        *character.puppet.values(),
-    ]
     files = {
         path.relative_to(character.directory).as_posix(): copy(
             path, target / path.relative_to(character.directory)
         )
-        for path in sources
+        for path in character.files
     }
+    if isinstance(character, Figure):
+        provenance, model = Provenance(), source(character)
+    else:
+        provenance, model = character.definition.provenance, None
     manifest = Manifest(
         character=character.id,
         version=number,
         animonio=__version__,
         input=character.definition.input,
-        provenance=character.definition.provenance,
+        provenance=provenance,
+        model=model,
         files=files,
     )
     path = target / MANIFEST
