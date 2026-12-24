@@ -7,10 +7,12 @@ from pathlib import Path
 import yaml
 
 from animonio import __version__
+from animonio.character.figure.files import load_figure
 from animonio.character.freeze import MANIFEST, READ_ONLY, copy, digest, freeze, versions
 from animonio.character.load import load
-from animonio.spec.character import Manifest
-from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from animonio.spec.character import Manifest, ModelSource, Provenance
+from tests.unit.character.figure.glbs import BLENDER, SCRIPT, write_figure
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.generation.puppet.puppets import write_puppet
 
 PROVENANCE = {"models": [{"name": "flux2-klein", "version": "4b"}], "seeds": [7], "workflows": {}}
@@ -88,6 +90,7 @@ class FreezeVersionTest(FreezeTest):
                 animonio=__version__,
                 input=character.definition.input,
                 provenance=character.definition.provenance,
+                model=None,
                 files={
                     relative: digest((directory / relative).read_bytes())
                     for relative in [
@@ -109,6 +112,36 @@ class FreezeVersionTest(FreezeTest):
         self.assertEqual(mode(model), READ_ONLY)
         manifest = Manifest.model_validate(yaml.safe_load((target / MANIFEST).read_text()))
         self.assertEqual(manifest.files["puppet/model.inp"], digest(model.read_bytes()))
+
+    def test_a_3d_character_is_frozen_with_its_release_and_the_digest_of_its_script(
+        self,
+    ) -> None:
+        directory = write_figure(self.store, "doll")
+        (directory / "sheet.svg").write_text("<svg/>", encoding="utf-8")
+        figure = load_figure(directory, "doll")
+        target = freeze(figure)
+        names = ["character.yml", "model/character.glb", "model/outfits.json"]
+        frozen = {
+            path.relative_to(target).as_posix(): path
+            for path in target.rglob("*")
+            if path.is_file()
+        }
+        self.assertEqual(sorted(frozen), sorted([*names, MANIFEST]))
+        for name, path in frozen.items():
+            with self.subTest(file=name):
+                self.assertEqual(mode(path), READ_ONLY)
+        self.assertEqual(
+            Manifest.model_validate(yaml.safe_load(frozen[MANIFEST].read_text())),
+            Manifest(
+                character="doll",
+                version=1,
+                animonio=__version__,
+                input=figure.definition.input,
+                provenance=Provenance(),
+                model=ModelSource(blender=BLENDER, scripts={"build.py": digest(SCRIPT)}),
+                files={name: digest((directory / name).read_bytes()) for name in names},
+            ),
+        )
 
     def test_each_freeze_stores_the_next_version_without_earlier_ones(self) -> None:
         directory = write_character(self.store, "max", definition(), EVERY_LAYER)
