@@ -139,7 +139,11 @@
     const { figure } = entry.node;
     const values = (tracks) =>
       Object.fromEntries(Object.entries(tracks).map(([name, keys]) => [name, at(keys, frame)]));
-    theatre.draw(entry.element, figure, values(figure.turns), values(figure.shapes));
+    theatre.draw(entry.element, figure, {
+      turns: values(figure.turns),
+      shapes: values(figure.shapes),
+      shift: at(figure.shift, frame),
+    });
   };
 
   const picture = async (url) => {
