@@ -62,6 +62,29 @@ class ComposeVariableTest(unittest.TestCase):
         self.assertEqual(sorted(documented), sorted(read))
 
 
+class WorkerTest(unittest.TestCase):
+    def test_the_worker_reads_the_folders_the_role_fills_without_writing_to_them(self) -> None:
+        template = (ROLE / "templates" / "compose.yml.j2").read_text(encoding="utf-8")
+        variables = yaml.safe_load((ROLE / "vars" / "main.yml").read_text(encoding="utf-8"))
+        environment = jinja2.Environment(undefined=jinja2.StrictUndefined)  # noqa: S701
+        stack = yaml.safe_load(
+            environment.from_string(template).render(
+                variables,
+                animonio_gpu=False,
+                animonio_llm_enabled=False,
+                animonio_download_cache={},
+            )
+        )
+        mounts = [volume.split(":") for volume in stack["services"]["worker"]["volumes"]]
+        folders = [mount for mount in mounts if mount[0].startswith("./")]
+        directories = ("animonio_config_directory", "animonio_characters_directory")
+        self.assertEqual(
+            [source for source, _, _ in folders],
+            [f"./{PurePosixPath(variables[name]).name}" for name in directories],
+        )
+        self.assertEqual({mode for _, _, mode in folders}, {"ro"})
+
+
 class DownloadCacheTest(unittest.TestCase):
     def test_the_cached_hosts_are_listed_once_in_order(self) -> None:
         self.assertEqual(cache_hosts(), sorted(set(cache_hosts())))
