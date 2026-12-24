@@ -9,7 +9,7 @@ from animonio.character.layers import REQUIRED
 from animonio.character.load import load
 from animonio.stages.lipsync.rhubarb import VERSION
 from tests.image.containers import image, mounted
-from tests.unit.character.drawings import definition, write_character
+from tests.unit.character.samples.drawings import definition, write_character
 
 REFERENCE = Path(__file__).with_name("reference-take.wav")
 SILENT_UNTIL = 0.9
