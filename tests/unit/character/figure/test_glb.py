@@ -2,10 +2,21 @@ import struct
 import unittest
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from animonio.character.figure.contract import BONES, SHAPES
-from animonio.character.figure.glb import NO_CHARACTER, NOT_GLB, Box, GlbError, Model, read
+from animonio.character.figure.glb import (
+    NO_CHARACTER,
+    NOT_GLB,
+    Box,
+    GlbError,
+    Model,
+    read,
+    surface,
+)
 from tests.unit.character.figure.glbs import (
     BLENDER,
+    PADDING,
     Data,
     add_mesh,
     binary,
@@ -128,6 +139,120 @@ class ReadTest(unittest.TestCase):
         for name, data in (("cut", binary()[:-4]), ("zero", bytes(len(binary())))):
             with self.subTest(name=name):
                 self.assertEqual(self.refusal(glb(model(), data)), NO_CHARACTER)
+
+
+class SurfaceTest(unittest.TestCase):
+    document: Data
+    data: bytes
+
+    def setUp(self) -> None:
+        self.data = b"\1\2\3"
+        self.document = {
+            "scenes": [],
+            "buffers": [{}],
+            "nodes": [{"name": "hips"}, {"name": "leftFoot"}, {"name": "head"}],
+            "skins": [{"joints": [2, 0, 1], "inverseBindMatrices": 0}],
+            "meshes": [],
+            "accessors": [],
+            "bufferViews": [],
+        }
+
+    def add(self, values: object, kind: type[np.generic], component: int) -> int:
+        self.document["bufferViews"].append({"byteOffset": len(self.data)})
+        found = np.array(values, kind)
+        self.data += bytes(PADDING) + found.tobytes()
+        self.document["accessors"].append(
+            {
+                "bufferView": len(self.document["bufferViews"]) - 1,
+                "byteOffset": PADDING,
+                "componentType": component,
+                "count": len(found),
+            }
+        )
+        return len(self.document["accessors"]) - 1
+
+    def primitive(
+        self, places: object, joints: object, weights: object, kind: type[np.generic] = np.uint8
+    ) -> Data:
+        return {
+            "attributes": {
+                "POSITION": self.add(places, np.float32, 5126),
+                "JOINTS_0": self.add(joints, kind, {np.uint8: 5121, np.uint16: 5123}[kind]),
+                "WEIGHTS_0": self.add(weights, np.float32, 5126),
+            },
+            "indices": 0,
+        }
+
+    def wear(self, group: str, *primitives: Data, skin: int | None = 0) -> None:
+        self.document["meshes"].append({"primitives": list(primitives)})
+        mesh = len(self.document["meshes"]) - 1
+        node = {"name": group, "mesh": mesh, "skin": skin, "extras": {"group": group}}
+        self.document["nodes"].append(node)
+
+    def found(self, *groups: str) -> dict[str, list[list[float]]]:
+        parts = surface(glb(self.document, self.data), groups)
+        self.assertEqual({part.dtype for part in parts.values()} - {np.dtype(np.float64)}, set())
+        return {bone: part.tolist() for bone, part in parts.items()}
+
+    def test_every_vertex_follows_the_bone_that_moves_it_most(self) -> None:
+        for kind in (np.uint8, np.uint16):
+            with self.subTest(kind=kind.__name__):
+                self.setUp()
+                body = self.primitive(
+                    [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
+                    [[0, 1, 2, 0], [2, 1, 0, 0], [1, 2, 0, 0]],
+                    [[0.25, 0.75, 0, 0], [0.5, 0.25, 0.25, 0], [0.125, 0.25, 0, 0.625]],
+                    kind,
+                )
+                self.wear("body", body)
+                self.assertEqual(
+                    self.found("body"),
+                    {"hips": [[1, 2, 3]], "leftFoot": [[4, 5, 6]], "head": [[7, 8, 9]]},
+                )
+
+    def test_only_the_groups_that_are_shown_and_follow_a_skin_count(self) -> None:
+        whole = [[1, 0, 0, 0]]
+        self.wear("table", self.primitive([[9, 9, 9]], [[2, 0, 0, 0]], whole), skin=None)
+        self.wear("coat", self.primitive([[8, 8, 8]], [[2, 0, 0, 0]], whole))
+        self.wear(
+            "body",
+            self.primitive([[1, 1, 1]], [[2, 0, 0, 0]], whole),
+            self.primitive([[2, 2, 2]], [[2, 0, 0, 0]], whole),
+        )
+        self.wear("shoes", self.primitive([[3, 3, 3]], [[2, 0, 0, 0]], whole))
+        self.assertEqual(
+            self.found("table", "body", "shoes"), {"leftFoot": [[1, 1, 1], [2, 2, 2], [3, 3, 3]]}
+        )
+
+    def test_a_model_whose_vertices_cannot_be_read_is_refused(self) -> None:
+        def weights(document: Data) -> None:
+            del document["meshes"][0]["primitives"][0]["attributes"]["WEIGHTS_0"]
+
+        def view(document: Data) -> None:
+            del document["accessors"][1]["bufferView"]
+
+        def kind(document: Data) -> None:
+            document["accessors"][1]["componentType"] = 5126
+
+        def bone(document: Data) -> None:
+            document["skins"][0]["joints"] = [0, 1]
+
+        def end(document: Data) -> None:
+            document["accessors"][2]["count"] = 2
+
+        breaks: tuple[Callable[[Data], None], ...] = (weights, view, kind, bone, end)
+        for break_it in breaks:
+            with self.subTest(lacks=break_it.__name__):
+                self.setUp()
+                self.wear("body", self.primitive([[1, 1, 1]], [[2, 0, 0, 0]], [[1, 0, 0, 0]]))
+                self.assertEqual(self.found("body"), {"leftFoot": [[1, 1, 1]]})
+                break_it(self.document)
+                with self.assertRaises(GlbError) as raised:
+                    self.found("body")
+                self.assertEqual(str(raised.exception), NO_CHARACTER)
+        with self.assertRaises(GlbError) as raised:
+            surface(b"broken", ["body"])
+        self.assertEqual(str(raised.exception), NOT_GLB)
 
 
 class ProblemsTest(unittest.TestCase):
