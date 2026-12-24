@@ -19,7 +19,7 @@ from animonio.character.images import (
     read_webp,
     whole_pixels,
 )
-from tests.unit.character.drawings import (
+from tests.unit.character.samples.drawings import (
     png,
     png_chunk,
     riff,
