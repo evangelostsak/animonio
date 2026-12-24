@@ -1,11 +1,16 @@
 import json
 import os
+import shutil
 import subprocess
 import time
 import unittest
+import uuid
+from pathlib import Path
 
 import yaml
 
+from animonio.character.freeze import freeze
+from animonio.character.load import load
 from tests.deploy.servers import (
     GROUP_VARS,
     SUPPORTED,
@@ -15,9 +20,11 @@ from tests.deploy.servers import (
     start_server,
 )
 from tests.repository import ROOT, recap
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 
 HOST = "debian-13"
 STACK = "/opt/animonio"
+CHARACTERS = f"{STACK}/characters"
 COMPOSE = ("docker", "compose", "--project-directory", STACK)
 EXAMPLE = ROOT / "examples" / "narrated-explainer"
 SHIPPED = "/srv/example"
@@ -42,6 +49,9 @@ class AnimonioRoleTest(unittest.TestCase):
     before: dict[str, dict[str, str]]
     after: dict[str, dict[str, str]]
     pulled: dict[str, dict[str, str]]
+    character: Path
+    sent: list[subprocess.CompletedProcess[str]]
+    kept: dict[str, dict[str, str]]
     rendered: subprocess.CompletedProcess[str]
     report: str
     described: list[subprocess.CompletedProcess[str]]
@@ -107,8 +117,26 @@ class AnimonioRoleTest(unittest.TestCase):
         )
         cls.pull = deployment.deploy(pulled)
         cls.pulled = cls.containers()
+        cls.write_character()
+        cls.sent = [
+            deployment.make("character-deploy", pulled, f"CHARACTER={cls.character.name}")
+            for _ in range(2)
+        ]
+        cls.kept = cls.containers()
         cls.render_example()
         cls.describe_twice()
+
+    # Exception: make mounts the checkout, so the character lives there for the run,
+    # and a .gitignore of its own hides it from git.
+    @classmethod
+    def write_character(cls) -> None:
+        store = ROOT / "characters"
+        cls.character = store / f"deploy-test-{uuid.uuid4().hex[:12]}"
+        cls.addClassCleanup(shutil.rmtree, cls.character, ignore_errors=True)
+        write_character(store, cls.character.name, definition(), EVERY_LAYER)
+        (cls.character / ".gitignore").write_text("*\n", encoding="utf-8")
+        (cls.character / "photo.jpg").write_bytes(b"stays on the workstation")
+        freeze(load(store, cls.character.name))
 
     @classmethod
     def worker(cls, *command: str) -> subprocess.CompletedProcess[str]:
@@ -193,9 +221,45 @@ class AnimonioRoleTest(unittest.TestCase):
     def test_worker_runs_the_vault_version_loaded_from_the_unreachable_registry(self) -> None:
         self.assertEqual(self.before["worker"]["Image"], f"{REPOSITORY}:{self.version}")
 
-    def test_stack_directory_holds_the_compose_file_the_env_and_the_engines_file(self) -> None:
-        names = self.server.run("find", STACK, "-mindepth", "1", "-printf", "%P\n").split()
-        self.assertEqual(sorted(names), [".env", "compose.yml", "config", "config/engines.yml"])
+    def test_stack_directory_holds_its_configuration_and_the_characters_directory(self) -> None:
+        names = self.server.run(
+            *("find", STACK, "-mindepth", "1", "-not", "-path", f"{CHARACTERS}/*"),
+            *("-printf", "%P\n"),
+        ).split()
+        self.assertEqual(
+            sorted(names), [".env", "characters", "compose.yml", "config", "config/engines.yml"]
+        )
+
+    def test_character_deploy_brings_only_the_frozen_versions(self) -> None:
+        self.assertEqual(self.sent[0].returncode, 0, self.sent[0].stdout[-4000:])
+        frozen = [path for path in (self.character / "v1").rglob("*") if path.is_file()]
+        self.assertTrue(frozen)
+        listing = self.server.run(
+            "find", CHARACTERS, "-type", "f", "-printf", "%P %m %u %g\n"
+        ).splitlines()
+        self.assertEqual(
+            sorted(listing),
+            sorted(
+                f"{path.relative_to(self.character.parent).as_posix()} 644 root root"
+                for path in frozen
+            ),
+        )
+
+    def test_a_second_character_deploy_changes_nothing(self) -> None:
+        self.assertEqual(self.sent[1].returncode, 0, self.sent[1].stdout[-4000:])
+        self.assertEqual(recap(self.sent[1].stdout)[HOST]["changed"], 0)
+
+    def test_the_running_worker_reads_the_character_without_a_restart(self) -> None:
+        self.assertEqual(
+            {service: container["ID"] for service, container in self.kept.items()},
+            {service: container["ID"] for service, container in self.pulled.items()},
+        )
+        manifest = Path(self.character.name) / "v1" / "manifest.yml"
+        read = self.worker("cat", f"/usr/share/animonio/characters/{manifest.as_posix()}")
+        self.assertEqual(read.returncode, 0, read.stderr)
+        self.assertEqual(
+            read.stdout, (self.character.parent / manifest).read_text(encoding="utf-8")
+        )
 
     def test_the_engines_file_lets_rig_write_live2d_models_where_cubism_is_enabled(self) -> None:
         engines = yaml.safe_load(self.server.run("cat", f"{STACK}/config/engines.yml"))
