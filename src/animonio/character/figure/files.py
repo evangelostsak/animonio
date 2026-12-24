@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from animonio.character.errors import CharacterError, file_problem, located
@@ -20,7 +21,7 @@ from animonio.spec.character import ModelSource
 from animonio.spec.problems import Problem
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable
+    from collections.abc import Callable, Collection, Iterable
     from pathlib import Path
 
     from animonio.character.errors import FileProblem
@@ -117,13 +118,21 @@ def model_problems(model: glb.Model) -> list[Problem]:
     ]
 
 
-def read_model(path: Path) -> glb.Model:
+def parsed[Found](path: Path, reader: Callable[[bytes], Found]) -> Found:
     try:
-        return glb.read(path.read_bytes())
+        return reader(path.read_bytes())
     except OSError as error:
         raise CharacterError([file_problem(path, f"cannot be read: {error.strerror}")]) from None
     except glb.GlbError as error:
         raise CharacterError([file_problem(path, str(error))]) from None
+
+
+def read_model(path: Path) -> glb.Model:
+    return parsed(path, glb.read)
+
+
+def read_surface(figure: Figure, outfit: str) -> dict[str, glb.Array]:
+    return parsed(figure.model, partial(glb.surface, groups=figure.wardrobe.worn(outfit)))
 
 
 def open_figure(directory: Path, character_id: str) -> Figure:
