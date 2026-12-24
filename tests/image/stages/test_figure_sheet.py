@@ -1,5 +1,6 @@
 import base64
 import io
+import math
 import re
 import shutil
 import tempfile
@@ -9,83 +10,174 @@ from itertools import combinations
 from pathlib import Path
 from typing import ClassVar
 
+import numpy as np
 from PIL import Image, ImageChops
 
 from animonio.character.figure import sheet
-from animonio.character.figure.files import Figure, load_figure, read_model
-from animonio.character.figure.sheet import Body, Page
+from animonio.character.figure.action import sheet as action_sheet
+from animonio.character.figure.action.files import load_action
+from animonio.character.figure.action.motion import motion
+from animonio.character.figure.contract import SIDES
+from animonio.character.figure.files import Figure, load_figure, read_model, read_surface
+from animonio.character.figure.sheet import Body, Camera, Page
 from animonio.stages.compose.tracks import Video
 from tests.image.containers import checked
 from tests.repository import ROOT
+from tests.unit.character.figure.action.bodies import Array, Build
 
 SVG = "{http://www.w3.org/2000/svg}"
 CANVAS = re.compile(
     r'<canvas [^>]*width="(\d+)" height="(\d+)" style="left: ([\d.]+)px; top: ([\d.]+)px;'
 )
 EMPTY = "#eef3f5"
+WOODEN = 15
+SOLE = 6
 
 
 def changed(first: Image.Image, second: Image.Image) -> int:
     return sum(ImageChops.difference(first, second).convert("L").histogram()[9:])
 
 
-class FigureSheetTest(unittest.TestCase):
+def cut(body: Body, page: Page, number: int, part: ET.Element) -> list[Image.Image]:
+    """Args:
+    body: the character on the sheet.
+    page: what the page shows.
+    number: the place of the page on the sheet.
+    part: the element of the sheet that holds the page.
+
+    Returns every picture on the page.
+    """
+    picture = part.find(f"{SVG}image")
+    data = "" if picture is None else picture.attrib["href"].partition(",")[2]
+    with Image.open(io.BytesIO(base64.b64decode(data))) as image:
+        whole = image.convert("RGB")
+    markup, _ = sheet.drawn(body, number, page, Video(1, *whole.size))
+    places = [[float(value) for value in found] for found in CANVAS.findall(markup)]
+    return [
+        whole.crop(
+            (
+                round(x - width / 2),
+                round(y - height / 2),
+                round(x + width / 2),
+                round(y + height / 2),
+            )
+        )
+        for width, height, x, y in places
+    ]
+
+
+def on_picture(camera: Camera, size: tuple[int, int], points: Array) -> Array:
+    """Args:
+    camera: where the picture is taken from.
+    size: the width and height of the picture in pixels.
+    points: places in metres, one row each.
+
+    Returns the column and the row of the pixel that shows each of them.
+    """
+    seen = sheet.view(camera)
+    position, target = np.array(seen["position"]), np.array(seen["target"])
+    ahead = (target - position) / np.linalg.norm(target - position)
+    across = np.array([-ahead[2], 0, ahead[0]]) / math.hypot(ahead[0], ahead[2])
+    away = points - position
+    width, height = size
+    scale = height / 2 / math.tan(math.radians(sheet.FOV / 2)) / (away @ ahead)
+    columns = width / 2 + scale * (away @ across)
+    return np.column_stack([columns, height / 2 - scale * (away @ np.cross(across, ahead))])
+
+
+def columns_below(line: float, points: Array) -> Array:
+    """Args:
+    line: the row below which a foot is looked at.
+    points: the column and the row of every point of the foot.
+
+    Returns the columns of its points down there, and those where its edges cross the line, because
+    the surface between two points is drawn as well.
+    """
+    under, over = points[points[:, 1] > line], points[points[:, 1] <= line, None]
+    part = (line - over[..., 1]) / (under[:, 1] - over[..., 1])
+    crossed = over[..., 0] + part * (under[:, 0] - over[..., 0])
+    return np.concatenate([under[:, 0], crossed.ravel()])
+
+
+class SheetTest(unittest.TestCase):
     workspace: ClassVar[tempfile.TemporaryDirectory[str]]
     root: ClassVar[Path]
     figure: ClassVar[Figure]
+    body: ClassVar[Body]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.workspace = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.workspace.cleanup)
+        cls.root = Path(cls.workspace.name)
+        directory = cls.root / "characters" / "dummy"
+        shutil.copytree(ROOT / "characters" / "dummy", directory)
+        cls.figure = load_figure(directory, "dummy")
+        cls.body = Body(cls.figure, read_model(cls.figure.model))
+
+    @classmethod
+    def draw(cls, name: str, command: str, *arguments: str) -> bytes:
+        output = cls.root / name
+        paths = ["--characters", str(cls.root / "characters"), "--output", str(output)]
+        checked(cls.root, "animonio", command, "sheet", *paths, *arguments)
+        return output.read_bytes()
+
+
+class ActionSheetTest(SheetTest):
+    def test_the_browser_puts_the_feet_where_the_action_puts_them(self) -> None:
+        surface = read_surface(self.figure, self.body.outfit)
+        made = Build(self.body.model.bones, surface)
+        for name in ("walk", "run"):
+            drawn = self.draw(f"{name}.svg", "action", "--character", "dummy", name)
+            played = motion(load_action(name), self.figure.definition.hands)
+            page = action_sheet.page(self.body, made.rig, name, played)
+            (part,) = ET.fromstring(drawn).findall(f"{SVG}svg")  # noqa: S314
+            pictures = cut(self.body, page, 0, part)
+            self.assertEqual(len(pictures), 16)
+            for cell, picture in zip(page.cells, pictures, strict=True):
+                with self.subTest(action=name, label=cell.label):
+                    ((camera),) = cell.cameras
+                    feet = [
+                        on_picture(
+                            camera,
+                            picture.size,
+                            made.points(f"{side}Foot", cell.shift, cell.turns),
+                        )
+                        for side in SIDES
+                    ]
+                    red, _, blue = np.moveaxis(np.asarray(picture, dtype=np.int16), 2, 0)
+                    rows, columns = np.nonzero(red - blue > WOODEN)
+                    lowest = max(foot[:, 1].max() for foot in feet)
+                    self.assertAlmostEqual(rows.max(), lowest, delta=2)
+                    line = lowest - SOLE
+                    near = np.concatenate([columns_below(line, foot) for foot in feet])
+                    found = columns[rows > line]
+                    self.assertAlmostEqual(found.min(), near.min(), delta=4)
+                    self.assertAlmostEqual(found.max(), near.max(), delta=4)
+
+    def test_the_same_action_gives_the_same_sheet(self) -> None:
+        first, second = (
+            self.draw(f"wave-{number}.svg", "action", "--character", "dummy", "wave")
+            for number in (1, 2)
+        )
+        self.assertEqual(first, second)
+
+
+class FigureSheetTest(SheetTest):
     pages: ClassVar[list[Page]]
     sheet: ClassVar[bytes]
     pictures: ClassVar[list[list[Image.Image]]]
 
     @classmethod
-    def draw(cls, name: str) -> bytes:
-        output = cls.root / name
-        arguments = ["--characters", str(cls.root / "characters"), "--output", str(output), "dummy"]
-        checked(cls.root, "animonio", "character", "sheet", *arguments)
-        return output.read_bytes()
-
-    @classmethod
-    def cut(cls, number: int, part: ET.Element) -> list[Image.Image]:
-        """Args:
-        number: the place of the page on the sheet.
-        part: the element of the sheet that holds the page.
-
-        Returns every picture on the page.
-        """
-        picture = part.find(f"{SVG}image")
-        data = "" if picture is None else picture.attrib["href"].partition(",")[2]
-        with Image.open(io.BytesIO(base64.b64decode(data))) as image:
-            page = image.convert("RGB")
-        body = Body(cls.figure, read_model(cls.figure.model))
-        markup, _ = sheet.drawn(body, number, cls.pages[number], Video(1, *page.size))
-        places = [[float(value) for value in found] for found in CANVAS.findall(markup)]
-        return [
-            page.crop(
-                (
-                    round(x - width / 2),
-                    round(y - height / 2),
-                    round(x + width / 2),
-                    round(y + height / 2),
-                )
-            )
-            for width, height, x, y in places
-        ]
-
-    @classmethod
     def setUpClass(cls) -> None:
-        cls.workspace = tempfile.TemporaryDirectory()
-        cls.root = Path(cls.workspace.name)
-        directory = cls.root / "characters" / "dummy"
-        shutil.copytree(ROOT / "characters" / "dummy", directory)
-        cls.figure = load_figure(directory, "dummy")
-        cls.pages = sheet.pages(Body(cls.figure, read_model(cls.figure.model)))
-        cls.sheet = cls.draw("first.svg")
+        super().setUpClass()
+        cls.pages = sheet.pages(cls.body)
+        cls.sheet = cls.draw("first.svg", "character", "dummy")
         parts = ET.fromstring(cls.sheet).findall(f"{SVG}svg")  # noqa: S314
-        cls.pictures = [cls.cut(number, part) for number, part in enumerate(parts)]
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.workspace.cleanup()
+        cls.pictures = [
+            cut(cls.body, page, number, part)
+            for number, (page, part) in enumerate(zip(cls.pages, parts, strict=True))
+        ]
 
     def test_every_picture_of_every_page_shows_the_character(self) -> None:
         self.assertEqual(len(self.pictures), len(self.pages))
@@ -114,4 +206,4 @@ class FigureSheetTest(unittest.TestCase):
                         self.assertGreater(moved, 200)
 
     def test_the_same_character_gives_the_same_sheet(self) -> None:
-        self.assertEqual(self.draw("second.svg"), self.sheet)
+        self.assertEqual(self.draw("second.svg", "character", "dummy"), self.sheet)
