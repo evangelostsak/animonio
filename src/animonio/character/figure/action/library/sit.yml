@@ -1,0 +1,88 @@
+loop: false
+seconds: 1.8
+contacts:
+  - {bone: leftFoot, starts: 0, flat: 0, rises: 1.8, ends: 1.8}
+  - {bone: rightFoot, starts: 0, flat: 0, rises: 1.8, ends: 1.8}
+  - {bone: hips, starts: 0.85, flat: 0.95, rises: 1.8, ends: 1.8}
+poses:
+  - at: 0
+    hips: {up: -0.01, ahead: 0}
+    turns:
+      hips: {x: 0}
+      spine: {x: 0}
+      chest: {x: 0}
+      neck: {x: 0}
+      head: {x: 0}
+      leftShoulder: {z: 0}
+      rightShoulder: {z: 0}
+      leftUpperArm: {x: -3, y: 0, z: -26}
+      rightUpperArm: {x: -3, y: 0, z: 26}
+      leftLowerArm: {x: -10}
+      rightLowerArm: {x: -10}
+      leftUpperLeg: {x: 0, y: 6, z: 2}
+      rightUpperLeg: {x: 0, y: -6, z: -2}
+      leftLowerLeg: {x: 0}
+      rightLowerLeg: {x: 0}
+  - at: 0.45
+    hips: {up: -0.34, ahead: -0.26}
+    turns:
+      hips: {x: 12}
+      spine: {x: 18}
+      chest: {x: 8}
+      neck: {x: -4}
+      head: {x: -10}
+      leftShoulder: {z: 3}
+      rightShoulder: {z: -3}
+      leftUpperArm: {x: -64, z: -16}
+      rightUpperArm: {x: -64, z: 16}
+      leftLowerArm: {x: -14}
+      rightLowerArm: {x: -14}
+      leftUpperLeg: {x: -72}
+      rightUpperLeg: {x: -72}
+      leftLowerLeg: {x: 88}
+      rightLowerLeg: {x: 88}
+  - at: 0.9
+    hips: {up: -0.8, ahead: -0.58}
+    turns:
+      hips: {x: -26}
+      spine: {x: 20}
+      chest: {x: 12}
+      neck: {x: 6}
+      head: {x: 6}
+      leftShoulder: {z: 8}
+      rightShoulder: {z: -8}
+      leftUpperArm: {x: -74, y: 0, z: -12}
+      rightUpperArm: {x: -74, y: 0, z: 12}
+      leftLowerArm: {x: -20}
+      rightLowerArm: {x: -20}
+      leftUpperLeg: {x: -114}
+      rightUpperLeg: {x: -114}
+      leftLowerLeg: {x: 104}
+      rightLowerLeg: {x: 104}
+  - at: 1.08
+    turns:
+      hips: {x: -26}
+      spine: {x: 28}
+      chest: {x: 14}
+      neck: {x: 8}
+      head: {x: 8}
+      leftShoulder: {z: -4}
+      rightShoulder: {z: 4}
+  - at: 1.5
+    turns:
+      spine: {x: 20}
+      chest: {x: 5}
+      neck: {x: 0}
+      head: {x: -2}
+      leftShoulder: {z: 0}
+      rightShoulder: {z: 0}
+      leftUpperArm: {x: -4, y: -52, z: -14}
+      rightUpperArm: {x: -4, y: 52, z: 14}
+      leftLowerArm: {x: -77}
+      rightLowerArm: {x: -77}
+  - at: 1.8
+    hips: {up: -0.8, ahead: -0.58}
+    turns:
+      hips: {x: -26}
+      spine: {x: 21}
+      chest: {x: 6}
