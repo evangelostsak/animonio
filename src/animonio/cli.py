@@ -21,8 +21,10 @@ from animonio.assistant.describe import (
 from animonio.assistant.describe import describe as describe_character
 from animonio.character import sheet
 from animonio.character.errors import CharacterError
+from animonio.character.figure import sheet as figure_sheet
+from animonio.character.figure.files import Figure
+from animonio.character.figure.kinds import load_any
 from animonio.character.freeze import freeze
-from animonio.character.load import load as load_character
 from animonio.character.recipe import RECIPE, random_recipe, write_recipe
 from animonio.character.recipe import build as build_character
 from animonio.generation.client import GenerationError, Progress, Stepped
@@ -63,6 +65,7 @@ from animonio.stages.timeline.layout import TimelineError, write
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from animonio.character.load import Character
     from animonio.generation.workflow import Workflow
     from animonio.spec.engines import Assistant, Generation
 
@@ -398,7 +401,9 @@ def add_character_commands(commands: argparse._SubParsersAction[argparse.Argumen
     )
     review = strict(
         actions.add_parser(
-            "sheet", help="write a contact sheet of every mouth, eye state, pose, and brow"
+            "sheet",
+            help="write a contact sheet of every mouth, eye state, pose, and brow, or of every "
+            "view, expression, hand shape, device, and joint of a 3D character",
         )
     )
     store = strict(actions.add_parser("freeze", help="store the next immutable character version"))
@@ -808,17 +813,34 @@ def recipe(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def character_sheet(found: Character | Figure, output: Path) -> int:
+    def capture(composition: Path, times: Sequence[float], shots: Path) -> list[Path]:
+        return snapshot(composition, times, shots, composition.parent / CACHE)
+
+    try:
+        drawn = (
+            figure_sheet.render(found, capture)
+            if isinstance(found, Figure)
+            else sheet.render(found)
+        )
+    except RenderError as error:
+        sys.stderr.write(f"{found.directory}: {error}\n")
+        return 1
+    textfile.write(output, drawn)
+    return 0
+
+
 def character(arguments: argparse.Namespace) -> int:
     action = CHARACTER_ACTIONS.get(arguments.action)
     if action is not None:
         return action(arguments)
     try:
-        found = load_character(arguments.characters, arguments.id)
+        found = load_any(arguments.characters, arguments.id)
     except CharacterError as error:
         return character_problems(error)
     if arguments.action == "sheet":
-        textfile.write(arguments.output, sheet.render(found))
-    elif arguments.action == "freeze":
+        return character_sheet(found, arguments.output)
+    if arguments.action == "freeze":
         version = freeze(found)
         sys.stdout.write(f"{version}: frozen as {found.id}@{version.name}\n")
     else:
