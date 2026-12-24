@@ -9,7 +9,9 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from animonio.character.figure.contract import SHADINGS
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
+
+    type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
 
 type Point = tuple[float, float, float]
 
@@ -18,6 +20,7 @@ HEADER = 20
 NOT_GLB = "is not a GLB file of glTF 2.0"
 NO_CHARACTER = "holds no glTF 2.0 character with a skeleton"
 NEUTRAL_BONE = "neutral_bone"
+JOINT_TYPES: dict[int | None, type[np.generic]] = {5121: np.uint8, 5123: np.uint16}
 
 
 class GlbError(Exception):
@@ -57,6 +60,7 @@ class Mesh(Part):
 
 class Accessor(Part):
     bufferView: int | None = None  # noqa: N815
+    componentType: int | None = None  # noqa: N815
     byteOffset: int = 0  # noqa: N815
     count: int
     min: tuple[float, ...] = ()
@@ -136,17 +140,20 @@ def point(values: Sequence[float]) -> Point:
     return x, y, z
 
 
+def offset(document: Document, accessor: Accessor) -> int:
+    if accessor.bufferView is None:
+        raise GlbError(NO_CHARACTER)
+    return document.bufferViews[accessor.bufferView].byteOffset + accessor.byteOffset
+
+
 def rest(document: Document, binary: bytes) -> dict[str, Point]:
     places: dict[str, Point] = {}
     for skin in document.skins:
-        accessor = document.accessors[skin.inverseBindMatrices]
-        if accessor.bufferView is None:
-            raise GlbError(NO_CHARACTER)
-        offset = document.bufferViews[accessor.bufferView].byteOffset + accessor.byteOffset
+        begins = offset(document, document.accessors[skin.inverseBindMatrices])
         # Exception: glTF stores matrices column by column, so numpy sees each one transposed and
         # finds the place of a bone in the last row of the inverse instead of its last column.
         count = len(skin.joints)
-        matrices = np.frombuffer(binary, np.float32, 16 * count, offset)
+        matrices = np.frombuffer(binary, np.float32, 16 * count, begins)
         inverses = np.linalg.inv(matrices.reshape(count, 4, 4))
         for position, joint in enumerate(skin.joints):
             places[document.nodes[joint].name] = point(inverses[position, 3, :3].tolist())
@@ -223,3 +230,40 @@ def read(data: bytes) -> Model:
         )
     except (IndexError, KeyError, ValueError):
         raise GlbError(NO_CHARACTER) from None
+
+
+def surface(data: bytes, groups: Collection[str]) -> dict[str, Array]:
+    """Args:
+    data: the GLB file of a character, checked.
+    groups: the groups that are shown.
+
+    Returns where the vertices that follow each bone most are at rest, in metres, one row each. What
+    a bone carries without a skin is left out.
+    """
+    document, binary = unpack(data)
+
+    def rows(accessor: Accessor, kind: type[np.generic], width: int) -> Array:
+        values = np.frombuffer(binary, kind, accessor.count * width, offset(document, accessor))
+        return values.reshape(accessor.count, width)
+
+    found: dict[str, list[Array]] = {}
+    try:
+        for node in document.nodes:
+            if node.mesh is None or node.skin is None or node.extras.group not in groups:
+                continue
+            joints = document.skins[node.skin].joints
+            for primitive in document.meshes[node.mesh].primitives:
+                followed, weights, places = (
+                    document.accessors[primitive.attributes[name]]
+                    for name in ("JOINTS_0", "WEIGHTS_0", "POSITION")
+                )
+                most = rows(weights, np.float32, 4).argmax(axis=1)
+                bones = rows(followed, JOINT_TYPES[followed.componentType], 4)
+                leading = bones[np.arange(len(bones)), most]
+                for joint in np.unique(leading).tolist():
+                    name = document.nodes[joints[int(joint)]].name
+                    follow = rows(places, np.float32, 3)[leading == joint]
+                    found.setdefault(name, []).append(follow)
+    except (IndexError, KeyError, ValueError):
+        raise GlbError(NO_CHARACTER) from None
+    return {bone: np.vstack(parts, dtype=np.float64) for bone, parts in found.items()}

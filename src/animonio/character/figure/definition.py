@@ -2,10 +2,12 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
+from animonio.character.figure.contract import SIDES, STANCE, Turn
 from animonio.spec.character import Input
 from animonio.spec.models import Id, Strict, Text, Voice
 
 KIND = "3d"
+BENT = {"Index": "index", "Middle": "middle", "Little": "little"}
 FingerAngle = Annotated[float, Field(ge=0, le=90)]
 ThumbAngle = Annotated[float, Field(ge=0, le=35)]
 Groups = list[Id]
@@ -41,6 +43,20 @@ class Hand(Strict):
     little: Annotated[
         FingerAngle, Field(description="Degrees each joint of the little finger bends.")
     ]
+
+
+def bent(hand: Hand, side: str) -> dict[str, Turn]:
+    sign = -1 if side == "left" else 1
+    turns: dict[str, Turn] = {f"{side}Thumb": (0, sign * hand.thumb, 0, 0)}
+    for finger, field in BENT.items():
+        for joint in (1, 2):
+            turns[f"{side}{finger}{joint}"] = (0, 0, sign * getattr(hand, field), 0)
+    return turns
+
+
+def standing(hand: Hand) -> dict[str, Turn]:
+    fingers = (bent(hand, side) for side in SIDES)
+    return STANCE | {bone: turn for turns in fingers for bone, turn in turns.items()}
 
 
 class Definition(Strict):

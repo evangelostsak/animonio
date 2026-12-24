@@ -338,6 +338,21 @@ character-sheet: ## Write the contact sheet of a character to OUTPUT inside the 
 		--volume $(abspath $(dir $(OUTPUT))):/output $(APP_IMAGE) \
 		character sheet --characters characters --output /output/$(notdir $(OUTPUT)) $(CHARACTER)
 
+.PHONY: action-sheet
+action-sheet: ## Write a 3D character's frames of an action of the library or of a .yml file to OUTPUT inside the app image (CHARACTER, ACTION, OUTPUT)
+	$(call require_character)
+	$(call require_var,ACTION)
+	$(call require_var,OUTPUT)
+	$(if $(filter %.yml,$(ACTION)),$(if $(wildcard $(ACTION)),,$(error $(ACTION) is missing)))
+	$(call require_image,$(APP_IMAGE))
+	@mkdir -p $(dir $(OUTPUT))
+	docker run --rm --network none --user $(shell id -u):$(shell id -g) --env HOME=/tmp \
+		--volume $(CURDIR)/characters:/workspace/characters:ro --workdir /workspace \
+		$(if $(filter %.yml,$(ACTION)),--volume $(abspath $(ACTION)):/workspace/$(notdir $(ACTION)):ro) \
+		--volume $(abspath $(dir $(OUTPUT))):/output $(APP_IMAGE) \
+		action sheet --characters characters --character $(CHARACTER) \
+		--output /output/$(notdir $(OUTPUT)) $(notdir $(ACTION))
+
 .PHONY: character-pack
 character-pack: ## Pack the whole folder of a character, hidden files included, into ARCHIVE, compressed by its suffix (CHARACTER, ARCHIVE)
 	$(call require_character)

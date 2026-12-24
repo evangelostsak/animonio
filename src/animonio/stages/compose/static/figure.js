@@ -75,6 +75,7 @@ const actor = (root, gradientMap) => {
       const above = node.parent.getWorldQuaternion(new THREE.Quaternion());
       bones.set(node.name, {
         node,
+        place: node.position.clone(),
         rest: node.quaternion.clone(),
         above,
         back: above.clone().invert(),
@@ -84,10 +85,12 @@ const actor = (root, gradientMap) => {
   return { root, meshes, bones };
 };
 
-const pose = ({ bones }, turns) => {
+const pose = ({ bones }, turns, shift) => {
   for (const { node, rest } of bones.values()) {
     node.quaternion.copy(rest);
   }
+  const hips = bones.get("hips");
+  hips.node.position.set(...shift).applyQuaternion(hips.back).add(hips.place);
   const angle = new THREE.Euler();
   const turned = new THREE.Quaternion();
   const twisted = new THREE.Quaternion();
@@ -136,14 +139,14 @@ export const stage = async (urls) => {
     scene.add(root);
   }
 
-  const draw = (canvas, figure, turns, shapes) => {
+  const draw = (canvas, figure, { turns, shapes, shift }) => {
     const { position, target, fov } = figure.view;
     const { width, height } = canvas;
     const drawn = actors.get(figure.model);
     for (const other of actors.values()) {
       other.root.visible = other === drawn;
     }
-    pose(drawn, turns);
+    pose(drawn, turns, shift);
     show(drawn, new Set(figure.groups), shapes);
     camera.fov = fov;
     camera.aspect = width / height;

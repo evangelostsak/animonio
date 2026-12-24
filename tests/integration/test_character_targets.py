@@ -121,6 +121,9 @@ class CharacterVariableTest(CharacterTargetTest):
             ("character-build", (), "CHARACTER"),
             ("character-sheet", (), "CHARACTER"),
             ("character-sheet", ("CHARACTER=max",), "OUTPUT"),
+            ("action-sheet", (), "CHARACTER"),
+            ("action-sheet", ("CHARACTER=max",), "ACTION"),
+            ("action-sheet", ("CHARACTER=max", "ACTION=walk"), "OUTPUT"),
             ("character-pack", ("CHARACTER=max",), "ARCHIVE"),
             ("character-unpack", ("CHARACTER=max",), "ARCHIVE"),
             ("character-deploy", ("CHARACTER=max",), "INVENTORY"),
@@ -224,12 +227,57 @@ class CharacterSheetTest(CharacterTargetTest):
         )
         self.assertTrue((self.workspace / "build" / "sheets").is_dir())
 
+    def test_the_sheet_of_an_action_is_drawn_from_the_library_or_from_a_file(self) -> None:
+        write(self.workspace / "drafts" / "nod.yml", "loop: false\n")
+        sheets = f"{self.workspace}/build/sheets:/output"
+        for action, mounted, name in (
+            ("walk", [], "walk"),
+            (
+                "drafts/nod.yml",
+                [f"{self.workspace}/drafts/nod.yml:/workspace/nod.yml:ro"],
+                "nod.yml",
+            ),
+        ):
+            with self.subTest(action=action):
+                log = self.docker(0)
+                log.unlink(missing_ok=True)
+                result = self.make(
+                    *("action-sheet", "CHARACTER=companions/rex", f"ACTION={action}"),
+                    *("OUTPUT=build/sheets/rex.svg", "APP_IMAGE=app:test"),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                inspect, run = log.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(inspect, "image inspect app:test")
+                self.assertIn(f" --network none --user {os.getuid()}:{os.getgid()} ", run)
+                self.assertEqual(
+                    re.findall(r"--volume (\S+)", run),
+                    [f"{self.characters}:/workspace/characters:ro", *mounted, sheets],
+                )
+                self.assertTrue(
+                    run.endswith(
+                        f" {sheets} app:test action sheet --characters characters "
+                        f"--character companions/rex --output /output/rex.svg {name}"
+                    ),
+                    run,
+                )
+
+    def test_a_missing_action_file_is_named_and_not_created(self) -> None:
+        self.docker(0)
+        self.refused(
+            "drafts/nod.yml is missing",
+            *("action-sheet", "CHARACTER=max", "ACTION=drafts/nod.yml", "OUTPUT=build/max.svg"),
+        )
+        self.assertFalse((self.workspace / "drafts").exists())
+
     def test_a_missing_image_names_the_build_target(self) -> None:
         self.docker(1)
-        self.refused(
-            "app:test is missing: run 'make build'",
-            *("character-sheet", "CHARACTER=max", "OUTPUT=build/max.svg", "APP_IMAGE=app:test"),
-        )
+        for target in ("character-sheet", "action-sheet"):
+            with self.subTest(target=target):
+                self.refused(
+                    "app:test is missing: run 'make build'",
+                    *(target, "CHARACTER=max", "ACTION=walk", "OUTPUT=build/max.svg"),
+                    "APP_IMAGE=app:test",
+                )
 
 
 class CharacterArchiveTest(CharacterTargetTest):

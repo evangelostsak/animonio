@@ -1,0 +1,105 @@
+from collections.abc import Mapping
+from dataclasses import dataclass
+from itertools import pairwise
+
+import numpy as np
+
+from animonio.character.figure.action.play import Posed
+from animonio.character.figure.action.rig import Rig, rig
+from animonio.character.figure.contract import SIDES, Turn
+from animonio.character.figure.definition import Hand
+
+type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
+type Point = tuple[float, float, float]
+
+HANDS = {
+    "relaxed": Hand(thumb=5, index=10, middle=15, little=20),
+    "open": Hand(thumb=0, index=1, middle=2, little=3),
+    "pointing": Hand(thumb=30, index=0, middle=80, little=85),
+    "gripping": Hand(thumb=35, index=70, middle=75, little=80),
+}
+STILL: Turn = (0, 0, 0, 0)
+ANKLE = 0.06
+SOLE = ((-0.05, 0.015), (-0.04, 0), (0.07, 0), (0.1, 0.012), (0.11, 0.03), (0, 0.05))
+LEG = ("UpperLeg", "LowerLeg", "Foot")
+AXES = {"x": (1, 2), "y": (2, 0), "z": (0, 1)}
+
+
+def about(axis: str, degrees: float) -> Array:
+    """Args:
+    axis: x to the left, y upwards, or z forwards.
+    degrees: how far to turn.
+    """
+    first, second = AXES[axis]
+    sine, cosine = np.sin(np.radians(degrees)), np.cos(np.radians(degrees))
+    turned = np.eye(3)
+    turned[first, first] = turned[second, second] = cosine
+    turned[second, first], turned[first, second] = sine, -sine
+    return turned
+
+
+def turning(turn: Turn) -> Array:
+    x, y, z, _ = turn
+    return np.asarray(about("y", y) @ about("x", x) @ about("z", z))
+
+
+@dataclass(frozen=True)
+class Build:
+    """Args:
+    bones: where the hips and the bones of the legs start at rest, in metres.
+    surface: the points around them at rest, in metres.
+    """
+
+    bones: dict[str, Point]
+    surface: dict[str, Array]
+
+    @property
+    def rig(self) -> Rig:
+        return rig(self.bones, self.surface)
+
+    def points(self, bone: str, shift: Point, turns: Mapping[str, Turn]) -> Array:
+        """Returns where the points around a bone are in a pose."""
+        parts = {f"{side}{part}": side for side in SIDES for part in LEG}
+        leg = [f"{parts[bone]}{part}" for part in LEG] if bone in parts else []
+        chain = ["hips", *leg[: leg.index(bone) + 1 if leg else 0]]
+        places = {name: np.array(place) for name, place in self.bones.items()}
+        place, turned = places["hips"] + shift, turning(turns.get("hips", STILL))
+        for parent, child in pairwise(chain):
+            place = place + turned @ (places[child] - places[parent])
+            turned = turned @ turning(turns.get(child, STILL))
+        return np.asarray((self.surface[bone] - places[bone]) @ turned.T + place)
+
+    def foot(self, side: str, posed: Posed) -> Array:
+        return self.points(f"{side}Foot", posed.shift, posed.turns)
+
+
+def build(
+    scale: float = 1, thigh: float = 1, shin: float = 1, wide: float = 1, long: float = 1
+) -> Build:
+    """Args:
+    scale: how large the character is, as a share of one with legs of 40 cm.
+    thigh, shin: how long the parts of its legs are, as shares of 20 cm.
+    wide: how far its hips are from the middle, as a share of 6 cm.
+    long: how long its feet are, as a share of 16 cm.
+    """
+    knee = ANKLE + 0.2 * shin
+    hip = knee + 0.2 * thigh
+    bones: dict[str, Point] = {"hips": (0, hip + 0.01, 0)}
+    seat = [(0.05, hip - 0.05, -0.05), (-0.05, hip - 0.05, -0.05), (0, hip + 0.1, 0)]
+    surface = {"hips": np.array(seat)}
+    for side, sign in zip(SIDES, (1, -1), strict=True):
+        across = 0.06 * wide
+        bones |= {
+            f"{side}UpperLeg": (sign * across, hip, 0),
+            f"{side}LowerLeg": (sign * (across + 0.004), knee, 0.004),
+            f"{side}Foot": (sign * (across + 0.006), ANKLE, -0.004),
+        }
+        ankle = sign * (across + 0.006)
+        sole = [(ankle + x, up, ahead * long - 0.004) for x in (-0.03, 0.03) for ahead, up in SOLE]
+        surface[f"{side}Foot"] = np.array(sole)
+        back = [(sign * across, hip - 0.02, ahead) for ahead in (-0.05, 0.05)]
+        surface[f"{side}UpperLeg"] = np.array(back)
+    return Build(
+        {name: (scale * x, scale * y, scale * z) for name, (x, y, z) in bones.items()},
+        {name: scale * points for name, points in surface.items()},
+    )

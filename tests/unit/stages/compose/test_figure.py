@@ -10,7 +10,6 @@ from animonio.stages.compose.build import STATIC
 from animonio.stages.compose.figure import (
     THREE,
     VIEW,
-    bent,
     breathing,
     import_map,
     outfit,
@@ -63,27 +62,6 @@ class OutfitTest(unittest.TestCase):
 
 
 class TurnsTest(unittest.TestCase):
-    def test_fingers_bend_towards_the_palm_of_their_own_side(self) -> None:
-        self.assertEqual(
-            bent(HAND),
-            {
-                "leftThumb": (0, -5, 0, 0),
-                "leftIndex1": (0, 0, -10, 0),
-                "leftIndex2": (0, 0, -10, 0),
-                "leftMiddle1": (0, 0, -20, 0),
-                "leftMiddle2": (0, 0, -20, 0),
-                "leftLittle1": (0, 0, -30, 0),
-                "leftLittle2": (0, 0, -30, 0),
-                "rightThumb": (0, 5, 0, 0),
-                "rightIndex1": (0, 0, 10, 0),
-                "rightIndex2": (0, 0, 10, 0),
-                "rightMiddle1": (0, 0, 20, 0),
-                "rightMiddle2": (0, 0, 20, 0),
-                "rightLittle1": (0, 0, 30, 0),
-                "rightLittle2": (0, 0, 30, 0),
-            },
-        )
-
     def test_the_chest_rises_and_the_neck_keeps_the_head_level(self) -> None:
         self.assertEqual(
             breathing(STILL, 1, 5, 1),

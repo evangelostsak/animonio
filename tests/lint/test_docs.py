@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
 from animonio.character.figure import definition as figure
+from animonio.character.figure.action import definition as action
+from animonio.character.figure.action.files import action_problems, library, load_action
 from animonio.character.figure.contract import LIMBS, SHAPES, TRUNK, Bone, Span
 from animonio.generation.puppet import brief as puppet
 from animonio.spec import character, checks, engines, generation, models, recipe, workflow
@@ -23,6 +25,7 @@ PROJECT_FORMAT = ROOT / "docs" / "reference" / "project-format.md"
 CHARACTER_FORMAT = ROOT / "docs" / "reference" / "character-format.md"
 SPEECH = ROOT / "docs" / "reference" / "speech.md"
 WORKFLOWS = ROOT / "workflows" / "README.md"
+ACTIONS = ROOT / "docs" / "guides" / "writing-actions.md"
 SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 ROW = re.compile(
     r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
@@ -94,6 +97,13 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Targets": workflow.Target,
         "Inputs": workflow.Input,
         "Outputs": workflow.Output,
+    },
+    ACTIONS: {
+        "Action": action.Action,
+        "Pose": action.Pose,
+        "Shift": action.Shift,
+        "Angles": action.Angles,
+        "Contact": action.Contact,
     },
 }
 ELEMENTS = (
@@ -358,6 +368,26 @@ class FormatReferenceTest(unittest.TestCase):
         self.assertEqual(unset_fields(declared, TABLES[WORKFLOWS]), [])
         committed = yaml.safe_load((ROOT / "workflows" / "text-to-image.yml").read_text())
         self.assertEqual(document, committed)
+
+    def test_the_action_example_is_a_valid_action_that_sets_every_field(self) -> None:
+        shown = action.Action.model_validate(example(ACTIONS, "Example"))
+        self.assertEqual(action_problems(shown), [])
+        self.assertEqual(unset_fields(shown, TABLES[ACTIONS]), [])
+
+    def test_the_guide_lists_every_action_of_the_library_with_its_length_and_speed(self) -> None:
+        expected = {
+            name: ("in a loop" if found.loop else "once", found.length, found.speed)
+            for name, found in ((name, load_action(name)) for name in library())
+        }
+        listed = {
+            name: (plays, float(seconds), float(speed))
+            for name, plays, seconds, speed in re.findall(
+                r"^\| `(\w+)` \| ([^|]+) \| ([\d.]+) \| ([\d.]+) \|",
+                reference_sections(ACTIONS)["The Library"],
+                re.MULTILINE,
+            )
+        }
+        self.assertEqual(listed, expected)
 
     def test_the_manifest_example_is_a_valid_manifest(self) -> None:
         manifest = character.Manifest.model_validate(example(CHARACTER_FORMAT, "Frozen Versions"))

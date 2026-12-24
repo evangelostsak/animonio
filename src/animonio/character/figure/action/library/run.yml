@@ -1,0 +1,61 @@
+loop: true
+mirrored: true
+seconds: 0.32
+speed: 3.4
+contacts:
+  - {bone: leftFoot, starts: 0, flat: 0.05, rises: 0.1, ends: 0.2, ahead: -0.06}
+poses:
+  - at: 0
+    hips: {left: 0, up: -0.05}
+    turns:
+      hips: {x: 7, y: -8, z: 0}
+      spine: {x: 5, y: 6}
+      chest: {x: 2, y: 14}
+      neck: {x: -4, y: -5}
+      head: {x: -6, y: -7}
+      leftUpperLeg: {x: -36, y: 3}
+      leftLowerLeg: {x: 24}
+      leftFoot: {x: 0}
+      rightUpperLeg: {x: 0, y: -3}
+      rightLowerLeg: {x: 84}
+      rightFoot: {x: 12}
+      leftUpperArm: {x: 38, z: -20}
+      leftLowerArm: {x: -88, y: -44}
+      rightUpperArm: {x: -42, z: 18}
+      rightLowerArm: {x: -98, y: 50}
+      leftShoulder: {y: -6}
+      rightShoulder: {y: -6}
+  - at: 0.09
+    hips: {left: 0.015, up: -0.12}
+    turns:
+      hips: {x: 9, z: 3}
+      spine: {x: 7, z: -2}
+      chest: {x: 3, z: -1}
+      head: {x: -9}
+      leftUpperLeg: {x: -24}
+      leftLowerLeg: {x: 46}
+      leftFoot: {x: -26}
+      rightUpperLeg: {x: -44}
+      rightLowerLeg: {x: 104}
+      rightFoot: {x: 10}
+  - at: 0.2
+    hips: {left: 0.01, up: -0.03}
+    turns:
+      hips: {x: 7, z: 1}
+      spine: {x: 5, z: 0}
+      chest: {x: 2, z: 0}
+      leftUpperLeg: {x: 16}
+      leftLowerLeg: {x: 20}
+      leftFoot: {x: 6}
+      rightUpperLeg: {x: -72}
+      rightLowerLeg: {x: 78}
+      rightFoot: {x: 0}
+  - at: 0.26
+    hips: {left: 0, up: 0.02}
+    turns:
+      leftUpperLeg: {x: 14}
+      leftLowerLeg: {x: 44}
+      leftFoot: {x: 16}
+      rightUpperLeg: {x: -60}
+      rightLowerLeg: {x: 46}
+      rightFoot: {x: -6}
