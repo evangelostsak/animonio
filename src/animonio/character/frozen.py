@@ -7,6 +7,8 @@ from pydantic import ValidationError
 
 from animonio.character import layers
 from animonio.character.errors import CharacterError, file_problem, located
+from animonio.character.figure.files import open_figure
+from animonio.character.figure.kinds import is_figure
 from animonio.character.freeze import MANIFEST, digest
 from animonio.character.load import DEFINITION, Character, definition
 from animonio.generation.puppet import files as puppet
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from animonio.character.errors import FileProblem
+    from animonio.character.figure.files import Figure
 
 
 def read_manifest(path: Path) -> tuple[Manifest | None, list[FileProblem]]:
@@ -60,12 +63,14 @@ def verify(store: Path, ref: str) -> list[FileProblem]:
     return problems
 
 
-def load_version(store: Path, ref: str) -> Character:
+def load_version(store: Path, ref: str) -> Character | Figure:
     problems = verify(store, ref)
     if problems:
         raise CharacterError(problems)
     character_id, number = ref.split("@v")
     directory = store / character_id / f"v{number}"
+    if is_figure(directory):
+        return open_figure(directory, character_id)
     character = definition(directory / DEFINITION)
     found, _ = layers.find(directory, character.layer_format)
     rigged, _ = puppet.find(directory, character.kind)
