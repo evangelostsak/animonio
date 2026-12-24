@@ -298,6 +298,18 @@ class CharacterTest(unittest.TestCase):
                     [(("characters", "max", "ref"), "string_pattern_mismatch")],
                 )
 
+    def test_a_character_wears_its_first_outfit_unless_the_project_names_one(self) -> None:
+        character = {"ref": "max@v1", "voice": "narrator"}
+        for fields, outfit in (({}, None), ({"outfit": "winter-coat"}, "winter-coat")):
+            with self.subTest(outfit=outfit):
+                document = with_section("characters", {"max": character | fields})
+                self.assertEqual(Project.model_validate(document).characters["max"].outfit, outfit)
+        document = with_section("characters", {"max": character | {"outfit": "Winter Coat"}})
+        self.assertEqual(
+            errors(document),
+            [(("characters", "max", "outfit"), "string_pattern_mismatch")],
+        )
+
     def test_reference_pattern_names_id_and_version(self) -> None:
         self.assertIsNotNone(re.fullmatch(CHARACTER_REF_PATTERN, "office-cat@v12"))
 
