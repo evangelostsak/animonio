@@ -4,7 +4,7 @@ from pathlib import Path
 
 from animonio.character.errors import file_problem
 from animonio.character.layers import EXTENDED_MOUTHS, REQUIRED, UNKNOWN, find, is_layer
-from tests.unit.character.drawings import EVERY_LAYER
+from tests.unit.character.samples.drawings import EVERY_LAYER
 
 
 class ContractTest(unittest.TestCase):

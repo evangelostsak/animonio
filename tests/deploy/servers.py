@@ -257,11 +257,16 @@ class Deployment:
         return directory.relative_to(ROOT).as_posix()
 
     def deploy(self, inventory: str, *variables: str) -> subprocess.CompletedProcess[str]:
+        return self.make("deploy", inventory, *variables)
+
+    def make(
+        self, target: str, inventory: str, *variables: str
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
                 "make",
                 "--no-print-directory",
-                "deploy",
+                target,
                 f"INVENTORY={inventory}",
                 f"VAULT_PASSWORD_FILE={self.password}",
                 f"SSH_AUTH_SOCK={self.agent.socket}",

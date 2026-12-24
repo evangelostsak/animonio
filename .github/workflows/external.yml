@@ -25,6 +25,10 @@ jobs:
           enable-cache: true
       - name: Install the locked environment
         run: make install
+      - name: Install the system libraries of Blender's Python package
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libgl1 libice6 libsm6 libx11-6 libxext6 libxfixes3 libxi6 libxkbcommon0 libxrender1
       - name: Run the external suite
         env:
           GITHUB_TOKEN: ${{ github.token }}

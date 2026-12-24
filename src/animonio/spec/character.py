@@ -80,6 +80,14 @@ class Definition(Strict):
     ] = Provenance()
 
 
+class ModelSource(Strict):
+    blender: Annotated[Text, Field(description="Blender release that built the model.")]
+    scripts: Annotated[
+        dict[Text, Sha256],
+        Field(min_length=1, description="SHA-256 digest of every script in model/ by its name."),
+    ]
+
+
 class Manifest(Strict):
     model_config = ConfigDict(title="Animonio frozen character")
 
@@ -90,6 +98,10 @@ class Manifest(Strict):
     provenance: Annotated[
         Provenance, Field(description="Models, seeds, and workflows, copied from character.yml.")
     ]
+    model: Annotated[
+        ModelSource | None,
+        Field(description="What built a 3D character; null for every other kind."),
+    ] = None
     files: Annotated[
         dict[FilePath, Sha256],
         Field(min_length=1, description="SHA-256 digest of every frozen file by its path."),

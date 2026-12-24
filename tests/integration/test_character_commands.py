@@ -14,8 +14,8 @@ from psd_tools.api.layers import PixelLayer
 
 from animonio.character.frozen import verify
 from animonio.generation.puppet.model import read
-from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
-from tests.unit.character.kit import write_style
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.samples.kit import write_style
 from tests.unit.generation.puppet.rigging import write_brief
 
 CONSOLE_SCRIPT = Path(sys.executable).parent / "animonio"

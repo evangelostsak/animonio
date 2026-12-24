@@ -51,6 +51,7 @@ services:
       - work:/var/lib/animonio
       # Exception: the folder is mounted, not the file, so a re-rendered engines file reaches the running worker.
       - ./config:/etc/animonio:ro
+      - ./characters:/usr/share/animonio/characters:ro
     healthcheck:
       test: [CMD, animonio, --version]
       interval: 30s

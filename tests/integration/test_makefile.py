@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 from tests.lint.test_makefile import targets
-from tests.repository import ROOT, cache_hosts
+from tests.repository import ROOT, cache_hosts, relative
 
 LOCAL_HOST = yaml.safe_load(
     (ROOT / "inventories" / "local" / "hosts.yml").read_text(encoding="utf-8")
@@ -140,10 +140,12 @@ class MakefileBehaviourTest(unittest.TestCase):
         self.assertIn(f"--collections-path {ROOT}/build/ansible/collections --no-cache", install)
         self.assertIn(f"{collections} uv run --frozen ansible-lint --offline", lint)
 
-    def test_lint_ansible_checks_the_syntax_of_the_site_playbook(self) -> None:
+    def test_lint_ansible_checks_the_syntax_of_every_playbook(self) -> None:
         lint = make("--dry-run", "lint-ansible").stdout.splitlines()
-        checked = f"ansible-playbook --syntax-check --inventory localhost, {PLAYBOOK}"
-        self.assertEqual([line for line in lint if line.endswith(checked)], [lint[1]])
+        command, _, checked = lint[1].partition(" --inventory localhost, ")
+        self.assertTrue(command.endswith("ansible-playbook --syntax-check"), command)
+        playbooks = [relative(path) for path in (ROOT / "playbooks").glob("*.yml")]
+        self.assertEqual(sorted(checked.split()), sorted(playbooks))
 
     def test_install_ends_by_installing_the_pre_commit_hook(self) -> None:
         install = make("--dry-run", "install").stdout.splitlines()

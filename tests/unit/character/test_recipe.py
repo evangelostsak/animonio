@@ -16,8 +16,8 @@ from animonio.character.recipe import (
 from animonio.spec.models import Voice
 from animonio.spec.problems import Problem
 from animonio.spec.recipe import Garment, Hair, Recipe
-from tests.unit.character.kit import MOUTHS, VOICE, part, recipe, write_style
-from tests.unit.character.kit import write_recipe as write_document
+from tests.unit.character.samples.kit import MOUTHS, VOICE, part, recipe, write_style
+from tests.unit.character.samples.kit import write_recipe as write_document
 
 TAN, RED, PLACEHOLDER = "#d9a066", "#b5462f", "#ffff00"
 NAVY, GREEN = "#1f2f5c", "#2e8b57"

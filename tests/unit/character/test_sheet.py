@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 from animonio.character.layers import REQUIRED
 from animonio.character.load import Character, load
 from animonio.character.sheet import cells, group, layer_id, render
-from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 
 SVG = "{http://www.w3.org/2000/svg}"
 MOUTHS = [f"mouth {shape}" for shape in "ABCDEFGHX"]

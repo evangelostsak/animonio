@@ -86,6 +86,14 @@
     group: root
     mode: "0644"
 
+- name: Create the directory of the frozen characters the worker renders with
+  ansible.builtin.file:
+    path: "{{ animonio_characters_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Prepare the generation service
   when: animonio_gpu
   block:

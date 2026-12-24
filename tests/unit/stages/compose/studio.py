@@ -1,16 +1,19 @@
 import json
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Self
 
 import yaml
 
+from animonio.character.figure.files import Figure, load_figure
 from animonio.character.freeze import freeze
 from animonio.character.layers import REQUIRED
 from animonio.character.load import load as load_character
 from animonio.spec.load import load
 from animonio.spec.models import Project
-from tests.unit.character.drawings import EVERY_LAYER, definition, png, svg, write_character
+from tests.repository import ROOT
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, png, svg, write_character
 
 PAPER = svg(64, 48, "paper")
 LOGO = png(8, 8, 6, [])
@@ -109,6 +112,12 @@ def document() -> dict[str, Any]:
             },
         ],
     }
+
+
+def write_dummy(store: Path) -> Figure:
+    folder = store / "dummy"
+    shutil.copytree(ROOT / "characters" / "dummy", folder, ignore=shutil.ignore_patterns("v*"))
+    return load_figure(folder, "dummy")
 
 
 class Studio:

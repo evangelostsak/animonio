@@ -8,6 +8,8 @@ import yaml
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
+from animonio.character.figure import definition as figure
+from animonio.character.figure.contract import LIMBS, SHAPES, TRUNK, Bone, Span
 from animonio.generation.puppet import brief as puppet
 from animonio.spec import character, checks, engines, generation, models, recipe, workflow
 from tests.repository import ROOT, files_with_suffix, relative
@@ -58,6 +60,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Model Versions": character.ModelVersion,
         "Layer Provenance": character.Made,
         "Manifest": character.Manifest,
+        "Model Source": character.ModelSource,
         "Recipe": recipe.Recipe,
         "Hair": recipe.Hair,
         "Outfit Parts": recipe.Garment,
@@ -72,6 +75,12 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Recipe Suggestion": recipe.RecipeSuggestion,
         "Generation Suggestion": generation.GenerationSuggestion,
         "Puppet Brief": puppet.Brief,
+        "3D Character": figure.Definition,
+        "Expressions": figure.Expression,
+        "Hand Shapes": figure.Hand,
+        "Outfits File": figure.Wardrobe,
+        "Outfits": figure.Outfit,
+        "Accessories": figure.Accessory,
     },
     SPEECH: {
         "Engines": engines.Engines,
@@ -121,13 +130,25 @@ def reference_sections(reference: Path) -> dict[str, str]:
     }
 
 
-def example(reference: Path, heading: str) -> object:
-    pattern = rf"^## {heading}.*?^```yaml\n(?P<yaml>.*?)^```"
+def example(reference: Path, heading: str, language: str = "yaml") -> object:
+    pattern = rf"^## {heading}.*?^```{language}\n(?P<yaml>.*?)^```"
     match = re.search(pattern, reference.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
     if match is None:
-        message = f"{relative(reference)} has no YAML block under its {heading} heading"
+        message = f"{relative(reference)} has no {language} block under its {heading} heading"
         raise AssertionError(message)
     return yaml.safe_load(match["yaml"])
+
+
+def limits(span: Span) -> str:
+    return "-" if span == (0, 0) else f"{span[0]} to {span[1]}"
+
+
+def bone_row(name: str, bone: Bone) -> str:
+    side = "<side>" if name in LIMBS else ""
+    parent = f"<side>{bone.parent}" if bone.parent in LIMBS else bone.parent
+    hangs = "-" if parent is None else f"`{parent}`"
+    spans = (limits(span) for span in (bone.x, bone.y, bone.z, bone.twist))
+    return f"| `{side}{name}` | {hangs} | {' | '.join(spans)} |"
 
 
 def unset_fields(document: BaseModel, tables: dict[str, type[BaseModel]]) -> list[tuple[str, str]]:
@@ -255,9 +276,30 @@ class FormatReferenceTest(unittest.TestCase):
         tables = {
             title: model
             for title, model in TABLES[CHARACTER_FORMAT].items()
-            if model.__module__ == character.__name__ and model is not character.Manifest
+            if model.__module__ == character.__name__
+            and model not in {character.Manifest, character.ModelSource}
         }
         self.assertEqual(unset_fields(definition, tables), [])
+
+    def test_the_3d_and_outfits_examples_are_valid_and_set_every_field(self) -> None:
+        tables = TABLES[CHARACTER_FORMAT]
+        dummy = figure.Definition.model_validate(example(CHARACTER_FORMAT, "3D Example"))
+        titles = ("3D Character", "Expressions", "Hand Shapes")
+        self.assertEqual(unset_fields(dummy, {title: tables[title] for title in titles}), [])
+        document = example(CHARACTER_FORMAT, "Outfits Example", "json")
+        wardrobe = figure.Wardrobe.model_validate(document)
+        titles = ("Outfits File", "Outfits", "Accessories")
+        self.assertEqual(unset_fields(wardrobe, {title: tables[title] for title in titles}), [])
+        committed = ROOT / "characters" / "dummy" / "model" / "outfits.json"
+        self.assertEqual(document, json.loads(committed.read_text(encoding="utf-8")))
+
+    def test_the_bones_and_shape_keys_are_the_ones_of_the_contract(self) -> None:
+        sections = reference_sections(CHARACTER_FORMAT)
+        rows = [row for row in sections["Bones"].splitlines() if row.startswith("| `")]
+        bones = [bone_row(name, bone) for name, bone in (TRUNK | LIMBS).items()]
+        self.assertEqual(rows, bones)
+        listed = re.findall(r"`(\w+/\w+)`", sections["Shape Keys"])
+        self.assertEqual(sorted(listed), sorted(SHAPES))
 
     def test_the_engines_example_is_a_valid_engines_file_that_sets_every_field(self) -> None:
         document = engines.Engines.model_validate(example(SPEECH, "Example"))

@@ -2,14 +2,28 @@ import hashlib
 import json
 import re
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from animonio.character.figure.files import open_figure
 from animonio.character.freeze import freeze
 from animonio.character.layers import REQUIRED
 from animonio.character.load import load as load_character
+from animonio.environment.frozen import load_version
 from animonio.generation.puppet.model import parse
-from animonio.spec.models import TextElement
+from animonio.spec.models import CharacterElement
+from animonio.spec.problems import SpecError
+from animonio.stages.compose.acting.camera import Filmed
+from animonio.stages.compose.acting.direct import Role, Scenery, begun
+from animonio.stages.compose.acting.footsteps import STEPS
+from animonio.stages.compose.acting.lively.calls import CALLS, FOLDER
+from animonio.stages.compose.acting.lively.life import life
+from animonio.stages.compose.acting.lively.told import ACTING
+from animonio.stages.compose.acting.rehearse import gathered, rehearsed
+from animonio.stages.compose.acting.space import Space
+from animonio.stages.compose.acting.stage import filmed_stage, play, stage
+from animonio.stages.compose.acting.surround import surroundings
 from animonio.stages.compose.build import (
     COMPOSITION,
     STATIC,
@@ -20,17 +34,19 @@ from animonio.stages.compose.build import (
     frame,
     percent,
     seconds,
-    window,
+    world_cuts,
 )
+from animonio.stages.compose.figure import THREE, import_map
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.compose.puppet import blinking, model
 from animonio.stages.compose.schedule import schedule
-from animonio.stages.compose.tracks import Video
-from animonio.stages.timeline.layout import LineTime, SceneTime, TimelineError, read
-from tests.unit.character.drawings import definition, write_character
+from animonio.stages.compose.tracks import Spoken, Video
+from animonio.stages.timeline.layout import TimelineError, read
+from tests.unit.character.samples.drawings import definition, write_character
+from tests.unit.environment.worlds import frozen_world
 from tests.unit.generation.puppet.puppets import inp, payload, puppet, textures, write_puppet
-from tests.unit.stages.compose.fakes import FakeClips, picture
-from tests.unit.stages.compose.studio import LOGO, PAPER, Studio, document
+from tests.unit.stages.compose.studio import LOGO, PAPER, Studio, document, write_dummy
+from tests.unit.stages.fakes import FakeClips, picture
 
 GOLDEN = "f44f1f575edd7e4e305581e92345c7290aa5b1c5285f5ef577598dbf7c6f7122"
 DATA = re.compile(r'<script id="animonio-data" type="application/json">(.*?)</script>')
@@ -99,19 +115,6 @@ class HelperTest(unittest.TestCase):
             [frame(400, 10), frame(449, 10), frame(450, 10), frame(1001, 30)], [4, 4, 4, 30]
         )
 
-    def test_an_element_is_shown_from_its_first_line_until_its_last_line(self) -> None:
-        timed = SceneTime("intro", 0, 60, (LineTime("a", 4, 24), LineTime("b", 28, 52)))
-        cases = [
-            ({}, (0, 60)),
-            ({"from_line": "b"}, (28, 60)),
-            ({"until_line": "a"}, (0, 24)),
-            ({"from_line": "a", "until_line": "b"}, (4, 52)),
-        ]
-        for fields, expected in cases:
-            with self.subTest(fields=fields):
-                element = TextElement.model_validate({"type": "text", "text": "Hi", **fields})
-                self.assertEqual(window(element, timed), expected)
-
 
 class ComposeTest(unittest.TestCase):
     studio: Studio
@@ -125,7 +128,7 @@ class ComposeTest(unittest.TestCase):
     def compose(self, value: dict[str, Any] | None = None) -> Composed:
         studio = self.studio
         project = studio.project(document() if value is None else value)
-        return compose(project, studio.source, studio.characters, studio.work, self.clips.tools())
+        return compose(project, studio.source, studio.stores, studio.work, self.clips.tools())
 
     def page(self) -> str:
         return (self.studio.work / COMPOSITION / "index.html").read_text(encoding="utf-8")
@@ -329,17 +332,17 @@ class CharacterTest(ComposeTest):
         self.compose(value)
         self.assertIn("element-intro-0", self.nodes())
 
-    def test_a_missing_pose_is_reported_with_its_path(self) -> None:
+    def test_everything_a_character_cannot_do_is_reported_before_anything_is_drawn(self) -> None:
         value = document()
-        value["scenes"][0]["elements"][0]["pose"] = "jump"
+        value["scenes"][0]["elements"][0].update(pose="jump", poses={"intro-2": "fly"})
+        with self.assertRaises(SpecError) as raised:
+            self.compose(value)
         self.assertEqual(
-            self.failure(value), "scenes[0].elements[0].pose: max@v1 has no pose 'jump'"
+            str(raised.exception),
+            "scenes[0].elements[0].pose: max@v1 has no pose 'jump'\n"
+            "scenes[0].elements[0].poses.intro-2: max@v1 has no pose 'fly'",
         )
-        value = document()
-        value["scenes"][0]["elements"][0]["poses"] = {"intro-2": "jump"}
-        self.assertEqual(
-            self.failure(value), "scenes[0].elements[0].poses.intro-2: max@v1 has no pose 'jump'"
-        )
+        self.assertFalse((self.studio.work / COMPOSITION).exists())
 
     def test_cue_shapes_the_character_lacks_ask_for_animonio_lipsync_again(self) -> None:
         write_character(self.studio.characters, "kim", definition(name="Kim"), REQUIRED)
@@ -428,30 +431,6 @@ class PuppetTest(ComposeTest):
         )
         self.assertNotIn("slots", node)
 
-    def test_only_a_puppet_turns(self) -> None:
-        cases: list[dict[str, Any]] = [{"turn": {"head_yaw": 5}}, {"turns": {"intro-2": {}}}]
-        for fields in cases:
-            value = document()
-            value["scenes"][0]["elements"][0].update(fields)
-            with self.subTest(fields=fields):
-                self.assertEqual(
-                    self.failure(value),
-                    "scenes[0].elements[0].turn: max@v1 is a recipe character, "
-                    "and only a puppet turns",
-                )
-        value = document()
-        value["scenes"][0]["elements"][0]["turn"] = {"head_yaw": 0}
-        self.compose(value)
-
-    def test_a_puppet_turns_instead_of_switching_poses(self) -> None:
-        for fields in ({"pose": "wave"}, {"poses": {"intro-2": None}}):
-            with self.subTest(fields=fields):
-                self.assertEqual(
-                    self.failure(self.rigged(**fields)),
-                    "scenes[0].elements[0].pose: mia@v1 is a puppet, "
-                    "which turns instead of switching poses",
-                )
-
     def test_a_frozen_puppet_animonio_cannot_draw_is_reported(self) -> None:
         character = load_character(self.studio.characters, "mia")
         broken = puppet().replace(b'"Normal"', b'"Screen"', 1)
@@ -477,6 +456,326 @@ class PuppetTest(ComposeTest):
             self.failure(value),
             "mia@v2 has a texture that is no PNG image; run animonio character rig again",
         )
+
+
+class StagedTest(ComposeTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.dummy = write_dummy(self.studio.characters)
+        freeze(self.dummy)
+
+    def modelled(self, outfit: str | None = None, **fields: object) -> dict[str, Any]:
+        value = document()
+        value["characters"]["max"].update(ref="dummy@v1", outfit=outfit)
+        element = value["scenes"][0]["elements"][0]
+        del element["pose"], element["poses"], element["y"]
+        element.update(fields)
+        return value
+
+    def stage(self, scene: str = "intro") -> Any:
+        path = self.studio.work / COMPOSITION / "stages" / f"{scene}.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+
+class FigureTest(StagedTest):
+    def test_the_3d_characters_of_a_scene_share_one_picture_that_fills_the_video(self) -> None:
+        value = self.modelled()
+        elements = value["scenes"][0]["elements"]
+        elements.append({"type": "character", "character": "max", "id": "twin", "x": 0.8})
+        self.compose(value)
+        page = self.page()
+        self.assertEqual(page.count("<canvas"), 1)
+        self.assertIn('<canvas id="stage-intro" class="element figure"></canvas>', page)
+        self.assertLess(page.index('id="stage-intro"'), page.index('id="element-intro-1"'))
+        nodes = self.nodes()
+        self.assertFalse({"element-intro-0", "element-intro-3"} & set(nodes))
+        self.assertEqual(
+            nodes["stage-intro"],
+            {
+                "id": "stage-intro",
+                "motion": [[0, REST], [60, HIDDEN]],
+                "stage": "stages/intro.json",
+            },
+        )
+        self.assertEqual((self.stage()["size"], len(self.stage()["cast"])), ([64, 48], 2))
+
+    def test_the_steps_of_a_3d_character_are_written_next_to_the_composition(self) -> None:
+        self.compose(self.modelled(acts=[{"go": {"x": 0.6}}]))
+        steps = json.loads((self.studio.work / STEPS).read_text(encoding="utf-8"))
+        self.assertEqual((list(steps), steps["outro"]), (["intro", "outro"], []))
+        self.assertGreater(len(steps["intro"]), 1)
+
+    def test_what_a_3d_character_does_on_its_own_is_written_and_drawn(self) -> None:
+        value = self.modelled(acts=[{"look": "viewer"}])
+        value["scenes"][0]["sounds"] = [{"asset": "logo", "after": 1, "gain": 1}]
+        value["scenes"][0]["situations"] = [{"holds": ["dark"]}]
+        self.compose(value)
+        told = json.loads((self.studio.work / ACTING).read_text(encoding="utf-8"))
+        self.assertEqual((list(told), told["outro"]), (["intro", "outro"], []))
+        self.assertIn("plays startle", [deed["does"] for deed in told["intro"]])
+        lively = self.stage()["cast"][0]
+        self.assertIn("eyes/wide", lively["shapes"])
+        value["scenes"][0]["elements"][0]["lively"] = 0
+        self.compose(value)
+        self.assertNotEqual(self.stage()["cast"][0]["turns"], lively["turns"])
+
+    def test_every_scene_with_a_3d_character_has_a_stage_of_its_own(self) -> None:
+        value = self.modelled()
+        value["scenes"][1]["elements"][0]["character"] = "max"
+        self.compose(value)
+        self.assertEqual(self.nodes()["stage-outro"]["motion"][:2], [[0, HIDDEN], [60, REST]])
+        frames = [frame for frame, _ in self.stage("outro")["cast"][0]["motion"]]
+        self.assertEqual(frames, [0, 60, 80])
+
+    def test_flat_characters_keep_their_own_picture_beside_a_3d_one(self) -> None:
+        value = self.modelled()
+        value["scenes"][0]["elements"].insert(0, {"type": "character", "character": "ada"})
+        self.compose(value)
+        page = self.page()
+        self.assertLess(page.index('id="element-intro-0"'), page.index('id="stage-intro"'))
+        self.assertNotIn('id="element-intro-1"', page)
+        self.assertEqual(len(self.stage()["cast"]), 1)
+
+    def test_its_model_and_three_js_travel_with_the_composition(self) -> None:
+        self.compose(self.modelled())
+        directory = self.studio.work / COMPOSITION
+        self.assertEqual(
+            (directory / "characters/dummy/v1/model/character.glb").read_bytes(),
+            self.dummy.model.read_bytes(),
+        )
+        for name in THREE:
+            with self.subTest(name=name):
+                self.assertEqual((directory / name).read_bytes(), (STATIC / name).read_bytes())
+        self.assertIn(f'{import_map()}<script src="player.js"></script>', self.page())
+        self.assertFalse((directory / "pixi").exists())
+        self.compose()
+        self.assertFalse((directory / "three").exists())
+        self.assertFalse((directory / "figure.js").exists())
+        self.assertFalse((directory / "stages").exists())
+        self.assertNotIn("importmap", self.page())
+
+    def test_the_stage_is_what_the_acting_makes_of_the_scene(self) -> None:
+        acts = [{"line": "intro-2", "action": "wave", "look": "sign"}]
+        value = self.modelled(acts=acts, until_line="intro-2")
+        value["scenes"][0]["elements"][2]["id"] = "sign"
+        self.compose(value)
+        project = self.studio.project(value)
+        element = project.scenes[0].elements[0]
+        if not isinstance(element, CharacterElement):
+            self.fail("the first element is no character")
+        timed = read(project, self.studio.work).scenes[0]
+        shown = (0, 52)
+        dummy = open_figure(self.studio.characters / "dummy" / "v1", "dummy")
+        role = Role(
+            element,
+            dummy,
+            dummy.wardrobe.worn("plain", None),
+            shown,
+            10,
+            begun("scenes[0].elements[0]", element, timed, shown, 10),
+            [Spoken(4, 24, ((0.0, "X"), (0.5, "B"), (1.2, "G")))],
+            schedule(3, "element-intro-0", *shown, 10),
+            self.studio.stores.library,
+        )
+        lived = life(3, project.scenes[0], timed, 10)
+        made = Scenery(Space(64 / 48), project.scenes[0], {0: role}, lived)
+        expected = stage(made, 64, 48)
+        self.assertEqual(self.stage(), json.loads(json.dumps(expected)))
+        text = (self.studio.work / COMPOSITION / "stages" / "intro.json").read_text("utf-8")
+        self.assertNotIn(" ", text)
+
+    def test_an_act_after_the_character_has_left_is_reported_with_its_path(self) -> None:
+        value = self.modelled(acts=[{"after": 3, "action": "wave"}], until_line="intro-1")
+        self.assertEqual(
+            self.failure(value),
+            "scenes[0].elements[0].acts[0].after: starts 0.60 s after the character has left",
+        )
+
+    def test_it_wears_the_outfit_the_project_names_with_its_accessories(self) -> None:
+        for outfit, groups in (
+            (None, ["arms", "body", "hands", "legs", "shirt", "shorts", "watch"]),
+            ("winter", ["body", "coat", "hands", "hat", "legs", "shorts"]),
+        ):
+            with self.subTest(outfit=outfit):
+                self.compose(self.modelled(outfit))
+                self.assertEqual(self.stage()["cast"][0]["groups"], groups)
+
+    def test_each_scene_dresses_it_anew_and_puts_things_in_its_hands(self) -> None:
+        value = self.modelled("winter", holds={"left": "flag"})
+        value["scenes"][1]["elements"][0] |= {"character": "max", "outfit": "plain"}
+        self.compose(value)
+        published = "characters/dummy/v1/model/props/flag.glb"
+        (first,), (second,) = self.stage()["cast"], self.stage("outro")["cast"]
+        self.assertEqual((first["holds"], second["holds"]), ({"left": published}, {}))
+        self.assertIn("coat", first["groups"])
+        self.assertIn("shirt", second["groups"])
+        self.assertEqual(
+            (self.studio.work / COMPOSITION / published).read_bytes(),
+            self.dummy.props["flag"].read_bytes(),
+        )
+
+    def test_a_thing_that_nobody_holds_stays_out_of_the_composition(self) -> None:
+        self.compose(self.modelled())
+        self.assertFalse(list((self.studio.work / COMPOSITION).rglob("flag.glb")))
+
+    def test_a_puppet_and_a_3d_character_share_a_composition(self) -> None:
+        write_puppet(self.studio.characters, "mia")
+        freeze(load_character(self.studio.characters, "mia"))
+        value = self.modelled()
+        value["characters"]["ada"]["ref"] = "mia@v1"
+        self.compose(value)
+        self.assertIn(
+            f'<script src="pixi/pixi.min.js"></script>{import_map()}<script src="player.js">',
+            self.page(),
+        )
+
+
+class WorldTest(StagedTest):
+    def setUp(self) -> None:
+        super().setUp()
+        frozen_world(self.studio.stores.environments, "meadow")
+        self.clips = FakeClips({"brook.mp4": "h264", "mill-%d.png": "png"}, frames=25)
+
+    def around(self, **scene: object) -> dict[str, Any]:
+        value = self.modelled(x=0.5)
+        del value["scenes"][0]["background"]
+        value["scenes"][0] |= {"environment": "meadow@v1"} | scene
+        return value
+
+    def test_the_environment_is_drawn_behind_everything_else(self) -> None:
+        value = self.around()
+        value["scenes"][0]["elements"].insert(0, {"type": "character", "character": "ada"})
+        self.compose(value)
+        self.assertIn(
+            '<section id="scene-intro" class="scene">'
+            '<canvas id="stage-intro" class="element figure"></canvas>'
+            '<div id="element-intro-0"',
+            self.page(),
+        )
+        self.assertEqual(self.page().count("<canvas"), 1)
+        self.assertNotIn('id="element-intro-1"', self.page())
+        self.assertEqual(self.nodes()["stage-intro"]["stage"], "stages/intro.json")
+
+    def test_a_scene_without_a_3d_character_shows_its_environment(self) -> None:
+        value = self.around()
+        value["scenes"][1] |= {"environment": "meadow@v1", "camera": [{"show": ["oak"]}]}
+        self.compose(value)
+        self.assertEqual(self.page().count("<canvas"), 2)
+        stage = self.stage("outro")
+        self.assertEqual((stage["cast"], stage["world"]["ref"]), ([], "meadow@v1"))
+        self.assertEqual(stage["camera"][0][0], 60)
+        self.assertLess(
+            self.page().index('id="stage-outro"'), self.page().index('id="element-outro-0"')
+        )
+
+    def test_the_stage_is_what_the_camera_sees_of_the_scene(self) -> None:
+        value = self.around(camera=[{}, {"line": "intro-2", "frame": "close"}])
+        for burn_in in (True, False):
+            with self.subTest(burn_in=burn_in):
+                value["captions"]["burn_in"] = burn_in
+                self.compose(value)
+                project = self.studio.project(value)
+                timed = read(project, self.studio.work).scenes[0]
+                world = load_version(self.studio.stores.environments, "meadow@v1")
+                ensemble = gathered(project, self.studio.stores)
+                role = replace(
+                    rehearsed(project, project.scenes[0], timed, ensemble)[0],
+                    lines=[Spoken(4, 24, ((0.0, "X"), (0.5, "B"), (1.2, "G")))],
+                )
+                scene = project.scenes[0]
+                lived = life(project.seed, scene, timed, 10)
+                made = Scenery(Space(64 / 48), scene, {0: role}, lived, world.definition)
+                filmed = Filmed(made, {0: play(made, 0)}, timed, 10, burn_in, world)
+                clips = {
+                    "brook": [Path(f"{n}.webp") for n in range(25)],
+                    "mill": [Path(f"{n}.webp") for n in range(25)],
+                }
+                around = surroundings(world, clips, timed)
+                expected = filmed_stage(filmed, Video(10, 64, 48), around)
+                self.assertEqual(self.stage(), json.loads(json.dumps(expected)))
+
+    def test_every_file_of_the_environment_travels_with_the_composition(self) -> None:
+        self.compose(self.around())
+        directory = self.studio.work / COMPOSITION
+        folder = directory / "environments" / "meadow" / "v1"
+        frozen = self.studio.stores.environments / "meadow" / "v1"
+        for name in ("models/tree.glb", "pictures/grass.png", "pictures/sky.svg"):
+            with self.subTest(name=name):
+                self.assertEqual((folder / name).read_bytes(), (frozen / name).read_bytes())
+        self.assertEqual((folder / "clips/brook/25.webp").read_bytes(), b"brook.mp4 25")
+        self.assertEqual((folder / "clips/mill/3.webp").read_bytes(), b"mill-%d.png 3")
+        self.assertFalse((folder / "environment.yml").exists())
+        self.assertTrue((directory / "characters/dummy/v1/model/character.glb").is_file())
+        self.assertTrue((directory / "world.js").is_file())
+
+    def test_a_clip_of_an_environment_is_cut_once_for_its_longest_scene(self) -> None:
+        value = self.around()
+        value["scenes"][1] |= {"environment": "meadow@v1", "camera": [{"show": ["oak"]}]}
+        value["scenes"][1]["elements"] = []
+        value["scenes"].reverse()
+        self.studio.write_json(
+            "timeline.json",
+            {
+                "fps": 10,
+                "frames": 80,
+                "scenes": [
+                    {"id": "outro", "start": 0, "end": 20, "lines": []},
+                    {
+                        "id": "intro",
+                        "start": 20,
+                        "end": 80,
+                        "lines": [
+                            {"id": "intro-1", "start": 24, "end": 44},
+                            {"id": "intro-2", "start": 48, "end": 72},
+                        ],
+                    },
+                ],
+            },
+        )
+        self.compose(value)
+        frozen = self.studio.stores.environments / "meadow" / "v1" / "clips"
+        self.assertEqual(
+            [
+                (call[call.index("-i") + 1], call[call.index("-frames:v") + 1])
+                for call in self.clips.cut
+            ],
+            [(str(frozen / "brook.mp4"), "60"), (str(frozen / "mill/mill-%d.png"), "60")],
+        )
+        self.assertNotIn("-framerate", self.clips.cut[0])
+        self.assertEqual(self.clips.cut[1][:2], ["-framerate", "12.0"])
+        self.assertIn("setpts=PTS-STARTPTS,fps=10:round=up,format=bgra", self.clips.cut[1])
+
+    def test_the_longest_scene_counts_wherever_it_is(self) -> None:
+        value = self.around()
+        value["scenes"][1] |= {"environment": "meadow@v1", "camera": [{"show": ["oak"]}]}
+        world = load_version(self.studio.stores.environments, "meadow@v1")
+        for first, longest in (("meadow@v1", 60), (None, 20)):
+            with self.subTest(first=first):
+                value["scenes"][0]["environment"] = first
+                project = self.studio.project(value)
+                laid = read(project, self.studio.work)
+                self.assertEqual(
+                    world_cuts(project, laid, {"meadow@v1": world}),
+                    {
+                        "meadow@v1.brook": (world.clips["brook"], longest),
+                        "meadow@v1.mill": (world.clips["mill"], longest),
+                    },
+                )
+
+    def test_names_that_the_environment_lacks_are_reported(self) -> None:
+        with self.assertRaises(SpecError) as raised:
+            self.compose(self.around(camera=[{"show": ["moon"]}]))
+        self.assertEqual(
+            str(raised.exception),
+            "scenes[0].camera[0].show[0]: unknown name 'moon', expected one of: "
+            "brook, gate, max, mill, oak, sign, well",
+        )
+
+    def test_a_camera_that_shows_too_much_is_reported(self) -> None:
+        value = self.around(camera=[{}])
+        del value["scenes"][0]["elements"][0]["x"]
+        value["scenes"][0]["elements"][0]["across"] = 7.5
+        self.assertIn("beyond the right edge of meadow@v1", self.failure(value))
 
 
 class ElementTest(ComposeTest):
@@ -608,11 +907,11 @@ class ClipTest(ComposeTest):
         )
         self.assertIn("setpts=PTS-STARTPTS,fps=10:round=up,format=bgra", self.clips.cut[0])
 
-    def test_the_work_directory_keeps_nothing_but_the_composition(self) -> None:
+    def test_the_work_directory_keeps_nothing_but_the_composition_and_what_was_played(self) -> None:
         before = {path.name for path in self.studio.work.iterdir()}
         self.compose(self.clipped(background_video={"asset": "forest"}))
         after = {path.name for path in self.studio.work.iterdir()}
-        self.assertEqual(after, before | {COMPOSITION})
+        self.assertEqual(after, before | {COMPOSITION, STEPS, CALLS, FOLDER, ACTING})
         self.assertTrue(
             Path(self.clips.cut[0][-1]).is_relative_to(self.studio.work), self.clips.cut[0][-1]
         )

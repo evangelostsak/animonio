@@ -9,7 +9,7 @@ import yaml
 
 from animonio.character.freeze import freeze
 from animonio.character.load import load
-from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 
 CONSOLE_SCRIPT = Path(sys.executable).parent / "animonio"
 PROJECT = {

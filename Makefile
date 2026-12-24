@@ -18,6 +18,7 @@ COMFYUI_REQUIREMENTS := build/comfyui/requirements.txt
 TRIVY_IMAGE := aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
 INVENTORY_SCHEMA := inventories/schema.yml
 PLAYBOOK := playbooks/site.yml
+CHARACTERS_PLAYBOOK := playbooks/characters.yml
 ANSIBLE_COLLECTIONS := $(CURDIR)/build/ansible/collections
 ANSIBLE_LOCAL := ANSIBLE_HOME=$(CURDIR)/build/ansible ANSIBLE_COLLECTIONS_PATH=$(ANSIBLE_COLLECTIONS)
 TAGS_ARGS = $(if $(TAGS),--tags $(TAGS))
@@ -32,6 +33,16 @@ RENDER_WORKERS := 2
 RENDER_NAME = $(subst /,-,$(patsubst %/,%,$(dir $(PROJECT))))
 RENDER_INPUT = $(RENDER_ROOT)/input/$(RENDER_NAME)
 RENDER_OUTPUT = $(RENDER_ROOT)/output/$(RENDER_NAME)
+RENDER_VERSIONS = $(call frozen_versions,(companions/)?[^/]+)
+BLENDER := 5.3.1
+BLENDER_PYTHON := 3.13
+BLENDER_PACKAGES_BEFORE := 2026-12-09T00:00:00Z
+BLENDER_RESOURCES := $(CURDIR)/build/blender
+CHARACTER_DIRECTORY = characters/$(CHARACTER)
+CHARACTER_MODEL = $(CHARACTER_DIRECTORY)/model
+CHARACTER_FILE = find $(CHARACTER_DIRECTORY) -mindepth 1 ! -type d ! -path $(CHARACTER_DIRECTORY)/.gitignore -print -quit
+CHARACTER_VERSIONS = $(call frozen_versions,$(CHARACTER))
+CHARACTER_VERSIONS_JSON = [$(subst $(space),$(comma) ,$(patsubst characters/%,"%",$(CHARACTER_VERSIONS)))]
 UP_FILES = $(if $(filter true,$(GPU))$(CACHE),--file compose.yml $(if $(filter true,$(GPU)),--file compose-gpu.yml) \
 	$(if $(CACHE),--file cache/controller.yml))
 UP_CACHE = $(if $(CACHE),ANIMONIO_CACHE_ADDRESS=$(CACHE_ADDRESS) ANIMONIO_CACHE_CERTIFICATES=$(CACHE_CERTIFICATES))
@@ -92,9 +103,21 @@ define require_deploy_vars
 	$(call require_var,SSH_AUTH_SOCK)
 endef
 
+define require_character
+	$(call require_var,CHARACTER)
+	$(if $(shell printf '%s' '$(CHARACTER)' | grep -xE '[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?'),,$(error CHARACTER must be a folder below characters/ such as dummy or companions/dummy; got $(CHARACTER)))
+endef
+
+# Param: $(1) the folder below characters/ whose frozen versions are listed, as an extended regular expression.
+define frozen_versions
+$(shell test ! -d characters || find characters -regextype posix-extended -type f \
+	-regex 'characters/$(1)/v[1-9][0-9]*/manifest\.yml' -printf '%h\n' | sort --version-sort)
+endef
+
+# Param: $(1) the options of ansible-playbook besides the inventory, $(2) the playbook.
 define run_playbook
 	$(CONTROLLER_ANSIBLE) $(SSH_AGENT_ARGS) --entrypoint ansible-playbook $(CONTROLLER_IMAGE) \
-		--inventory $(INVENTORY) $(strip $(TAGS_ARGS) $(1)) $(PLAYBOOK)
+		--inventory $(INVENTORY) $(1) $(2)
 endef
 
 # Param: $(1) the torch backend of uv, which names the lock file of the comfyui image.
@@ -165,7 +188,7 @@ lint-yaml: ## Lint tracked YAML with yamllint
 .PHONY: lint-ansible
 lint-ansible: ## Lint Ansible content with ansible-lint
 	$(call require_tool,ansible-lint)
-	$(ANSIBLE_LOCAL) $(RUN) ansible-playbook --syntax-check --inventory localhost, $(PLAYBOOK)
+	$(ANSIBLE_LOCAL) $(RUN) ansible-playbook --syntax-check --inventory localhost, $(PLAYBOOK) $(CHARACTERS_PLAYBOOK)
 	$(if $(filter true,$(STAGED)),$(FILES) '*.yml' '*.yaml' | $(EXISTING) | $(ANSIBLE_LOCAL) xargs -0 -r,$(ANSIBLE_LOCAL)) $(RUN) ansible-lint --offline
 
 .PHONY: lint-markdown
@@ -285,8 +308,8 @@ render: ## Render PROJECT through the running local stack into OUTPUT, with its 
 	$(WORKER) mkdir -p $(RENDER_INPUT)/project $(RENDER_INPUT)/characters $(RENDER_OUTPUT)
 	tar --create --file - --directory $(dir $(PROJECT)) . \
 		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT)/project
-	$(if $(wildcard characters),tar --create --file - --directory characters . \
-		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT)/characters)
+	$(if $(RENDER_VERSIONS),tar --create --file - $(RENDER_VERSIONS) \
+		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT))
 	status=0; $(WORKER) animonio render --engines /etc/animonio/engines.yml \
 		--characters $(RENDER_INPUT)/characters --work $(RENDER_ROOT)/work/$(RENDER_NAME) \
 		--workers $(RENDER_WORKERS) --output $(RENDER_OUTPUT)/$(notdir $(OUTPUT)) \
@@ -295,6 +318,60 @@ render: ## Render PROJECT through the running local stack into OUTPUT, with its 
 	$(WORKER) tar --create --file - --directory $(RENDER_OUTPUT) . \
 		| tar --extract --file - --directory $(dir $(OUTPUT)); \
 	exit $$status
+
+.PHONY: character-build
+character-build: ## Build a 3D character's model/character.glb from its model/build.py with the pinned Blender package (CHARACTER)
+	$(call require_character)
+	$(if $(wildcard $(CHARACTER_MODEL)/build.py),,$(error $(CHARACTER_MODEL)/build.py is missing: only a 3D character has a model to build))
+	BLENDER_USER_RESOURCES=$(BLENDER_RESOURCES) PYTHONDONTWRITEBYTECODE=1 \
+		uv run --no-project --python $(BLENDER_PYTHON) --exclude-newer $(BLENDER_PACKAGES_BEFORE) --with bpy==$(BLENDER) \
+		python $(CHARACTER_MODEL)/build.py $(CHARACTER_MODEL)/character.glb
+
+.PHONY: character-sheet
+character-sheet: ## Write the contact sheet of a character to OUTPUT inside the app image (CHARACTER, OUTPUT)
+	$(call require_character)
+	$(call require_var,OUTPUT)
+	$(call require_image,$(APP_IMAGE))
+	@mkdir -p $(dir $(OUTPUT))
+	docker run --rm --network none --user $(shell id -u):$(shell id -g) --env HOME=/tmp \
+		--volume $(CURDIR)/characters:/workspace/characters:ro --workdir /workspace \
+		--volume $(abspath $(dir $(OUTPUT))):/output $(APP_IMAGE) \
+		character sheet --characters characters --output /output/$(notdir $(OUTPUT)) $(CHARACTER)
+
+.PHONY: character-pack
+character-pack: ## Pack the whole folder of a character, hidden files included, into ARCHIVE, compressed by its suffix (CHARACTER, ARCHIVE)
+	$(call require_character)
+	$(call require_var,ARCHIVE)
+	@test -n "$$($(CHARACTER_FILE) 2>/dev/null)" || { echo "$(CHARACTER_DIRECTORY)/ holds no files to pack" >&2; exit 1; }
+	@test ! -e "$(ARCHIVE)" || { echo "$(ARCHIVE) exists already: name another file or remove it first" >&2; exit 1; }
+	@archive="$$(realpath --canonicalize-missing "$(ARCHIVE)")"; \
+	case "$$archive" in "$(CURDIR)"/*) git check-ignore --quiet "$$archive" 2>/dev/null \
+		|| { echo "$(ARCHIVE) lies in the repository, where git could commit it: name a file outside of it or below build/" >&2; exit 1; };; esac
+	@archive="$(ARCHIVE)"; packed=; trap 'test "$$packed" || rm -f "$$archive"' EXIT; \
+	tar --create --auto-compress --force-local --file "$$archive" --directory characters $(CHARACTER); \
+	packed=true; echo "$(CHARACTER_DIRECTORY)/ is packed into $$archive"
+
+.PHONY: character-unpack
+# Exception: the .gitignore that git tracks in a private character's folder survives an archive without one,
+# because it is what keeps the unpacked files out of git.
+character-unpack: ## Unpack a character from ARCHIVE all or nothing, only where its folder holds no files yet (CHARACTER, ARCHIVE)
+	$(call require_character)
+	$(call require_var,ARCHIVE)
+	@test -f "$(ARCHIVE)" || { echo "$(ARCHIVE) is missing" >&2; exit 1; }
+	@found=; test ! -d $(CHARACTER_DIRECTORY) || found="$$($(CHARACTER_FILE))"; \
+	test -z "$$found" || { echo "$(CHARACTER_DIRECTORY)/ holds files already, such as $$found: move them away first" >&2; exit 1; }
+	@mkdir -p build
+	@stage="$$(mktemp --directory build/unpack.XXXXXX)"; trap 'rm -rf "$$stage"' EXIT; \
+	tar --extract --preserve-permissions --force-local --file "$(ARCHIVE)" --directory "$$stage" $(CHARACTER) \
+		|| { echo "$(ARCHIVE) is damaged or holds no character $(CHARACTER): nothing was unpacked" >&2; exit 1; }; \
+	if test -d $(CHARACTER_DIRECTORY); then \
+		test -e "$$stage/$(CHARACTER)/.gitignore" || test ! -e $(CHARACTER_DIRECTORY)/.gitignore \
+			|| cp --archive $(CHARACTER_DIRECTORY)/.gitignore "$$stage/$(CHARACTER)/.gitignore"; \
+		mv --no-target-directory $(CHARACTER_DIRECTORY) "$$stage/placeholder"; \
+	fi; \
+	mkdir -p $(dir $(CHARACTER_DIRECTORY)); \
+	mv --no-target-directory "$$stage/$(CHARACTER)" $(CHARACTER_DIRECTORY); \
+	echo "$(CHARACTER_DIRECTORY)/ is unpacked from $(ARCHIVE)"
 
 .PHONY: nvidia-toolkit-install
 nvidia-toolkit-install: ## Install the nvidia role's pinned NVIDIA Container Toolkit on this workstation with sudo, for make up GPU=true
@@ -364,13 +441,21 @@ inventory-new: ## Scaffold inventories/NAME from the schema with every required 
 deploy: ## Run the playbook from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
 	$(call require_deploy_vars)
 	+$(MAKE) --no-print-directory inventory-check
-	$(call run_playbook,)
+	$(call run_playbook,$(TAGS_ARGS),$(PLAYBOOK))
 
 .PHONY: deploy-check
 deploy-check: ## Dry-run the playbook with diffs from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
 	$(call require_deploy_vars)
 	+$(MAKE) --no-print-directory inventory-check
-	$(call run_playbook,--check --diff)
+	$(call run_playbook,$(strip $(TAGS_ARGS) --check --diff),$(PLAYBOOK))
+
+.PHONY: character-deploy
+character-deploy: ## Copy only the frozen versions of a character to the servers (CHARACTER, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+	$(call require_character)
+	$(call require_deploy_vars)
+	$(if $(CHARACTER_VERSIONS),,$(error $(CHARACTER_DIRECTORY)/ holds no frozen version: run 'animonio character freeze' first))
+	+$(MAKE) --no-print-directory inventory-check
+	$(call run_playbook,--extra-vars '{"animonio_frozen_versions": $(CHARACTER_VERSIONS_JSON)}',$(CHARACTERS_PLAYBOOK))
 
 .PHONY: test-mutation
 test-mutation: ## Fail when any mutant of the sources survives the unit tests

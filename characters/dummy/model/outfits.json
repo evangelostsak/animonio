@@ -1,0 +1,11 @@
+{
+  "always": ["body", "hands", "legs", "shorts"],
+  "wears": ["watch"],
+  "outfits": {
+    "plain": {"shows": ["arms", "shirt"], "accessories": []},
+    "winter": {"shows": ["coat"], "covers": ["watch"], "accessories": ["hat"]}
+  },
+  "accessories": {
+    "hat": {"shows": ["hat"], "hides": []}
+  }
+}

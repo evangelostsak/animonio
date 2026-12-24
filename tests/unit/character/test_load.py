@@ -11,9 +11,12 @@ from animonio.character.load import (
     image_problems,
     load,
 )
-from animonio.spec.character import Definition
+from animonio.character.load import (
+    document as read_document,
+)
+from animonio.spec.character import Definition, Point
 from animonio.spec.problems import Problem
-from tests.unit.character.drawings import (
+from tests.unit.character.samples.drawings import (
     EVERY_LAYER,
     HEIGHT,
     WIDTH,
@@ -22,7 +25,7 @@ from tests.unit.character.drawings import (
     webp_lossy,
     write_character,
 )
-from tests.unit.character.drawings import definition as document
+from tests.unit.character.samples.drawings import definition as document
 from tests.unit.generation.puppet.puppets import puppet, write_puppet
 
 
@@ -78,6 +81,23 @@ class DefinitionTest(CharacterTest):
                 FileProblem(path, Problem("anchors.eyes", "is required")),
                 FileProblem(path, Problem("anchors.mouth", "is required")),
             ],
+        )
+
+
+class DocumentTest(CharacterTest):
+    def test_any_model_is_read_from_yaml_or_json(self) -> None:
+        path = self.store / "point.json"
+        path.write_text('{"x": 1, "y": 2.5}', encoding="utf-8")
+        self.assertEqual(read_document(path, Point), Point(x=1, y=2.5))
+
+    def test_problems_name_the_field_of_the_model(self) -> None:
+        path = self.store / "point.json"
+        path.write_text("{}", encoding="utf-8")
+        with self.assertRaises(CharacterError) as raised:
+            read_document(path, Point)
+        self.assertEqual(
+            raised.exception.problems,
+            [FileProblem(path, Problem(field, "is required")) for field in ("x", "y")],
         )
 
 
@@ -171,7 +191,12 @@ class LoadTest(CharacterTest):
         directory = write_puppet(self.store, "mia")
         character = load(self.store, "mia")
         self.assertEqual(character.definition.kind, "puppet")
-        self.assertEqual(character.puppet, {"model.inp": directory / "puppet" / "model.inp"})
+        model = directory / "puppet" / "model.inp"
+        self.assertEqual(character.puppet, {"model.inp": model})
+        self.assertEqual(
+            character.files,
+            [directory / "character.yml", *character.layers.values(), model],
+        )
 
     def test_puppet_files_are_checked_after_the_layers(self) -> None:
         directory = write_puppet(self.store, "mia")

@@ -11,7 +11,7 @@ import yaml
 from tests.image.containers import image
 from tests.image.test_controller_ansible import ROLE_TASKS_PLAYBOOK
 from tests.repository import ROOT, cache_arguments
-from tests.unit.character.kit import write_style
+from tests.unit.character.samples.kit import write_style
 
 ROLE_VARS = yaml.safe_load((ROOT / "roles" / "animonio" / "vars" / "main.yml").read_text())
 LLM_IMAGE = ROLE_VARS["animonio_llm_image"]

@@ -119,7 +119,8 @@ class RenderTest(unittest.TestCase):
         for model in MODELS:
             download(speech, model)
         shutil.copytree(ROOT / "examples", cls.root / "examples")
-        (cls.root / "characters").mkdir()
+        for version in (ROOT / "characters" / "dummy").glob("v*"):
+            shutil.copytree(version, cls.root / "characters" / "dummy" / version.name)
         (cls.root / "engines.yml").write_text(yaml.safe_dump(ENGINES), encoding="utf-8")
         cls.first = {name: cls.render(name, name, cls.network) for name in EXAMPLES}
         cls.frames = {name: cls.sampled(name) for name in EXAMPLES}

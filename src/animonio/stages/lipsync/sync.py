@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from animonio import textfile
+from animonio.character.figure.definition import KIND
+from animonio.character.figure.files import Figure
 from animonio.character.frozen import load_version
 from animonio.character.layers import EXTENDED_MOUTHS
 from animonio.stages.lipsync.rhubarb import (
@@ -26,7 +28,7 @@ if TYPE_CHECKING:
 
 CACHE = "cache/cues"
 CUES = "cues"
-LIP_SYNCED = frozenset({"recipe", "generated", "puppet"})
+LIP_SYNCED = frozenset({"recipe", "generated", "puppet", KIND})
 
 
 @dataclass(frozen=True)
@@ -36,9 +38,11 @@ class Synced:
     cached: int
 
 
-def extended_shapes(character: Character) -> str:
+def extended_shapes(character: Character | Figure) -> str:
     return "".join(
-        name.removeprefix("mouth/").upper() for name in EXTENDED_MOUTHS if name in character.layers
+        name.removeprefix("mouth/").upper()
+        for name in EXTENDED_MOUTHS
+        if isinstance(character, Figure) or name in character.layers
     )
 
 

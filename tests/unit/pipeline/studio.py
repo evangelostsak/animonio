@@ -17,7 +17,7 @@ from animonio.stages.audio.loudness import EBUR128, Loudness
 from animonio.stages.captions.align import script_words
 from animonio.stages.render.port import Progress
 from animonio.stages.speech import audio
-from tests.unit.character.drawings import definition, svg, write_character
+from tests.unit.character.samples.drawings import definition, svg, write_character
 from tests.unit.stages.audio.fakes import first_pass, summary
 from tests.unit.stages.qa.fakes import FakeCapture, described
 from tests.unit.stages.qa.fakes import audio as audio_stream

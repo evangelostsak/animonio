@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from animonio.spec.problems import Problem, from_validation_error
 from animonio.spec.recipe import Recipe, Style
-from tests.unit.character.kit import STYLE, recipe
+from tests.unit.character.samples.kit import STYLE, recipe
 
 NOT_AN_ID = "must be lowercase letters and digits joined by single hyphens, such as intro-2"
 

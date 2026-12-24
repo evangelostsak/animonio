@@ -10,6 +10,9 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from animonio import textfile
+from animonio.character.figure.contract import RELAXED
+from animonio.character.figure.files import MODEL as FIGURE_MODEL
+from animonio.character.figure.files import Figure
 from animonio.character.frozen import load_version
 from animonio.generation.puppet.files import MODEL
 from animonio.generation.puppet.model import PuppetError
@@ -17,7 +20,7 @@ from animonio.generation.puppet.model import read as read_puppet
 from animonio.spec.models import CharacterElement, ImageElement, Turn, VideoElement
 from animonio.stages.captions.build import milliseconds
 from animonio.stages.captions.cues import cues
-from animonio.stages.compose import glyphs
+from animonio.stages.compose import figure, glyphs
 from animonio.stages.compose.clips import SUFFIX, Cut, extract
 from animonio.stages.compose.inputs import ComposeError, shapes, words
 from animonio.stages.compose.puppet import Acting, model, tracks
@@ -89,11 +92,11 @@ class Context:
     source: Path
     work: Path
     video: Video
-    cast: dict[str, Character]
+    cast: dict[str, Character | Figure]
     clips: dict[str, list[Path]]
 
 
-def cast(project: Project, characters: Path) -> dict[str, Character]:
+def cast(project: Project, characters: Path) -> dict[str, Character | Figure]:
     drawn = {
         element.character
         for scene in project.scenes
@@ -165,15 +168,17 @@ def checked_pose(where: str, pose: str | None, character: Character, ref: str) -
 
 def spoken(context: Context, spot: Spot, element: CharacterElement) -> list[Spoken]:
     character = context.cast[element.character]
-    if character.definition.kind not in LIP_SYNCED:
-        return []
     ref = context.project.characters[element.character].ref
     times = {line.id: line for line in spot.timed.lines}
     said: list[Spoken] = []
     for line in (line for line in spot.scene.lines if line.speaker == element.character):
         timing = shapes(context.work, line.id)
         lacking = sorted(
-            {shape for _, shape in timing if mouth_layer(shape) not in character.layers}
+            {
+                shape
+                for _, shape in timing
+                if not isinstance(character, Figure) and mouth_layer(shape) not in character.layers
+            }
         )
         if lacking:
             missing = ", ".join(lacking)
@@ -183,8 +188,47 @@ def spoken(context: Context, spot: Spot, element: CharacterElement) -> list[Spok
     return said
 
 
-def puppet_part(context: Context, spot: Spot, element: CharacterElement) -> Part:
-    character = context.cast[element.character]
+def figure_part(context: Context, spot: Spot, element: CharacterElement, character: Figure) -> Part:
+    chosen = context.project.characters[element.character]
+    moved = {
+        "pose": element.pose is not None,
+        "poses": bool(element.poses),
+        "turn": element.turn != Turn(),
+        "turns": bool(element.turns),
+    }
+    for field, used in moved.items():
+        if used:
+            message = f"{spot.at}.{field}: {chosen.ref} is a 3D character, which has no {field}"
+            raise ComposeError(message)
+    where = f"characters.{element.character}.outfit"
+    outfit = figure.outfit(where, chosen.ref, character, chosen.outfit)
+    video = context.video
+    start, end = window(element, spot.timed)
+    timing = schedule(context.project.seed, spot.node, start, end, video.fps)
+    published = f"characters/{character.id}/{character.directory.name}/{FIGURE_MODEL}"
+    markup = (
+        f'<canvas id="{spot.node}" class="element figure" '
+        f'width="{video.height}" height="{video.height}" '
+        f'style="{placement(element.x, element.y)}"></canvas>'
+    )
+    hand = character.definition.hands[RELAXED]
+    track = {
+        "id": spot.node,
+        "motion": motion(start, end, element.enter, element.exit, video),
+        "figure": {
+            "model": published,
+            "groups": sorted(character.wardrobe.worn(outfit)),
+            "view": figure.VIEW,
+            "shapes": figure.shapes(spoken(context, spot, element), timing, video.fps),
+            "turns": figure.turns(hand, timing, (start, end), video.fps),
+        },
+    }
+    return Part(markup, (track,), {published: character.model}, {})
+
+
+def puppet_part(
+    context: Context, spot: Spot, element: CharacterElement, character: Character
+) -> Part:
     ref = context.project.characters[element.character].ref
     if element.pose is not None or element.poses:
         message = f"{spot.at}.pose: {ref} is a puppet, which turns instead of switching poses"
@@ -229,10 +273,16 @@ def puppet_part(context: Context, spot: Spot, element: CharacterElement) -> Part
 
 def character_part(context: Context, spot: Spot, element: CharacterElement) -> Part:
     character = context.cast[element.character]
+    if isinstance(character, Figure):
+        return figure_part(context, spot, element, character)
     ref = context.project.characters[element.character].ref
     kind = character.definition.kind
+    if context.project.characters[element.character].outfit is not None:
+        message = f"characters.{element.character}.outfit: {ref} is a {kind} character, "
+        message += "and only a 3D character wears outfits"
+        raise ComposeError(message)
     if kind == "puppet":
-        return puppet_part(context, spot, element)
+        return puppet_part(context, spot, element, character)
     if element.turn != Turn() or element.turns:
         message = f"{spot.at}.turn: {ref} is a {kind} character, and only a puppet turns"
         raise ComposeError(message)
@@ -245,10 +295,11 @@ def character_part(context: Context, spot: Spot, element: CharacterElement) -> P
         for line, pose in element.poses.items()
     ]
     timing = schedule(context.project.seed, node, start, end, fps)
+    said = spoken(context, spot, element) if kind in LIP_SYNCED else []
     slots = {
         "pose": poses(checked_pose(f"{at}.pose", element.pose, character, ref), switches),
         "eyes": eyes(timing),
-        "mouth": mouths(spoken(context, spot, element), resting_mouth(character.layers), fps),
+        "mouth": mouths(said, resting_mouth(character.layers), fps),
     }
     stack = [
         *((name, "pose") for name in sorted({name for _, name in slots["pose"]})),
@@ -423,8 +474,8 @@ def caption_part(context: Context, laid: Layout) -> Part:
     return Part("".join(markup), tuple(tracks), {}, {})
 
 
-def puppeteered(parts: list[Part]) -> bool:
-    return any("puppet" in node for part in parts for node in part.nodes)
+def drawn(parts: list[Part], kind: str) -> bool:
+    return any(kind in node for part in parts for node in part.nodes)
 
 
 def page(context: Context, laid: Layout, parts: list[Part]) -> str:
@@ -441,7 +492,8 @@ def page(context: Context, laid: Layout, parts: list[Part]) -> str:
         fps=video.fps,
         nodes="\n".join(part.markup for part in parts),
         data=json.dumps(data, separators=(",", ":")),
-        libraries=LIBRARY if puppeteered(parts) else "",
+        libraries=(LIBRARY if drawn(parts, "puppet") else "")
+        + (figure.import_map() if drawn(parts, "figure") else ""),
     )
 
 
@@ -452,8 +504,9 @@ def publish(context: Context, laid: Layout) -> Composed:
     ]
     if context.project.captions.burn_in:
         parts.append(caption_part(context, laid))
-    libraries = PIXI if puppeteered(parts) else ()
-    files = {name: STATIC / name for name in (*COPIED, *libraries)}
+    pixi = PIXI if drawn(parts, "puppet") else ()
+    three = figure.THREE if drawn(parts, "figure") else ()
+    files = {name: STATIC / name for name in (*COPIED, *pixi, *three)}
     made: dict[str, bytes] = {}
     for part in parts:
         files.update(part.files)
@@ -485,7 +538,7 @@ def compose(project: Project, source: Path, characters: Path, work: Path, tools:
     """
     laid = read(project, work)
     video = Video(project.format.fps, project.format.width, project.format.height)
-    drawn = cast(project, characters)
+    actors = cast(project, characters)
     with tempfile.TemporaryDirectory(dir=work) as staged:
         clips = {
             name: extract(
@@ -495,4 +548,4 @@ def compose(project: Project, source: Path, characters: Path, work: Path, tools:
             )
             for name, frames in clip_lengths(project, laid).items()
         }
-        return publish(Context(project, source, work, video, drawn, clips), laid)
+        return publish(Context(project, source, work, video, actors, clips), laid)
