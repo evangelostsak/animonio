@@ -107,6 +107,7 @@ class ReferencesTest(unittest.TestCase):
                 {"type": "character", "character": "max"},
                 {"type": "image", "asset": "logo"},
                 {"type": "text", "text": "logo"},
+                {"type": "video", "asset": "forest"},
             ]
         )
         self.assertEqual(
@@ -114,8 +115,25 @@ class ReferencesTest(unittest.TestCase):
             [
                 f"scenes[0].elements[0].character: unknown character 'max', {NONE}",
                 f"scenes[0].elements[1].asset: unknown asset 'logo', {NONE}",
+                f"scenes[0].elements[3].asset: unknown asset 'forest', {NONE}",
             ],
         )
+
+    def test_a_clip_behind_a_scene_must_be_declared(self) -> None:
+        document = with_scene(
+            background_video={"asset": "forest"},
+            lines=[{"id": "l01", "speaker": "max", "text": "Hi."}],
+        )
+        self.assertEqual(
+            messages(references(project(document))),
+            [
+                f"scenes[0].background_video.asset: unknown asset 'forest', {NONE}",
+                f"scenes[0].lines[0].speaker: unknown character 'max', {NONE}",
+            ],
+        )
+        document["assets"] = {"forest": "forest.mp4"}
+        document["characters"] = {"max": {"ref": "max@v1", "voice": "narrator"}}
+        self.assertEqual(references(project(document)), [])
 
     def test_element_lines_must_belong_to_the_scene(self) -> None:
         document = with_scene(

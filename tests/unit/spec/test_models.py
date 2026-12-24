@@ -12,6 +12,7 @@ from animonio.spec.models import (
     Alignment,
     Captions,
     CharacterElement,
+    Clip,
     ImageElement,
     Loudness,
     Music,
@@ -21,6 +22,7 @@ from animonio.spec.models import (
     Timeline,
     Turn,
     Verification,
+    VideoElement,
 )
 from tests.unit.spec.documents import errors, minimal, with_line, with_scene
 
@@ -425,12 +427,34 @@ class ElementTest(unittest.TestCase):
         elements = [
             {"type": "character", "character": "max"},
             {"type": "image", "asset": "logo"},
+            {"type": "video", "asset": "forest"},
             {"type": "text", "text": "Hello"},
         ]
         scene = Project.model_validate(with_scene(elements=elements)).scenes[0]
         self.assertEqual(
             [type(element) for element in scene.elements],
-            [CharacterElement, ImageElement, TextElement],
+            [CharacterElement, ImageElement, VideoElement, TextElement],
+        )
+
+    def test_a_clip_holds_its_last_frame_unless_it_loops(self) -> None:
+        elements = [
+            {"type": "video", "asset": "forest"},
+            {"type": "video", "asset": "forest", "after_end": "loop"},
+        ]
+        scene = Project.model_validate(
+            with_scene(elements=elements, background_video={"asset": "forest"})
+        ).scenes[0]
+        self.assertEqual(scene.background_video, Clip(asset="forest", after_end="hold"))
+        self.assertEqual(
+            scene.elements,
+            [
+                VideoElement(type="video", asset="forest", after_end="hold"),
+                VideoElement(type="video", asset="forest", after_end="loop"),
+            ],
+        )
+        self.assertEqual(
+            errors(with_element({"type": "video", "asset": "forest", "after_end": "stop"})),
+            [(("scenes", 0, "elements", 0, "video", "after_end"), "literal_error")],
         )
 
     def test_placement_and_timing_default_to_the_centre_and_the_whole_scene(self) -> None:
@@ -544,7 +568,7 @@ class ElementTest(unittest.TestCase):
 
     def test_unknown_or_missing_type_is_rejected(self) -> None:
         self.assertEqual(
-            errors(with_element({"type": "video"})),
+            errors(with_element({"type": "sound"})),
             [(("scenes", 0, "elements", 0), "union_tag_invalid")],
         )
         self.assertEqual(
@@ -594,6 +618,17 @@ class SceneTest(unittest.TestCase):
     def test_a_scene_with_lines_lasts_at_least_as_long_as_its_lines(self) -> None:
         scene = Project.model_validate(minimal()).scenes[0]
         self.assertEqual((scene.min_duration, scene.background, scene.elements), (0.0, None, []))
+
+    def test_a_scene_has_an_image_or_a_clip_behind_it(self) -> None:
+        clip = {"asset": "forest"}
+        self.assertEqual(errors(with_scene(background="paper")), [])
+        self.assertEqual(errors(with_scene(background_video=clip)), [])
+        document = with_scene(background="paper", background_video=clip)
+        self.assertEqual(errors(document), [(("scenes", 0), "one_background")])
+        with self.assertRaisesRegex(
+            ValidationError, "needs background or background_video, not both"
+        ):
+            Project.model_validate(document)
 
     def test_minimum_length_cannot_be_negative(self) -> None:
         self.assertEqual(

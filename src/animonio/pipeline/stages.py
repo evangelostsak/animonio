@@ -11,6 +11,7 @@ from animonio.pipeline.log import logged
 from animonio.spec.models import ImageElement
 from animonio.stages.audio.mix import MIX, MUSIC, STEMS, VOICE, describe, mix
 from animonio.stages.captions.build import SRT, VTT, WORDS, align_takes, transcriber
+from animonio.stages.compose import clips
 from animonio.stages.compose.build import COMPOSITION, compose
 from animonio.stages.lipsync import rhubarb
 from animonio.stages.lipsync.sync import CUES, sync
@@ -229,7 +230,7 @@ def drawn_assets(project: Project) -> list[str]:
         for element in scene.elements
         if isinstance(element, ImageElement)
     }
-    return sorted(used)
+    return sorted(used.union(clips.used(project)))
 
 
 def compose_inputs(job: Job) -> Material:
@@ -247,6 +248,7 @@ def compose_inputs(job: Job) -> Material:
             name: {"path": project.assets[name], "digest": digest(source / project.assets[name])}
             for name in drawn_assets(project)
         },
+        "ffmpeg": job.ffmpeg_version if clips.used(project) else None,
     }
 
 
@@ -254,8 +256,9 @@ def compose_outputs(job: Job) -> list[Path]:
     return [job.work / COMPOSITION]
 
 
-def compose_run(job: Job, _: Log) -> Outcome:
-    composed = compose(job.project, job.path.parent, job.characters, job.work)
+def compose_run(job: Job, log: Log) -> Outcome:
+    tools = clips.Tools(logged(job.tools.ffmpeg, log), job.tools.ffprobe)
+    composed = compose(job.project, job.path.parent, job.characters, job.work, tools)
     return said(f"{composed.frames} frames at {composed.fps} fps")
 
 

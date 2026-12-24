@@ -28,6 +28,7 @@
       slots,
       rig: element.querySelector(".rig"),
       canvas: element.querySelector("canvas.puppet"),
+      clip: element.matches(".clip") ? element : element.querySelector(":scope > .background"),
     };
   });
 
@@ -155,10 +156,23 @@
     return { model, stage, meshes };
   };
 
+  const decoded = async (image) => {
+    const source = image.src;
+    try {
+      await image.decode();
+    } catch (error) {
+      // Exception: a newer seek that changes the picture aborts this decode, and only its own counts.
+      if (image.src === source) {
+        throw error;
+      }
+    }
+  };
+
   let shown = 0;
 
   const render = (time) => {
     const frame = Math.min(data.frames - 1, Math.max(0, Math.round(time * data.fps)));
+    const pictures = [];
     shown = time;
     for (const entry of nodes) {
       const { node, element, slots, rig } = entry;
@@ -178,7 +192,15 @@
       if (node.puppet && opacity > 0) {
         draw(entry, frame);
       }
+      if (node.clip && opacity > 0) {
+        const source = `${node.clip.folder}/${at(node.clip.frames, frame)}.webp`;
+        if (entry.clip.getAttribute("src") !== source) {
+          entry.clip.setAttribute("src", source);
+        }
+        pictures.push(entry.clip);
+      }
     }
+    return pictures;
   };
 
   const setup = async () => {
@@ -215,6 +237,8 @@
   window.__hf = window.__hf ?? {};
   window.__hf.buildReady = window.__hf.buildReady ?? {};
   window.__hf.buildReady.animonio = setup();
-  window.addEventListener("hf-seek", (event) => render(event.detail.time));
+  window.addEventListener("hf-seek", (event) => {
+    event.detail.waitUntil(Promise.all(render(event.detail.time).map(decoded)));
+  });
   render(0);
 })();

@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import unittest
+from pathlib import Path
 from typing import Any
 
 from animonio.character.freeze import freeze
@@ -13,6 +14,7 @@ from animonio.stages.compose.build import (
     COMPOSITION,
     STATIC,
     Composed,
+    clip_lengths,
     compose,
     font_size,
     frame,
@@ -24,9 +26,10 @@ from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.compose.puppet import blinking, model
 from animonio.stages.compose.schedule import schedule
 from animonio.stages.compose.tracks import Video
-from animonio.stages.timeline.layout import LineTime, SceneTime, TimelineError
+from animonio.stages.timeline.layout import LineTime, SceneTime, TimelineError, read
 from tests.unit.character.drawings import definition, write_character
 from tests.unit.generation.puppet.puppets import inp, payload, puppet, textures, write_puppet
+from tests.unit.stages.compose.fakes import FakeClips, picture
 from tests.unit.stages.compose.studio import LOGO, PAPER, Studio, document
 
 GOLDEN = "f44f1f575edd7e4e305581e92345c7290aa5b1c5285f5ef577598dbf7c6f7122"
@@ -112,15 +115,17 @@ class HelperTest(unittest.TestCase):
 
 class ComposeTest(unittest.TestCase):
     studio: Studio
+    clips: FakeClips
 
     def setUp(self) -> None:
         self.studio = Studio()
         self.addCleanup(self.studio.workspace.cleanup)
+        self.clips = FakeClips({})
 
     def compose(self, value: dict[str, Any] | None = None) -> Composed:
         studio = self.studio
         project = studio.project(document() if value is None else value)
-        return compose(project, studio.source, studio.characters, studio.work)
+        return compose(project, studio.source, studio.characters, studio.work, self.clips.tools())
 
     def page(self) -> str:
         return (self.studio.work / COMPOSITION / "index.html").read_text(encoding="utf-8")
@@ -521,6 +526,100 @@ class ElementTest(ComposeTest):
             "scenes[0].elements[1].text: 'Meet 日本' has characters the bundled font Noto Sans "
             "lacks: '日', '本'",
         )
+
+
+class ClipTest(ComposeTest):
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("forest.mp4", "sparks.webm"):
+            (self.studio.source / name).write_bytes(b"video")
+        self.clips = FakeClips({"forest.mp4": "h264", "sparks.webm": "vp9"}, frames=25)
+
+    def clipped(self, **scene: object) -> dict[str, Any]:
+        value = document()
+        value["assets"].update(forest="forest.mp4", sparks="sparks.webm")
+        value["scenes"][1].update(scene)
+        return value
+
+    def published(self, asset: str) -> list[str]:
+        folder = self.studio.work / COMPOSITION / "assets" / asset
+        return sorted((path.name for path in folder.iterdir()), key=lambda name: int(name[:-5]))
+
+    def test_a_clip_behind_a_scene_plays_with_the_scene(self) -> None:
+        self.compose(self.clipped(background_video={"asset": "forest"}))
+        self.assertIn(
+            '<section id="scene-outro" class="scene"><img class="background clip" '
+            'src="assets/forest/1.webp" alt=""><div id="element-outro-0"',
+            self.page(),
+        )
+        self.assertEqual(
+            self.nodes()["scene-outro"],
+            {
+                "id": "scene-outro",
+                "motion": [[0, HIDDEN], [60, REST], [80, HIDDEN]],
+                "clip": {
+                    "folder": "assets/forest",
+                    "frames": [[60 + index, 1 + index] for index in range(20)],
+                },
+            },
+        )
+        self.assertEqual(self.published("forest"), [f"{n}.webp" for n in range(1, 21)])
+        folder = self.studio.work / COMPOSITION / "assets" / "forest"
+        self.assertEqual((folder / "7.webp").read_bytes(), picture(Path("forest.mp4"), 7))
+
+    def test_a_video_element_is_placed_timed_and_animated_like_an_image(self) -> None:
+        value = self.clipped()
+        value["scenes"][0]["elements"][2].update(type="video", asset="sparks", after_end="loop")
+        self.compose(value)
+        self.assertIn(
+            '<img id="element-intro-2" class="element clip" src="assets/sparks/1.webp" alt="" '
+            'style="left: 85%; top: 15%"></section>',
+            self.page(),
+        )
+        node = self.nodes()["element-intro-2"]
+        looped = [[28 + index, 1 + index % 25] for index in range(32)]
+        self.assertEqual(node["clip"], {"folder": "assets/sparks", "frames": looped})
+        moved = node["motion"]
+        self.compose(document())
+        self.assertEqual(moved, self.nodes()["element-intro-2"]["motion"])
+
+    def test_a_clip_holds_its_last_picture_by_default(self) -> None:
+        self.clips.frames = 3
+        self.compose(self.clipped(background_video={"asset": "forest"}))
+        self.assertEqual(self.nodes()["scene-outro"]["clip"]["frames"], [[60, 1], [61, 2], [62, 3]])
+
+    def test_a_clip_shown_twice_is_cut_once_for_its_longest_time_on_screen(self) -> None:
+        value = self.clipped(background_video={"asset": "forest"})
+        value["scenes"][0]["elements"] += [
+            {"type": "video", "asset": "forest", "from_line": "intro-2"},
+            {"type": "video", "asset": "sparks", "until_line": "intro-1"},
+        ]
+        project = self.studio.project(value)
+        laid = read(project, self.studio.work)
+        self.assertEqual(clip_lengths(project, laid), {"forest": 32, "sparks": 24})
+        self.compose(value)
+        source = self.studio.source
+        self.assertEqual(
+            [
+                (call[call.index("-i") + 1], call[call.index("-frames:v") + 1])
+                for call in self.clips.cut
+            ],
+            [(str(source / "forest.mp4"), "32"), (str(source / "sparks.webm"), "24")],
+        )
+        self.assertIn("setpts=PTS-STARTPTS,fps=10:round=up,format=bgra", self.clips.cut[0])
+
+    def test_the_work_directory_keeps_nothing_but_the_composition(self) -> None:
+        before = {path.name for path in self.studio.work.iterdir()}
+        self.compose(self.clipped(background_video={"asset": "forest"}))
+        after = {path.name for path in self.studio.work.iterdir()}
+        self.assertEqual(after, before | {COMPOSITION})
+        self.assertTrue(
+            Path(self.clips.cut[0][-1]).is_relative_to(self.studio.work), self.clips.cut[0][-1]
+        )
+
+    def test_a_project_without_clips_runs_neither_ffmpeg_nor_ffprobe(self) -> None:
+        self.compose()
+        self.assertEqual((self.clips.cut, self.clips.probed), ([], []))
 
 
 class CaptionTest(ComposeTest):

@@ -169,9 +169,9 @@ class DescribeTest(unittest.TestCase):
 
     def test_element_type_problems_point_at_the_type(self) -> None:
         self.assertEqual(
-            problems(with_scene(elements=[{"type": "video"}, {"text": "a"}])),
+            problems(with_scene(elements=[{"type": "sound"}, {"text": "a"}])),
             [
-                "scenes[0].elements[0].type: must be one of 'character', 'image', 'text'",
+                "scenes[0].elements[0].type: must be one of 'character', 'image', 'video', 'text'",
                 "scenes[0].elements[1].type: is required",
             ],
         )

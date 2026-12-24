@@ -96,6 +96,21 @@ def mouths(lines: Sequence[Spoken], rest: str, fps: int) -> Keys[str]:
     return steps(keys)
 
 
+def clip_frames(start: int, end: int, count: int, *, loops: bool) -> Keys[int]:
+    """Args:
+    start: the first frame of the video that shows the clip.
+    end: the frame of the video after the last one that shows it.
+    count: how many frames the clip has at the frame rate of the video.
+    loops: whether the clip starts again after its last frame instead of holding it.
+
+    Returns the number of the clip's frame, counted from 1, from each video frame that changes it.
+    """
+    return steps(
+        (start + index, 1 + (index % count if loops else min(index, count - 1)))
+        for index in range(end - start)
+    )
+
+
 def breathing(timing: Schedule, start: int, end: int, fps: int) -> Keys[float]:
     return steps(
         [(0, 1.0), *((frame, round(breath(timing, frame, fps), 4)) for frame in range(start, end))]

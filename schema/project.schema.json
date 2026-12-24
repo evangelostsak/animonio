@@ -261,6 +261,32 @@
       "title": "CharacterElement",
       "type": "object"
     },
+    "Clip": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "description": "Id of the video asset.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Asset",
+          "type": "string"
+        },
+        "after_end": {
+          "default": "hold",
+          "description": "What follows when the clip ends before its time on screen: hold keeps its last frame, and loop starts it again.",
+          "enum": [
+            "hold",
+            "loop"
+          ],
+          "title": "After End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "title": "Clip",
+      "type": "object"
+    },
     "Format": {
       "additionalProperties": false,
       "properties": {
@@ -531,8 +557,20 @@
             }
           ],
           "default": null,
-          "description": "Id of the image asset behind the scene; null means no background.",
+          "description": "Id of the image asset behind the scene; null means no image.",
           "title": "Background"
+        },
+        "background_video": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Clip"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Clip behind the scene; set it or background, not both."
         },
         "min_duration": {
           "default": 0.0,
@@ -549,7 +587,8 @@
               "mapping": {
                 "character": "#/$defs/CharacterElement",
                 "image": "#/$defs/ImageElement",
-                "text": "#/$defs/TextElement"
+                "text": "#/$defs/TextElement",
+                "video": "#/$defs/VideoElement"
               },
               "propertyName": "type"
             },
@@ -559,6 +598,9 @@
               },
               {
                 "$ref": "#/$defs/ImageElement"
+              },
+              {
+                "$ref": "#/$defs/VideoElement"
               },
               {
                 "$ref": "#/$defs/TextElement"
@@ -817,6 +859,111 @@
         }
       },
       "title": "Verification",
+      "type": "object"
+    },
+    "VideoElement": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "default": 0.5,
+          "description": "Horizontal centre of the element, 0 at the left edge, 1 at the right.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.5,
+          "description": "Vertical centre of the element, 0 at the top edge, 1 at the bottom.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        },
+        "enter": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that brings the element in; null cuts it in.",
+          "title": "Enter"
+        },
+        "exit": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motion-library animation that takes the element out; null cuts it out.",
+          "title": "Exit"
+        },
+        "from_line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line whose start shows the element; null means the scene start.",
+          "title": "From Line"
+        },
+        "until_line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line whose end hides the element; null means the scene end.",
+          "title": "Until Line"
+        },
+        "asset": {
+          "description": "Id of the video asset.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Asset",
+          "type": "string"
+        },
+        "after_end": {
+          "default": "hold",
+          "description": "What follows when the clip ends before its time on screen: hold keeps its last frame, and loop starts it again.",
+          "enum": [
+            "hold",
+            "loop"
+          ],
+          "title": "After End",
+          "type": "string"
+        },
+        "type": {
+          "const": "video",
+          "description": "Always video.",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset",
+        "type"
+      ],
+      "title": "VideoElement",
       "type": "object"
     },
     "Voice": {

@@ -16,6 +16,7 @@ from animonio.character.load import load as load_character
 from animonio.spec.load import load
 from animonio.stages.compose.build import COMPOSITION, compose
 from tests.image.containers import checked
+from tests.image.stages.media import TOOLS
 from tests.image.stages.test_render import DRIVER, frame_digests
 
 SIDE = 512
@@ -142,7 +143,7 @@ class PuppetRenderTest(unittest.TestCase):
         )
         project = cls.root / "project.yml"
         project.write_text(yaml.safe_dump(PROJECT, sort_keys=False), encoding="utf-8")
-        compose(load(project), cls.root, characters, work)
+        compose(load(project), cls.root, characters, work, TOOLS)
         cls.composition = work / COMPOSITION
         cls.forward = cls.snapshots(TIMES, "forward")
         cls.backward = cls.snapshots(TIMES[::-1], "backward")[::-1]

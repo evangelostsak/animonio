@@ -17,6 +17,7 @@ Fraction = Annotated[float, Field(ge=0, le=1)]
 Pixels = Annotated[int, Field(gt=0, le=8192, multiple_of=2)]
 HeadAngle = Annotated[float, Field(ge=-30, le=30)]
 BodyAngle = Annotated[float, Field(ge=-10, le=10)]
+AfterEnd = Literal["hold", "loop"]
 
 
 class Strict(BaseModel):
@@ -281,12 +282,31 @@ class ImageElement(Placement):
     asset: Annotated[Id, Field(description="Id of the image asset.")]
 
 
+class Clip(Strict):
+    asset: Annotated[Id, Field(description="Id of the video asset.")]
+    after_end: Annotated[
+        AfterEnd,
+        Field(
+            description=(
+                "What follows when the clip ends before its time on screen: "
+                "hold keeps its last frame, and loop starts it again."
+            )
+        ),
+    ] = "hold"
+
+
+class VideoElement(Clip, Placement):
+    type: Annotated[Literal["video"], Field(description="Always video.")]
+
+
 class TextElement(Placement):
     type: Annotated[Literal["text"], Field(description="Always text.")]
     text: Annotated[Text, Field(description="Text to show.")]
 
 
-Element = Annotated[CharacterElement | ImageElement | TextElement, Field(discriminator="type")]
+Element = Annotated[
+    CharacterElement | ImageElement | VideoElement | TextElement, Field(discriminator="type")
+]
 
 
 class Line(Strict):
@@ -313,7 +333,11 @@ class Scene(Strict):
     id: Annotated[Id, Field(description="Scene id, unique in the project.")]
     background: Annotated[
         Id | None,
-        Field(description="Id of the image asset behind the scene; null means no background."),
+        Field(description="Id of the image asset behind the scene; null means no image."),
+    ] = None
+    background_video: Annotated[
+        Clip | None,
+        Field(description="Clip behind the scene; set it or background, not both."),
     ] = None
     min_duration: Annotated[
         Seconds,
@@ -328,6 +352,14 @@ class Scene(Strict):
     def _has_a_length(self) -> Self:
         if not self.lines and self.min_duration == 0:
             raise PydanticCustomError("scene_length", "needs lines or a min_duration above 0")
+        return self
+
+    @model_validator(mode="after")
+    def _has_one_background(self) -> Self:
+        if self.background is not None and self.background_video is not None:
+            raise PydanticCustomError(
+                "one_background", "needs background or background_video, not both"
+            )
         return self
 
 
