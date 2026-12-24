@@ -221,6 +221,7 @@ def figure_part(context: Context, spot: Spot, element: CharacterElement, charact
             "view": figure.VIEW,
             "shapes": figure.shapes(spoken(context, spot, element), timing, video.fps),
             "turns": figure.turns(hand, timing, (start, end), video.fps),
+            "shift": [(0, figure.IN_PLACE)],
         },
     }
     return Part(markup, (track,), {published: character.model}, {})
