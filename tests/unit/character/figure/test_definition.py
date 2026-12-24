@@ -9,10 +9,31 @@ from animonio.character.figure.definition import (
     Hand,
     Outfit,
     Wardrobe,
+    bent,
+    standing,
 )
 from tests.unit.character.figure.glbs import definition, wardrobe
 
 HAND = {"thumb": 0, "index": 0, "middle": 0, "little": 0}
+BENT = Hand(thumb=5, index=10, middle=20, little=30)
+LEFT = {
+    "leftThumb": (0, -5, 0, 0),
+    "leftIndex1": (0, 0, -10, 0),
+    "leftIndex2": (0, 0, -10, 0),
+    "leftMiddle1": (0, 0, -20, 0),
+    "leftMiddle2": (0, 0, -20, 0),
+    "leftLittle1": (0, 0, -30, 0),
+    "leftLittle2": (0, 0, -30, 0),
+}
+RIGHT = {
+    "rightThumb": (0, 5, 0, 0),
+    "rightIndex1": (0, 0, 10, 0),
+    "rightIndex2": (0, 0, 10, 0),
+    "rightMiddle1": (0, 0, 20, 0),
+    "rightMiddle2": (0, 0, 20, 0),
+    "rightLittle1": (0, 0, 30, 0),
+    "rightLittle2": (0, 0, 30, 0),
+}
 
 
 def errors(model: type[Definition | Wardrobe], document: object) -> list[tuple[object, ...]]:
@@ -92,6 +113,14 @@ class DefinitionTest(unittest.TestCase):
             errors(Definition, definition(hands={"flat": {}})),
             [("hands", "flat", finger, "missing") for finger in HAND],
         )
+
+    def test_fingers_bend_towards_the_palm_of_their_own_side(self) -> None:
+        self.assertEqual(bent(BENT, "left"), LEFT)
+        self.assertEqual(bent(BENT, "right"), RIGHT)
+
+    def test_a_standing_character_holds_both_hands_alike_beside_its_body(self) -> None:
+        arms = {"leftUpperArm": (0, 0, -25, 0), "rightUpperArm": (0, 0, 25, 0)}
+        self.assertEqual(standing(BENT), arms | LEFT | RIGHT)
 
 
 class WardrobeTest(unittest.TestCase):
