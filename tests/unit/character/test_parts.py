@@ -6,7 +6,7 @@ from typing import ClassVar
 from animonio.character.errors import CharacterError, FileProblem, file_problem
 from animonio.character.parts import HAIR, OUTFIT, SKIN, Library, library, read_part, styles
 from animonio.spec.problems import Problem
-from tests.unit.character.kit import part, write_style
+from tests.unit.character.samples.kit import part, write_style
 
 
 class PartsTest(unittest.TestCase):
