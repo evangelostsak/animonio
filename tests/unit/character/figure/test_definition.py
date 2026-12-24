@@ -1,0 +1,143 @@
+import unittest
+
+from pydantic import ValidationError
+
+from animonio.character.figure.definition import (
+    KIND,
+    Definition,
+    Expression,
+    Hand,
+    Outfit,
+    Wardrobe,
+)
+from tests.unit.character.figure.glbs import definition, wardrobe
+
+HAND = {"thumb": 0, "index": 0, "middle": 0, "little": 0}
+
+
+def errors(model: type[Definition | Wardrobe], document: object) -> list[tuple[object, ...]]:
+    try:
+        model.model_validate(document)
+    except ValidationError as error:
+        return [(*details["loc"], details["type"]) for details in error.errors()]
+    return []
+
+
+class DefinitionTest(unittest.TestCase):
+    def test_a_complete_definition_is_valid(self) -> None:
+        character = Definition.model_validate(definition())
+        self.assertEqual((character.name, character.kind, KIND), ("Doll", "3d", "3d"))
+        self.assertEqual(character.hands["open"], Hand(thumb=5, index=10, middle=15, little=20))
+
+    def test_every_field_is_required_and_a_canvas_is_unknown(self) -> None:
+        self.assertEqual(
+            errors(Definition, {"canvas": {"width": 64, "height": 96}}),
+            [
+                *(
+                    (field, "missing")
+                    for field in ("name", "kind", "input", "voice", "expressions", "hands")
+                ),
+                ("canvas", "extra_forbidden"),
+            ],
+        )
+
+    def test_the_kind_is_always_3d(self) -> None:
+        self.assertEqual(errors(Definition, definition(kind="puppet")), [("kind", "literal_error")])
+
+    def test_an_expression_is_neutral_with_open_eyes_until_it_says_otherwise(self) -> None:
+        character = Definition.model_validate(definition(expressions={"calm": {}}))
+        self.assertEqual(
+            character.expressions["calm"], Expression(brows=None, eyes="open", mouth=None)
+        )
+
+    def test_the_eyes_of_an_expression_are_open_half_closed_or_wide(self) -> None:
+        for eyes in ("open", "half", "closed", "wide"):
+            with self.subTest(eyes=eyes):
+                expressions = {"calm": {"eyes": eyes}}
+                self.assertEqual(errors(Definition, definition(expressions=expressions)), [])
+        self.assertEqual(
+            errors(Definition, definition(expressions={"calm": {"eyes": "shut"}})),
+            [("expressions", "calm", "eyes", "literal_error")],
+        )
+
+    def test_brows_mouths_and_all_names_are_ids(self) -> None:
+        expressions = {"Calm": {}, "mild": {"brows": "Up", "mouth": "mouth/a"}}
+        self.assertEqual(
+            errors(Definition, definition(expressions=expressions, hands={"a b": HAND})),
+            [
+                ("expressions", "Calm", "[key]", "string_pattern_mismatch"),
+                ("expressions", "mild", "brows", "string_pattern_mismatch"),
+                ("expressions", "mild", "mouth", "string_pattern_mismatch"),
+                ("hands", "a b", "[key]", "string_pattern_mismatch"),
+            ],
+        )
+
+    def test_a_finger_joint_bends_up_to_90_and_the_thumb_up_to_35_degrees(self) -> None:
+        widest = {"thumb": 35, "index": 90, "middle": 90, "little": 90}
+        self.assertEqual(errors(Definition, definition(hands={"flat": HAND, "fist": widest})), [])
+        self.assertEqual(
+            errors(
+                Definition,
+                definition(hands={"wild": {name: angle + 1 for name, angle in widest.items()}}),
+            ),
+            [("hands", "wild", finger, "less_than_equal") for finger in widest],
+        )
+        self.assertEqual(
+            errors(Definition, definition(hands={"bent": dict.fromkeys(HAND, -1)})),
+            [("hands", "bent", finger, "greater_than_equal") for finger in HAND],
+        )
+
+    def test_a_hand_names_every_finger(self) -> None:
+        self.assertEqual(
+            errors(Definition, definition(hands={"flat": {}})),
+            [("hands", "flat", finger, "missing") for finger in HAND],
+        )
+
+
+class WardrobeTest(unittest.TestCase):
+    def test_a_wardrobe_has_groups_outfits_and_accessories(self) -> None:
+        self.assertEqual(
+            Wardrobe.model_validate(wardrobe()).outfits["plain"],
+            Outfit(shows=["tunic"], accessories=[]),
+        )
+        self.assertEqual(
+            errors(Wardrobe, {}),
+            [(field, "missing") for field in ("always", "outfits", "accessories")],
+        )
+
+    def test_a_wardrobe_has_at_least_one_outfit(self) -> None:
+        self.assertEqual(errors(Wardrobe, wardrobe(outfits={})), [("outfits", "too_short")])
+
+    def test_outfits_and_accessories_name_every_list(self) -> None:
+        self.assertEqual(
+            errors(Wardrobe, wardrobe(outfits={"plain": {}}, accessories={"hat": {}})),
+            [
+                ("outfits", "plain", "shows", "missing"),
+                ("outfits", "plain", "accessories", "missing"),
+                ("accessories", "hat", "shows", "missing"),
+                ("accessories", "hat", "hides", "missing"),
+            ],
+        )
+
+    def test_an_outfit_shows_the_groups_of_always_and_its_own(self) -> None:
+        self.assertEqual(
+            Wardrobe.model_validate(wardrobe()).worn("plain"), frozenset({"body", "tunic"})
+        )
+
+    def test_the_accessories_of_an_outfit_add_their_groups_and_hide_others(self) -> None:
+        self.assertEqual(
+            Wardrobe.model_validate(wardrobe()).worn("winter"), frozenset({"body", "coat", "hat"})
+        )
+
+    def test_what_one_accessory_hides_stays_hidden_when_another_shows_it(self) -> None:
+        accessories = {
+            "hood": {"shows": ["hood"], "hides": ["hair"]},
+            "bow": {"shows": ["hair", "bow"], "hides": []},
+        }
+        outfits = {"party": {"shows": [], "accessories": ["hood", "bow"]}}
+        self.assertEqual(
+            Wardrobe.model_validate(wardrobe(accessories=accessories, outfits=outfits)).worn(
+                "party"
+            ),
+            frozenset({"body", "hood", "bow"}),
+        )
