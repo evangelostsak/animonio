@@ -11,12 +11,34 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CACHE_HOSTS = ROOT / "cache" / "hosts.txt"
 SYSTEM_CERTIFICATES = "/etc/ssl/certs/ca-certificates.crt"
-# Exception: a vendored bundle stays byte for byte the release it pins, so the text rules skip it.
+STATIC = ROOT / "src" / "animonio" / "stages" / "compose" / "static"
+# Exception: a vendored file stays byte for byte the release it pins, so the text rules skip it.
 VENDORED = {
-    ROOT / "src" / "animonio" / "stages" / "compose" / "static" / "pixi" / "pixi.min.js": (
-        "a2c8ff6d25df3c712e87c7e4a2ddd9e2e2387e2fba01ee9f26d935ed183c0a3b",
-        "PixiJS - v8.23.0",
-    )
+    STATIC / "pixi" / "pixi.min.js": (
+        "a2c8ff6d25df3c712e87c7e4a2ddd9e2e2387e2fba01ee9f26d935ed183c0a3b"
+    ),
+    STATIC / "three" / "buffer-geometry-utils.js": (
+        "fd5a27dce7880979e264b79395d35f123a86835a9ef5b90dc5b4db697abc40c6"
+    ),
+    STATIC / "three" / "gltf-loader.js": (
+        "717f702725ebd3b22b5af22f89695b6389b4e0d9c8b5c30ac2a1031f1ed4a671"
+    ),
+    STATIC / "three" / "outline-effect.js": (
+        "de63c6fb974db81c9e919f8fba8005158ab4b0d17ef18e15a7c0544bb81ccb98"
+    ),
+    STATIC / "three" / "skeleton-utils.js": (
+        "b1632a703206c3d830de9fcbe515696770d04b71a15ee6b50afa6d2c3298c86f"
+    ),
+    STATIC / "three" / "three.core.js": (
+        "d1b39908842386771ba74ea324af1e0e9778f9c3667a95fb2e4bef07038519a7"
+    ),
+    STATIC / "three" / "three.module.js": (
+        "39285d39d35cc2200d6f702a4ecdd72289ee905fdc47efee823b3b254221e25d"
+    ),
+}
+RELEASES = {
+    STATIC / "pixi" / "pixi.min.js": "PixiJS - v8.23.0",
+    STATIC / "three" / "three.core.js": "const REVISION = '188';",
 }
 PINNED_ACTION = re.compile(
     r"^(?P<repo>[\w.-]+/[\w.-]+)(?P<path>/[\w./-]+)?@(?P<sha>[0-9a-f]{40}) # (?P<tag>v[\w.-]+)$"
