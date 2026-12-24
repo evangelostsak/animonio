@@ -19,6 +19,8 @@ from hypothesis import strategies as st
 
 from animonio import __version__, cli
 from animonio.character import sheet
+from animonio.character.figure import sheet as figure_sheet
+from animonio.character.figure.files import load_figure
 from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
 from animonio.character.load import load
@@ -40,9 +42,10 @@ from animonio.stages.render.hyperframes import HyperFrames
 from animonio.stages.render.port import RenderError
 from tests.unit.assistant.test_describe import PARTS, PROMPTS
 from tests.unit.assistant.test_describe import TEXT as ASKED
-from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
-from tests.unit.character.kit import recipe, write_style
-from tests.unit.character.kit import write_recipe as write_document
+from tests.unit.character.figure.glbs import write_figure
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.samples.kit import recipe, write_style
+from tests.unit.character.samples.kit import write_recipe as write_document
 from tests.unit.generation.fakes import PROMPT_ID, FakeComfyUI, event, history, image, succeeded
 from tests.unit.generation.fakes import Reply as ComfyReply
 from tests.unit.generation.painter import Painter
@@ -326,7 +329,9 @@ class MainTest(unittest.TestCase):
         self.assertTrue(listed.startswith("usage: animonio character [-h] ACTION ... "))
         self.assertIn("validate check a character against the character contract", listed)
         self.assertIn(
-            "sheet write a contact sheet of every mouth, eye state, pose, and brow", listed
+            "sheet write a contact sheet of every mouth, eye state, pose, and brow, or of every "
+            "view, expression, hand shape, device, and joint of a 3D character freeze",
+            listed,
         )
         self.assertIn("freeze store the next immutable character version", listed)
         _, sheet, _ = run_main(["character", "sheet", "--help"])
@@ -1509,6 +1514,42 @@ class CharacterCommandTest(unittest.TestCase):
         output = self.store / "sheet.svg"
         self.assertEqual(self.command("sheet", "max", "--output", str(output)), (0, "", ""))
         self.assertEqual(output.read_text(encoding="utf-8"), sheet.render(load(self.store, "max")))
+
+    def test_sheet_of_a_3d_character_is_drawn_by_hyperframes(self) -> None:
+        directory = write_figure(self.store, "doll")
+        output = self.store / "doll.svg"
+        capture = FakeCapture()
+        caches: list[Path] = []
+
+        def snapshot(composition: Path, times: list[float], shots: Path, cache: Path) -> list[Path]:
+            caches.append(cache)
+            return capture(composition, times, shots)
+
+        with mock.patch.object(cli, "snapshot", snapshot):
+            drawn = self.command("sheet", "doll", "--output", str(output))
+        self.assertEqual(drawn, (0, "", ""))
+        self.assertEqual(
+            output.read_text(encoding="utf-8"),
+            figure_sheet.render(load_figure(directory, "doll"), FakeCapture()),
+        )
+        composition, _, _ = capture.calls[0]
+        self.assertEqual(caches, [composition.parent / "cache" / "hyperframes"])
+
+    def test_a_failure_of_hyperframes_names_the_3d_character(self) -> None:
+        directory = write_figure(self.store, "doll")
+        output = self.store / "doll.svg"
+        failed = "hyperframes exited with status 1: Page crashed"
+        with mock.patch.object(cli, "snapshot", side_effect=RenderError(failed)):
+            drawn = self.command("sheet", "doll", "--output", str(output))
+        self.assertEqual(drawn, (1, "", f"{directory}: {failed}\n"))
+        self.assertFalse(output.exists())
+
+    def test_validate_and_freeze_take_a_3d_character(self) -> None:
+        directory = write_figure(self.store, "doll")
+        self.assertEqual(self.command("validate", "doll"), (0, f"{directory}: valid\n", ""))
+        frozen = f"{directory / 'v1'}: frozen as doll@v1\n"
+        self.assertEqual(self.command("freeze", "doll"), (0, frozen, ""))
+        self.assertEqual(verify(self.store, "doll@v1"), [])
 
     def test_freeze_stores_the_next_version_and_names_its_reference(self) -> None:
         version = self.store / "max" / "v1"
