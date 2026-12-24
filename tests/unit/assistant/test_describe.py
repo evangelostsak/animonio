@@ -26,7 +26,7 @@ from animonio.spec.engines import Assistant
 from animonio.spec.generation import Brief, Frame, GenerationSuggestion
 from animonio.spec.models import Voice
 from animonio.spec.recipe import Recipe, RecipeSuggestion
-from tests.unit.character.kit import VOICE, recipe, write_style
+from tests.unit.character.samples.kit import VOICE, recipe, write_style
 from tests.unit.stages.speech.fakes import FakeEngine, Reply, always
 
 MODEL = "qwen3:4b"
