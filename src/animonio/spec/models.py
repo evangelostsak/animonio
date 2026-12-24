@@ -116,6 +116,10 @@ class Character(Strict):
         ),
     ]
     voice: Annotated[Id, Field(description="Id of the voice the character speaks with.")]
+    outfit: Annotated[
+        Id | None,
+        Field(description="Outfit a 3D character wears; null means the first one it has."),
+    ] = None
 
 
 class Music(Strict):
