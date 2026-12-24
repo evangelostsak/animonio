@@ -101,6 +101,20 @@
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
           "title": "Voice",
           "type": "string"
+        },
+        "outfit": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Outfit a 3D character wears; null means the first one it has.",
+          "title": "Outfit"
         }
       },
       "required": [
