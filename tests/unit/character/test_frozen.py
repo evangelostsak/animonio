@@ -4,11 +4,13 @@ import unittest
 from pathlib import Path
 
 from animonio.character.errors import CharacterError, FileProblem, file_problem
+from animonio.character.figure.files import Figure, load_figure
 from animonio.character.freeze import MANIFEST, freeze
 from animonio.character.frozen import load_version, read_manifest, verify
-from animonio.character.load import load
+from animonio.character.load import Character, load
 from animonio.spec.problems import Problem
-from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.figure.glbs import write_figure
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.generation.puppet.puppets import write_puppet
 
 
@@ -125,10 +127,16 @@ class VerifyTest(FrozenTest):
 
 
 class LoadVersionTest(FrozenTest):
+    def layered(self, ref: str) -> Character:
+        character = load_version(self.store, ref)
+        if isinstance(character, Figure):
+            self.fail(f"{ref} is a 3D character")
+        return character
+
     def test_a_verified_version_is_loaded_from_its_own_files(self) -> None:
         frozen = load(self.store, "max").definition
         (self.store / "max" / "character.yml").write_text("kind: changed\n", encoding="utf-8")
-        character = load_version(self.store, "max@v1")
+        character = self.layered("max@v1")
         self.assertEqual((character.id, character.directory), ("max", self.version))
         self.assertEqual(character.definition, frozen)
         self.assertEqual(
@@ -140,9 +148,20 @@ class LoadVersionTest(FrozenTest):
         directory = write_puppet(self.store, "mia")
         freeze(load(self.store, "mia"))
         (directory / "puppet" / "model.inp").write_bytes(b"changed")
-        character = load_version(self.store, "mia@v1")
+        character = self.layered("mia@v1")
         self.assertEqual(character.puppet, {"model.inp": directory / "v1" / "puppet" / "model.inp"})
         self.assertEqual(verify(self.store, "mia@v1"), [])
+
+    def test_a_frozen_3d_character_is_loaded_from_its_own_files(self) -> None:
+        directory = write_figure(self.store, "doll")
+        drawn = load_figure(directory, "doll")
+        freeze(drawn)
+        (directory / "model" / "outfits.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(
+            load_version(self.store, "doll@v1"),
+            Figure("doll", directory / "v1", drawn.definition, drawn.wardrobe),
+        )
+        self.assertEqual(verify(self.store, "doll@v1"), [])
 
     def test_a_version_that_fails_verification_is_not_loaded(self) -> None:
         self.writable("layers/head.svg").write_bytes(b"<svg/>")
