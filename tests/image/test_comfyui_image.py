@@ -14,7 +14,7 @@ import yaml
 from animonio.character.images import read_png
 from tests.image.containers import image
 from tests.repository import ROOT, cache_arguments
-from tests.unit.character.drawings import png_chunk
+from tests.unit.character.samples.drawings import png_chunk
 
 MANIFEST = yaml.safe_load((ROOT / "roles" / "animonio" / "vars" / "models.yml").read_text())
 (BIREFNET,) = MANIFEST["animonio_comfyui_manifest"]["birefnet"]["files"]
