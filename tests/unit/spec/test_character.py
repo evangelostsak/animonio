@@ -3,8 +3,16 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from animonio.spec.character import Definition, Made, Manifest, ModelVersion, Point, Provenance
-from tests.unit.character.drawings import definition
+from animonio.spec.character import (
+    Definition,
+    Made,
+    Manifest,
+    ModelSource,
+    ModelVersion,
+    Point,
+    Provenance,
+)
+from tests.unit.character.samples.drawings import definition
 
 DIGEST = "0" * 64
 
@@ -158,6 +166,30 @@ class ManifestTest(unittest.TestCase):
         frozen = Manifest.model_validate(manifest())
         self.assertEqual((frozen.character, frozen.version), ("max", 2))
         self.assertEqual(set(frozen.files), {"character.yml", "layers/mouth/a.svg"})
+
+    def test_only_a_3d_character_has_a_model_with_its_release_and_scripts(self) -> None:
+        self.assertIsNone(Manifest.model_validate(manifest()).model)
+        self.assertIsNone(Manifest.model_validate(manifest(model=None)).model)
+        source = {"blender": "5.4.0 Alpha", "scripts": {"build.py": DIGEST}}
+        self.assertEqual(
+            Manifest.model_validate(manifest(model=source)).model,
+            ModelSource(blender="5.4.0 Alpha", scripts={"build.py": DIGEST}),
+        )
+        self.assertEqual(
+            errors(Manifest, manifest(model={})),
+            [("model", "blender", "missing"), ("model", "scripts", "missing")],
+        )
+        self.assertEqual(
+            errors(Manifest, manifest(model={"blender": " ", "scripts": {}})),
+            [
+                ("model", "blender", "string_pattern_mismatch"),
+                ("model", "scripts", "too_short"),
+            ],
+        )
+        self.assertEqual(
+            errors(Manifest, manifest(model=source | {"scripts": {"build.py": "0"}})),
+            [("model", "scripts", "build.py", "string_pattern_mismatch")],
+        )
 
     def test_versions_start_at_one_and_a_manifest_lists_files(self) -> None:
         self.assertEqual(
