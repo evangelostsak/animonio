@@ -6,13 +6,15 @@ from typing import Any
 from unittest import mock
 
 from animonio.character.errors import CharacterError, file_problem
+from animonio.character.figure.files import load_figure
 from animonio.character.freeze import freeze
 from animonio.character.layers import REQUIRED
 from animonio.character.load import load
 from animonio.spec.models import Project
 from animonio.stages.lipsync.rhubarb import LipSyncError
 from animonio.stages.lipsync.sync import Synced, extended_shapes, key, sync
-from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.figure.glbs import write_figure
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.generation.puppet.puppets import rig
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
 
@@ -146,6 +148,11 @@ class SyncTest(unittest.TestCase):
             ],
         )
 
+    def test_a_3d_character_is_lip_synced_with_every_extended_shape(self) -> None:
+        freeze(load_figure(write_figure(self.store, "doll"), "doll"))
+        self.assertEqual(self.sync((LINES[0],), max="doll@v1").analysed, 1)
+        self.assertEqual(self.fake.calls[-1], analysis(self.take("l01"), "GHX", "Hi, I am Max."))
+
     def test_cached_cues_need_no_rhubarb_until_their_take_changes(self) -> None:
         self.sync()
         first = self.cues()
@@ -234,6 +241,11 @@ class ExtendedShapesTest(unittest.TestCase):
                 with self.subTest(name=name):
                     write_character(store, name, definition(), layers)
                     self.assertEqual(extended_shapes(load(store, name)), shapes)
+
+    def test_a_3d_character_has_every_extended_mouth(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            figure = load_figure(write_figure(Path(directory), "doll"), "doll")
+            self.assertEqual(extended_shapes(figure), "GHX")
 
 
 class KeyTest(unittest.TestCase):
