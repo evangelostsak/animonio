@@ -1,0 +1,41 @@
+# Args:
+#   animonio_frozen_versions: the frozen versions to copy, as folders below characters/ such as dummy/v1.
+- name: Copy the frozen versions of a character
+  hosts: animonio_servers
+  gather_facts: false
+  vars_files:
+    - ../roles/animonio/vars/main.yml
+  tasks:
+    - name: Look for the characters directory of the stack
+      ansible.builtin.stat:
+        path: "{{ animonio_characters_directory }}"
+      register: animonio_characters_found
+
+    - name: Require a stack that reads characters
+      ansible.builtin.assert:
+        that:
+          - animonio_characters_found.stat.isdir is defined
+          - animonio_characters_found.stat.isdir
+        fail_msg: >-
+          {{ animonio_characters_directory }} is missing on {{ inventory_hostname }};
+          run make deploy first, which creates it and mounts it into the worker
+        quiet: true
+
+    - name: Create the folder of every frozen version
+      ansible.builtin.file:
+        path: "{{ animonio_characters_directory }}/{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ animonio_frozen_versions }}"
+
+    - name: Copy every frozen version
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../characters/{{ item }}/"
+        dest: "{{ animonio_characters_directory }}/{{ item }}/"
+        owner: root
+        group: root
+        mode: "0644"
+        directory_mode: "0755"
+      loop: "{{ animonio_frozen_versions }}"
