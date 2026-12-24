@@ -17,6 +17,7 @@ from animonio.spec.problems import Problem, SpecError, from_validation_error
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pydantic import BaseModel
 
 DEFINITION = "character.yml"
 NOT_AN_ID = "is not a character id: lowercase letters and digits joined by single hyphens"
@@ -30,14 +31,22 @@ class Character:
     layers: dict[str, Path]
     puppet: dict[str, Path]
 
+    @property
+    def files(self) -> list[Path]:
+        return [self.directory / DEFINITION, *self.layers.values(), *self.puppet.values()]
 
-def definition(path: Path) -> Definition:
+
+def document[M: BaseModel](path: Path, model: type[M]) -> M:
     try:
-        return Definition.model_validate(parse(path))
+        return model.model_validate(parse(path))
     except SpecError as error:
         raise CharacterError(located(path, error.problems)) from None
     except ValidationError as error:
         raise CharacterError(located(path, from_validation_error(error))) from None
+
+
+def definition(path: Path) -> Definition:
+    return document(path, Definition)
 
 
 def anchor_problems(character: Definition) -> list[Problem]:
