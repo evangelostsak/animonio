@@ -7,7 +7,7 @@ from typing import Any
 from PIL import Image
 
 from animonio.generation.puppet.model import MAGIC, TEXTURE_SECTION
-from tests.unit.character.drawings import EVERY_LAYER, definition, write_character
+from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 
 SIDE = 1000.0
 QUAD = [0, 1, 2, 0, 2, 3]
