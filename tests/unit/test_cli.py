@@ -20,6 +20,8 @@ from hypothesis import strategies as st
 from animonio import __version__, cli
 from animonio.character import sheet
 from animonio.character.figure import sheet as figure_sheet
+from animonio.character.figure.action import sheet as action_sheet
+from animonio.character.figure.action.files import LIBRARY, load_action
 from animonio.character.figure.files import load_figure
 from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
@@ -40,6 +42,7 @@ from animonio.stages.qa import probe
 from animonio.stages.qa.probe import ProbeError
 from animonio.stages.render.hyperframes import HyperFrames
 from animonio.stages.render.port import RenderError
+from tests.repository import ROOT
 from tests.unit.assistant.test_describe import PARTS, PROMPTS
 from tests.unit.assistant.test_describe import TEXT as ASKED
 from tests.unit.character.figure.glbs import write_figure
@@ -68,6 +71,7 @@ from tests.unit.stages.qa.fakes import video as stream
 from tests.unit.stages.render.fakes import Answer, FakeHyperFrames, progress
 from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
 
+CHARACTERS = ROOT / "characters"
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 WHISPER = "Systran/faster-whisper-tiny.en"
 RESERVED_ARGUMENTS = {"--", "--help", "--version"}
@@ -179,6 +183,7 @@ class MainTest(unittest.TestCase):
         self.assertIn(
             "character describe, build, generate, validate, review, and freeze characters", listed
         )
+        self.assertIn("action validate and review the actions of 3D characters", listed)
         self.assertIn(
             "generate run an image generation workflow on ComfyUI and download its images", listed
         )
@@ -352,6 +357,36 @@ class MainTest(unittest.TestCase):
                         f"usage: animonio character {action} [-h] --characters DIR ID "
                     )
                 )
+
+    def test_action_help_lists_both_commands_and_their_arguments(self) -> None:
+        _, actions, _ = run_main(["action", "--help"])
+        listed = words(actions)
+        self.assertTrue(listed.startswith("usage: animonio action [-h] ACTION ... "))
+        self.assertIn(
+            "validate check an action against the bones, their limits, and its own times sheet "
+            "write a row of frames from the front and one from the side",
+            listed,
+        )
+        named = "NAME an action of the library, or the path of a .yml file"
+        _, validate, _ = run_main(["action", "validate", "--help"])
+        self.assertTrue(words(validate).startswith("usage: animonio action validate [-h] NAME "))
+        self.assertIn(named, words(validate))
+        _, drawer, _ = run_main(["action", "sheet", "--help"])
+        described = words(drawer)
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio action sheet [-h] --characters DIR --character ID --output FILE "
+                "NAME "
+            )
+        )
+        for part in (
+            named,
+            "--characters DIR the directory that holds the characters",
+            "--character ID the 3D character that plays the action",
+            "--output FILE the SVG file to write",
+        ):
+            with self.subTest(part=part):
+                self.assertIn(part, described)
 
     def test_build_and_random_help_describes_their_arguments(self) -> None:
         _, actions, _ = run_main(["character", "--help"])
@@ -1576,6 +1611,88 @@ class CharacterCommandTest(unittest.TestCase):
                 code, _, stderr = run_main(["character", action, "--char", str(self.store), "max"])
                 self.assertEqual(code, 2)
                 self.assertIn("the following arguments are required: --characters", stderr)
+
+
+class ActionCommandTest(unittest.TestCase):
+    store: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.store = Path(workspace.name)
+        self.output = self.store / "sheet.svg"
+
+    def sheet(self, name: str, characters: Path, character: str) -> tuple[object, str, str]:
+        options = ("--characters", str(characters), "--character", character)
+        return run_main(["action", "sheet", *options, "--output", str(self.output), name])
+
+    def test_validate_reports_a_valid_action(self) -> None:
+        self.assertEqual(run_main(["action", "validate", "walk"]), (0, "walk: valid\n", ""))
+
+    def test_an_invalid_action_prints_every_problem_and_returns_one(self) -> None:
+        path = self.store / "nod.yml"
+        path.write_text(
+            "{loop: false, seconds: 1, contacts: [], "
+            "poses: [{at: 0, turns: {tail: {x: 5}, head: {x: 30}}}]}",
+            encoding="utf-8",
+        )
+        problems = (
+            f"{path}: poses[0].turns.tail: unknown bone\n"
+            f"{path}: poses[0].turns.head.x: 30 is beyond the limits -25 to 25\n"
+        )
+        self.assertEqual(run_main(["action", "validate", str(path)]), (1, "", problems))
+        self.assertEqual(self.sheet(str(path), CHARACTERS, "dummy"), (1, "", problems))
+
+    def test_sheet_draws_the_character_in_the_action_by_hyperframes(self) -> None:
+        capture = FakeCapture()
+        caches: list[Path] = []
+
+        def snapshot(composition: Path, times: list[float], shots: Path, cache: Path) -> list[Path]:
+            caches.append(cache)
+            return capture(composition, times, shots)
+
+        path = self.store / "stroll.yml"
+        path.write_bytes((LIBRARY / "walk.yml").read_bytes())
+        with mock.patch.object(cli, "snapshot", snapshot):
+            drawn = self.sheet(str(path), CHARACTERS, "dummy")
+        self.assertEqual(drawn, (0, "", ""))
+        figure = load_figure(CHARACTERS / "dummy", "dummy")
+        self.assertEqual(
+            self.output.read_text(encoding="utf-8"),
+            action_sheet.render(figure, "stroll", load_action("walk"), FakeCapture()),
+        )
+        composition, _, _ = capture.calls[0]
+        self.assertEqual(caches, [composition.parent / "cache" / "hyperframes"])
+
+    def test_only_a_3d_character_plays_actions(self) -> None:
+        write_character(self.store, "max", definition(), EVERY_LAYER)
+        problem = f"{self.store / 'max'}: only a 3D character plays actions\n"
+        self.assertEqual(self.sheet("walk", self.store, "max"), (1, "", problem))
+        missing = self.store / "leo" / "character.yml"
+        self.assertEqual(
+            self.sheet("walk", self.store, "leo"),
+            (1, "", f"{missing}: cannot be read: No such file or directory\n"),
+        )
+        self.assertFalse(self.output.exists())
+
+    def test_a_failure_of_hyperframes_names_the_character(self) -> None:
+        failed = "hyperframes exited with status 1: Page crashed"
+        with mock.patch.object(cli, "snapshot", side_effect=RenderError(failed)):
+            drawn = self.sheet("wave", CHARACTERS, "dummy")
+        self.assertEqual(drawn, (1, "", f"{CHARACTERS / 'dummy'}: {failed}\n"))
+        self.assertFalse(self.output.exists())
+
+    def test_every_option_is_required_and_written_out(self) -> None:
+        for argv, missing in (
+            (["action"], "ACTION"),
+            (["action", "validate"], "NAME"),
+            (["action", "sheet"], "--characters, --character, --output, NAME"),
+            (["action", "sheet", "--char", "x", "walk"], "--characters, --character, --output"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}\n", stderr)
 
 
 class RecipeCommandTest(unittest.TestCase):
