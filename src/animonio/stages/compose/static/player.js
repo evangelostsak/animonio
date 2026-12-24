@@ -34,6 +34,7 @@
 
   const puppets = new Map();
   let renderer = null;
+  let theatre = null;
 
   const segment = (axis, position) => {
     for (let index = 0; index < axis.length - 1; index += 1) {
@@ -131,6 +132,16 @@
     context.drawImage(renderer.canvas, 0, 0);
   };
 
+  const drawFigure = (entry, frame) => {
+    if (!theatre) {
+      return;
+    }
+    const { figure } = entry.node;
+    const values = (tracks) =>
+      Object.fromEntries(Object.entries(tracks).map(([name, keys]) => [name, at(keys, frame)]));
+    theatre.draw(entry.element, figure, values(figure.turns), values(figure.shapes));
+  };
+
   const picture = async (url) => {
     const image = new Image();
     image.src = url;
@@ -192,6 +203,9 @@
       if (node.puppet && opacity > 0) {
         draw(entry, frame);
       }
+      if (node.figure && opacity > 0) {
+        drawFigure(entry, frame);
+      }
       if (node.clip && opacity > 0) {
         const source = `${node.clip.folder}/${at(node.clip.frames, frame)}.webp`;
         if (entry.clip.getAttribute("src") !== source) {
@@ -203,7 +217,16 @@
     return pictures;
   };
 
-  const setup = async () => {
+  const setupFigures = async () => {
+    const figures = nodes.filter((entry) => entry.node.figure);
+    if (figures.length === 0) {
+      return;
+    }
+    const { stage } = await import("./figure.js");
+    theatre = await stage(new Set(figures.map((entry) => entry.node.figure.model)));
+  };
+
+  const setupPuppets = async () => {
     const rigged = nodes.filter((entry) => entry.node.puppet);
     if (rigged.length === 0) {
       return;
@@ -231,7 +254,13 @@
     }
     const pixel = new Uint8Array(4);
     renderer.gl.readPixels(0, 0, 1, 1, renderer.gl.RGBA, renderer.gl.UNSIGNED_BYTE, pixel);
+  };
+
+  const setup = async () => {
+    await setupPuppets();
+    await setupFigures();
     render(shown);
+    theatre?.settle();
   };
 
   window.__hf = window.__hf ?? {};
