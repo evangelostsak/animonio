@@ -22,6 +22,8 @@ from animonio.assistant.describe import describe as describe_character
 from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.figure import sheet as figure_sheet
+from animonio.character.figure.action import sheet as action_sheet
+from animonio.character.figure.action.files import load_action
 from animonio.character.figure.files import Figure
 from animonio.character.figure.kinds import load_any
 from animonio.character.freeze import freeze
@@ -421,6 +423,43 @@ def add_character_commands(commands: argparse._SubParsersAction[argparse.Argumen
     )
 
 
+def add_action_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    movement = commands.add_parser(
+        "action", help="validate and review the actions of 3D characters"
+    )
+    actions = movement.add_subparsers(dest="action", metavar="ACTION", required=True)
+    validate = strict(
+        actions.add_parser(
+            "validate", help="check an action against the bones, their limits, and its own times"
+        )
+    )
+    review = strict(
+        actions.add_parser(
+            "sheet", help="write a row of frames from the front and one from the side"
+        )
+    )
+    review.add_argument(
+        "--characters",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the directory that holds the characters",
+    )
+    review.add_argument(
+        "--character",
+        required=True,
+        metavar="ID",
+        help="the 3D character that plays the action",
+    )
+    review.add_argument(
+        "--output", type=Path, required=True, metavar="FILE", help="the SVG file to write"
+    )
+    for parser in (validate, review):
+        parser.add_argument(
+            "name", metavar="NAME", help="an action of the library, or the path of a .yml file"
+        )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="animonio", description=DESCRIPTION, allow_abbrev=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -579,6 +618,7 @@ def build_parser() -> argparse.ArgumentParser:
     reviewer.add_argument("project", type=Path, help="the project file")
     add_render_command(commands)
     add_character_commands(commands)
+    add_action_commands(commands)
     add_generate_command(commands)
     return parser
 
@@ -813,13 +853,36 @@ def recipe(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def character_sheet(found: Character | Figure, output: Path) -> int:
-    def capture(composition: Path, times: Sequence[float], shots: Path) -> list[Path]:
-        return snapshot(composition, times, shots, composition.parent / CACHE)
+def photograph(composition: Path, times: Sequence[float], shots: Path) -> list[Path]:
+    return snapshot(composition, times, shots, composition.parent / CACHE)
 
+
+def movement(arguments: argparse.Namespace) -> int:
+    name = arguments.name
+    try:
+        action = load_action(name)
+        if arguments.action == "validate":
+            sys.stdout.write(f"{name}: valid\n")
+            return 0
+        found = load_any(arguments.characters, arguments.character)
+    except CharacterError as error:
+        return character_problems(error)
+    if not isinstance(found, Figure):
+        sys.stderr.write(f"{found.directory}: only a 3D character plays actions\n")
+        return 1
+    try:
+        drawn = action_sheet.render(found, Path(name).stem, action, photograph)
+    except RenderError as error:
+        sys.stderr.write(f"{found.directory}: {error}\n")
+        return 1
+    textfile.write(arguments.output, drawn)
+    return 0
+
+
+def character_sheet(found: Character | Figure, output: Path) -> int:
     try:
         drawn = (
-            figure_sheet.render(found, capture)
+            figure_sheet.render(found, photograph)
             if isinstance(found, Figure)
             else sheet.render(found)
         )
@@ -1032,6 +1095,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "sheet": review,
     "render": produce,
     "character": character,
+    "action": movement,
     "generate": generate_images,
 }
 
