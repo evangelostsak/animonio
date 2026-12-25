@@ -5,6 +5,9 @@ from pydantic_core import PydanticCustomError
 
 ID_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 CHARACTER_REF_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$"
+# Exception: written unlike the pattern of a character, because the message of a mismatch hangs on
+# the pattern.
+ENVIRONMENT_REF_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*@v[1-9][0-9]*$"
 NAME_PATTERN = r"^\S+$"
 TEXT_PATTERN = r"\S"
 LANGUAGE_PATTERN = r"^[a-z]{2}$"
@@ -19,6 +22,7 @@ HeadAngle = Annotated[float, Field(ge=-30, le=30)]
 BodyAngle = Annotated[float, Field(ge=-10, le=10)]
 Across = Annotated[float, Field(ge=-1, le=2)]
 Depth = Annotated[float, Field(ge=-1.5, le=20)]
+Metres = Annotated[float, Field(ge=-40, le=40)]
 AfterEnd = Literal["hold", "loop"]
 NAMED = "[name]"
 PLACED = "[place]"
@@ -268,13 +272,28 @@ class Turn(Strict):
 
 class Place(Strict):
     x: Annotated[
-        Across,
-        Field(description="How far across the video it is, 0 at the left edge, 1 at the right."),
-    ]
+        Across | None,
+        Field(
+            description=(
+                "How far across the video it is before the camera moves, 0 at the left edge, 1 at "
+                "the right; set it or across, not both."
+            )
+        ),
+    ] = None
+    across: Annotated[
+        Metres | None,
+        Field(description="How far across it is, in metres to the right of the middle."),
+    ] = None
     depth: Annotated[
         Depth | None,
         Field(description="Metres behind the front line; null means the depth of the character."),
     ] = None
+
+    @model_validator(mode="after")
+    def _is_somewhere_across(self) -> Self:
+        if (self.x is None) == (self.across is None):
+            raise PydanticCustomError("x_or_across", "needs exactly one of x or across")
+        return self
 
 
 class Spot(Place):
@@ -282,8 +301,8 @@ class Spot(Place):
         Fraction | None,
         Field(
             description=(
-                "How far down the video it is, 0 at the top edge, 1 at the bottom; null means "
-                "the height of the character's eyes."
+                "How far down the video it is before the camera moves, 0 at the top edge, 1 at "
+                "the bottom; null means the height of the character's eyes."
             )
         ),
     ] = None
@@ -293,9 +312,10 @@ def named_or_placed(value: object) -> str:
     return PLACED if isinstance(value, dict | Place) else NAMED
 
 
-Face = Annotated[
+Named = Annotated[
     Annotated[Id, Tag(NAMED)] | Annotated[Place, Tag(PLACED)], Discriminator(named_or_placed)
 ]
+Face = Named
 Look = Annotated[
     Annotated[Id, Tag(NAMED)] | Annotated[Spot, Tag(PLACED)], Discriminator(named_or_placed)
 ]
@@ -314,15 +334,21 @@ class Act(Strict):
         ),
     ] = None
     go: Annotated[
-        Place | None,
-        Field(description="Place that the character goes to; it walks unless action is run."),
+        Named | None,
+        Field(
+            description=(
+                "Place that the character goes to, or the name of a place of the environment; it "
+                "walks unless action is run."
+            )
+        ),
     ] = None
     face: Annotated[
         Face | None,
         Field(
             description=(
                 "Where the body turns: viewer, left, half-left, half-right, right, away, the name "
-                "of an element, or a place; with go, once it is there."
+                "of an element or of a place or thing of the environment, or a place; with go, "
+                "once it is there."
             )
         ),
     ] = None
@@ -330,8 +356,8 @@ class Act(Strict):
         Look | None,
         Field(
             description=(
-                "Where the head and the eyes turn: ahead, viewer, the name of an element, or a "
-                "place."
+                "Where the head and the eyes turn: ahead, viewer, the name of an element or of a "
+                "place or thing of the environment, or a place."
             )
         ),
     ] = None
@@ -359,15 +385,32 @@ class CharacterElement(Placement):
         Across,
         Field(
             description=(
-                "Horizontal centre of the character, 0 at the left edge, 1 at the right; beyond "
-                "them it is outside the video."
+                "Horizontal centre of the character before the camera moves, 0 at the left edge, 1 "
+                "at the right; beyond them it is outside the video."
             )
         ),
     ] = 0.5
+    across: Annotated[
+        Metres | None,
+        Field(
+            description=(
+                "Metres that a 3D character stands to the right of the middle; null means x."
+            )
+        ),
+    ] = None
     depth: Annotated[
         Depth,
         Field(description="Metres that a 3D character stands behind the front line."),
     ] = 0.0
+    place: Annotated[
+        Id | None,
+        Field(
+            description=(
+                "Place of the environment where a 3D character stands; null means x or across, "
+                "and depth."
+            )
+        ),
+    ] = None
     type: Annotated[Literal["character"], Field(description="Always character.")]
     character: Annotated[Id, Field(description="Id of the character.")]
     acts: Annotated[
@@ -396,6 +439,17 @@ class CharacterElement(Placement):
             )
         ),
     ] = {}
+
+    @model_validator(mode="after")
+    def _stands_in_one_place(self) -> Self:
+        across, x, depth = (
+            type(self).model_fields[name].default for name in ("across", "x", "depth")
+        )
+        if self.across is not None and self.x != x:
+            raise PydanticCustomError("x_or_across", "needs x or across, not both")
+        if self.place is not None and (self.across, self.x, self.depth) != (across, x, depth):
+            raise PydanticCustomError("one_place", "needs place, or x or across and depth")
+        return self
 
 
 class ImageElement(Placement):
@@ -450,15 +504,71 @@ class Line(Strict):
         return self
 
 
+class Shot(Strict):
+    line: Annotated[
+        Id | None,
+        Field(description="Scene line from whose start it counts; null means the scene start."),
+    ] = None
+    after: Annotated[Seconds, Field(description="Seconds from there until it starts.")] = 0.0
+    frame: Annotated[
+        Literal["wide", "medium", "close"] | None,
+        Field(
+            description=(
+                "How much of its characters it shows: wide from the hair to the feet, medium from "
+                "the hair to the hips, close from the hair to the chest; null keeps the frame of "
+                "the shot before, and wide for the first."
+            )
+        ),
+    ] = None
+    show: Annotated[
+        list[Id],
+        Field(
+            description=(
+                "What it shows: names of 3D characters, and of places and things of the "
+                "environment; empty keeps those of the shot before, and every 3D character for "
+                "the first."
+            )
+        ),
+    ] = []
+    follow: Annotated[
+        bool, Field(description="Whether the camera moves along with what it shows.")
+    ] = False
+    seconds: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=60,
+            description="Seconds that the camera takes to get there; 0 cuts to it.",
+        ),
+    ] = 1.5
+
+
 class Scene(Strict):
     id: Annotated[Id, Field(description="Scene id, unique in the project.")]
+    environment: Annotated[
+        Annotated[str, Field(pattern=ENVIRONMENT_REF_PATTERN)] | None,
+        Field(
+            description=(
+                "Frozen environment version around the scene, such as forest@v2; null means none."
+            )
+        ),
+    ] = None
+    camera: Annotated[
+        list[Shot],
+        Field(
+            description=(
+                "What the camera does in the environment, in any order; it stands still before "
+                "the first shot."
+            )
+        ),
+    ] = []
     background: Annotated[
         Id | None,
         Field(description="Id of the image asset behind the scene; null means no image."),
     ] = None
     background_video: Annotated[
         Clip | None,
-        Field(description="Clip behind the scene; set it or background, not both."),
+        Field(description="Clip behind the scene; set it, background, or environment, only one."),
     ] = None
     min_duration: Annotated[
         Seconds,
@@ -477,10 +587,18 @@ class Scene(Strict):
 
     @model_validator(mode="after")
     def _has_one_background(self) -> Self:
-        if self.background is not None and self.background_video is not None:
+        behind = (self.environment, self.background, self.background_video)
+        if sum(one is not None for one in behind) > 1:
             raise PydanticCustomError(
-                "one_background", "needs background or background_video, not both"
+                "one_background",
+                "needs at most one of environment, background, and background_video",
             )
+        return self
+
+    @model_validator(mode="after")
+    def _moves_the_camera_in_an_environment(self) -> Self:
+        if self.camera and self.environment is None:
+            raise PydanticCustomError("camera", "needs an environment for its camera")
         return self
 
 
