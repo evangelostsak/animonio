@@ -23,7 +23,7 @@ class ComposeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             directory = inside.work / COMPOSITION
             self.assertEqual(result.stdout, f"{directory}: 80 frames at 10 fps\n")
-            compose(project, outside.source, outside.characters, outside.work, TOOLS)
+            compose(project, outside.source, outside.stores, outside.work, TOOLS)
             for name in ("index.html", "player.js", "fonts/noto-sans-regular.ttf"):
                 with self.subTest(name=name):
                     self.assertEqual(
