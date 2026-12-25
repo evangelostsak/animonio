@@ -74,7 +74,7 @@ class RendererContract(unittest.TestCase):
         cls.studio = Studio()
         work = cls.studio.work
         project = cls.studio.project(document())
-        compose(project, cls.studio.source, cls.studio.characters, work, TOOLS)
+        compose(project, cls.studio.source, cls.studio.stores, work, TOOLS)
         cls.probed, cls.digests, cls.reports = {}, {}, {}
         for workers in (1, 2):
             video = work / f"video-{workers}.mp4"
