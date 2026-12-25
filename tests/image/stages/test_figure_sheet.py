@@ -26,9 +26,7 @@ from tests.repository import ROOT
 from tests.unit.character.figure.action.bodies import Array, Build
 
 SVG = "{http://www.w3.org/2000/svg}"
-CANVAS = re.compile(
-    r'<canvas [^>]*width="(\d+)" height="(\d+)" style="left: ([\d.]+)px; top: ([\d.]+)px;'
-)
+CANVAS = re.compile(r'<canvas [^>]*style="left: ([\d.]+)px; top: ([\d.]+)px;')
 EMPTY = "#eef3f5"
 WOODEN = 15
 SOLE = 6
@@ -51,8 +49,9 @@ def cut(body: Body, page: Page, number: int, part: ET.Element) -> list[Image.Ima
     data = "" if picture is None else picture.attrib["href"].partition(",")[2]
     with Image.open(io.BytesIO(base64.b64decode(data))) as image:
         whole = image.convert("RGB")
-    markup, _ = sheet.drawn(body, number, page, Video(1, *whole.size))
-    places = [[float(value) for value in found] for found in CANVAS.findall(markup)]
+    markup, nodes = sheet.drawn(body, number, page, Video(1, *whole.size))
+    middles = [[float(value) for value in found] for found in CANVAS.findall(markup)]
+    sizes = [node["stage"]["size"] for node in nodes if isinstance(node, dict) and "stage" in node]
     return [
         whole.crop(
             (
@@ -62,7 +61,7 @@ def cut(body: Body, page: Page, number: int, part: ET.Element) -> list[Image.Ima
                 round(y + height / 2),
             )
         )
-        for width, height, x, y in places
+        for (x, y), (width, height) in zip(middles, sizes, strict=True)
     ]
 
 
