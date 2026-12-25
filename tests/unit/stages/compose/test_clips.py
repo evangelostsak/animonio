@@ -5,13 +5,24 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from animonio.character.errors import file_problem
+from animonio.environment.load import load_world
 from animonio.spec.models import Project
 from animonio.spec.problems import Problem
 from animonio.stages.audio.ffmpeg import FFmpegError
-from animonio.stages.compose.clips import Cut, Tools, codec, extract, problems, used
+from animonio.stages.compose.clips import (
+    Cut,
+    Tools,
+    codec,
+    extract,
+    footage_problems,
+    problems,
+    used,
+)
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.qa.probe import ProbeError
-from tests.unit.documents import with_scene
+from tests.unit.environment.worlds import write_world
+from tests.unit.pipeline.documents import with_scene
 from tests.unit.stages.fakes import FakeClips, picture
 
 
@@ -86,6 +97,25 @@ class ProblemsTest(unittest.TestCase):
         self.assertEqual(fake.probed, [])
 
 
+class FootageProblemsTest(unittest.TestCase):
+    def test_every_clip_of_an_environment_has_to_be_a_readable_video(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            write_world(Path(directory), "meadow")
+            world = load_world(Path(directory), "meadow")
+        brook, mill = world.clips["brook"].source, world.clips["mill"].source
+        fake = FakeClips({"brook.mp4": "h264", "mill-%d.png": "png"})
+        self.assertEqual(footage_problems(world, fake.ffprobe), [])
+        self.assertEqual([call[-1] for call in fake.probed], [str(brook), str(mill)])
+        broken = "ffprobe exited with status 1: brook.mp4: Invalid data found"
+        self.assertEqual(
+            footage_problems(world, FakeClips({"mill-%d.png": None}).ffprobe),
+            [
+                file_problem(brook, f"is no readable video: {broken}"),
+                file_problem(mill, "holds no video"),
+            ],
+        )
+
+
 class ExtractTest(unittest.TestCase):
     target: Path
 
@@ -117,6 +147,12 @@ class ExtractTest(unittest.TestCase):
             [path.read_bytes() for path in pictures],
             [picture(Path("forest.mp4"), number) for number in range(1, 13)],
         )
+
+    def test_numbered_pictures_are_read_at_their_own_rate(self) -> None:
+        fake = FakeClips({"mill-%d.png": "png"})
+        cut = Cut("mill", Path("clips/mill/mill-%d.png"), 30, 12, 12.5)
+        extract(fake.tools(), cut, self.target)
+        self.assertEqual(fake.cut[0][:4], ["-framerate", "12.5", "-i", "clips/mill/mill-%d.png"])
 
     def test_a_shorter_clip_gives_fewer_pictures(self) -> None:
         fake = FakeClips({"forest.mp4": "h264"}, frames=1)
