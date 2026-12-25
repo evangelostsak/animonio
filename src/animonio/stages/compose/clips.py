@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ValidationError
 
+from animonio.character.errors import file_problem
 from animonio.spec.models import Clip
 from animonio.spec.problems import Problem
 from animonio.stages.audio.ffmpeg import FFmpegError
@@ -14,6 +15,8 @@ from animonio.stages.qa.probe import EXECUTABLE, ProbeError
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from animonio.character.errors import FileProblem
+    from animonio.environment.load import World
     from animonio.spec.models import Project
     from animonio.stages.audio.ffmpeg import FFmpeg
     from animonio.stages.qa.probe import FFprobe
@@ -48,12 +51,14 @@ class Cut:
     file: the video file.
     fps: the frame rate to bring the clip to.
     frames: how many frames to take from its start, at that frame rate.
+    rate: the frame rate of the clip when its file is a pattern of numbered pictures.
     """
 
     name: str
     file: Path
     fps: int
     frames: int
+    rate: float | None = None
 
 
 def used(project: Project) -> list[str]:
@@ -98,6 +103,20 @@ def problems(project: Project, directory: Path, ffprobe: FFprobe) -> list[Proble
     return found
 
 
+def footage_problems(world: World, ffprobe: FFprobe) -> list[FileProblem]:
+    """Returns one problem for every clip of an environment that is unreadable or no video."""
+    found: list[FileProblem] = []
+    for clip in world.clips.values():
+        try:
+            readable = codec(ffprobe, clip.source) is not None
+        except ProbeError as error:
+            found.append(file_problem(clip.source, f"is no readable video: {error}"))
+            continue
+        if not readable:
+            found.append(file_problem(clip.source, "holds no video"))
+    return found
+
+
 def extract(tools: Tools, cut: Cut, target: Path) -> list[Path]:
     """Args:
     tools: runs FFmpeg and ffprobe.
@@ -120,6 +139,7 @@ def extract(tools: Tools, cut: Cut, target: Path) -> list[Path]:
         tools.ffmpeg(
             [
                 *DECODERS.get(name, ()),
+                *(() if cut.rate is None else ("-framerate", str(cut.rate))),
                 *("-i", str(cut.file), "-map", f"0:{VIDEO}"),
                 # Exception: round=up shows a clip frame from the first video frame at or after its
                 # time, so every video frame gets the picture the clip shows at that instant.
