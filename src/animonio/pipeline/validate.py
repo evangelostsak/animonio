@@ -7,7 +7,7 @@ from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
 from animonio.stages.captions.build import transcriber
 from animonio.stages.compose import clips
-from animonio.stages.compose.acting import casting
+from animonio.stages.compose.acting import rehearse
 from animonio.stages.speech.speak import engine_problems
 
 if TYPE_CHECKING:
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from animonio.spec.engines import Engines
     from animonio.spec.models import Project
     from animonio.spec.problems import Problem
+    from animonio.stages.compose.inputs import Stores
     from animonio.stages.qa.probe import FFprobe
 
 
@@ -43,14 +44,14 @@ def located(path: Path, problems: Sequence[Problem]) -> InvalidError:
 def validate(
     project_file: Path,
     engines_file: Path,
-    characters: Path,
+    stores: Stores,
     ffprobe: FFprobe,
     ffmpeg_version: Callable[[], str],
 ) -> Validated:
     """Args:
     project_file: the project file to load and check.
     engines_file: the engines file whose engines speak and transcribe the lines.
-    characters: the directory that holds the frozen character versions the project names.
+    stores: the directories that hold the frozen characters and environments the project names.
     ffprobe: runs ffprobe on every clip the project shows.
     ffmpeg_version: asks the installed FFmpeg for its version.
 
@@ -74,10 +75,10 @@ def validate(
         transcriber(engines)
     except SpecError as error:
         raise located(engines_file, error.problems) from None
-    unfrozen = casting.unfrozen(project, characters)
+    unfrozen = rehearse.unfrozen(project, stores)
     if unfrozen:
         raise InvalidError([str(problem) for problem in unfrozen])
-    wrong = casting.problems(project, casting.cast(project, characters))
+    wrong = rehearse.problems(project, stores)
     if wrong:
         raise located(project_file, wrong)
     return Validated(project, engines, ffmpeg_version())
