@@ -65,6 +65,7 @@ ignore = [
 "tests/**" = ["PLR2004"]
 # Exception: pydantic copies mutable field defaults per instance, but ruff only recognises a model whose BaseModel base is imported in the same file.
 "src/animonio/character/figure/action/definition.py" = ["RUF012"]
+"src/animonio/environment/definition.py" = ["RUF012"]
 "src/animonio/spec/character.py" = ["RUF012"]
 "src/animonio/spec/generation.py" = ["RUF012"]
 "src/animonio/spec/recipe.py" = ["RUF012"]
