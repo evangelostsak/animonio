@@ -57,8 +57,8 @@ from tests.unit.generation.puppet.rigging import FakeRigger, layered, write_brie
 from tests.unit.generation.test_studio import WORKFLOWS
 from tests.unit.spec.test_generation import brief
 from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
-from tests.unit.stages.compose.fakes import FakeClips
 from tests.unit.stages.compose.studio import TIMELINE, Studio, document
+from tests.unit.stages.fakes import FakeClips
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
 from tests.unit.stages.qa.fakes import (
     FakeCapture,
@@ -221,8 +221,12 @@ class MainTest(unittest.TestCase):
     def test_command_help_describes_its_arguments(self) -> None:
         _, validate, _ = run_main(["validate", "--help"])
         _, schema, _ = run_main(["schema", "--help"])
-        self.assertTrue(words(validate).startswith("usage: animonio validate [-h] project "))
-        self.assertIn("project the project file", words(validate))
+        described = words(validate)
+        self.assertTrue(
+            described.startswith("usage: animonio validate [-h] --characters DIR project ")
+        )
+        self.assertIn("project the project file", described)
+        self.assertIn("--characters DIR the directory that holds the characters", described)
         self.assertTrue(words(schema).startswith("usage: animonio schema [-h] --output OUTPUT "))
         self.assertIn("--output OUTPUT the schema file to write", words(schema))
         _, speak, _ = run_main(["speak", "--help"])
@@ -568,14 +572,43 @@ class ValidateTest(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def validate(self, path: Path) -> tuple[object, str, str]:
+        return run_main(["validate", "--characters", str(self.directory), str(path)])
+
     def test_a_valid_project_is_reported_valid(self) -> None:
         path = self.project(VALID)
-        code, stdout, stderr = run_main(["validate", str(path)])
-        self.assertEqual((code, stdout, stderr), (0, f"{path}: valid\n", ""))
+        self.assertEqual(self.validate(path), (0, f"{path}: valid\n", ""))
+
+    def test_characters_are_checked_after_they_are_known_to_be_frozen(self) -> None:
+        directory = write_figure(self.directory, "doll")
+        shown = "{type: character, character: ann, acts: [{action: dance}, {expression: odd}]}"
+        path = self.project(
+            f"{VALID}    elements: [{shown}]\n"
+            "characters: {ann: {ref: doll@v1, voice: narrator}}\n"
+        )
+        missing = f"{directory / 'v1'}: is missing, so doll@v1 is not frozen\n"
+        self.assertEqual(self.validate(path), (1, "", missing))
+        run_main(["character", "freeze", "--characters", str(self.directory), "doll"])
+        actions = "celebrate, idle, jump, point, run, sit, walk, wave"
+        feelings = "afraid, determined, happy, neutral, sad, surprised"
+        act = f"{path}: scenes[0].elements[0].acts"
+        self.assertEqual(
+            self.validate(path),
+            (
+                1,
+                "",
+                (
+                    f"{act}[0].action: unknown action 'dance', expected one of: {actions}\n"
+                    f"{act}[1].expression: unknown expression 'odd', expected one of: {feelings}\n"
+                ),
+            ),
+        )
+        self.project(path.read_text("utf-8").replace("dance", "wave").replace("odd", "sad"))
+        self.assertEqual(self.validate(path), (0, f"{path}: valid\n", ""))
 
     def test_an_invalid_project_prints_its_problem_and_returns_one(self) -> None:
         path = self.project(VALID.replace("fps: 30", "fps: 0"))
-        code, stdout, stderr = run_main(["validate", str(path)])
+        code, stdout, stderr = self.validate(path)
         self.assertEqual((code, stdout), (1, ""))
         self.assertEqual(
             stderr, f"{path}: format.fps: Input should be greater than or equal to 1\n"
@@ -584,7 +617,7 @@ class ValidateTest(unittest.TestCase):
     def test_every_problem_is_printed_on_its_own_line(self) -> None:
         document = VALID.replace("voice: narrator, text", "voice: host, text")
         path = self.project(document + "  - id: intro\n    min_duration: 1\n")
-        _, _, stderr = run_main(["validate", str(path)])
+        _, _, stderr = self.validate(path)
         self.assertEqual(
             [line.removeprefix(f"{path}: ") for line in stderr.splitlines()],
             [
@@ -596,7 +629,7 @@ class ValidateTest(unittest.TestCase):
 
     def test_a_missing_project_file_is_reported(self) -> None:
         path = self.directory / "missing.yml"
-        code, _, stderr = run_main(["validate", str(path)])
+        code, _, stderr = self.validate(path)
         self.assertEqual(
             (code, stderr), (1, f"{path}: cannot be read: No such file or directory\n")
         )
@@ -610,17 +643,23 @@ class ValidateTest(unittest.TestCase):
         fake = FakeClips({"forest.mp4": None})
         with mock.patch.object(probe, "run", fake.ffprobe):
             self.assertEqual(
-                run_main(["validate", str(path)]),
+                self.validate(path),
                 (1, "", f"{path}: assets.forest: 'forest.mp4' holds no video\n"),
             )
             fake.codecs["forest.mp4"] = "h264"
-            self.assertEqual(run_main(["validate", str(path)]), (0, f"{path}: valid\n", ""))
+            self.assertEqual(self.validate(path), (0, f"{path}: valid\n", ""))
         self.assertEqual(fake.probed[0][-1], str(self.directory / "forest.mp4"))
 
-    def test_validate_needs_a_project(self) -> None:
-        code, _, stderr = run_main(["validate"])
-        self.assertEqual(code, 2)
-        self.assertIn("the following arguments are required: project", stderr)
+    def test_validate_needs_the_characters_and_a_project_and_rejects_abbreviations(self) -> None:
+        for argv, missing in (
+            (["validate"], "--characters, project"),
+            (["validate", "--chars", "x"], "--characters"),
+            (["validate", "--characters", "x"], "project"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}\n", stderr)
 
 
 class SchemaCommandTest(unittest.TestCase):
