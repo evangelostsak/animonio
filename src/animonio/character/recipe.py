@@ -14,10 +14,9 @@ from animonio.character.layers import EXTENDED_MOUTHS, LAYERS, REQUIRED
 from animonio.character.load import DEFINITION, NOT_AN_ID, load
 from animonio.character.parts import HAIR, OUTFIT, SKIN, SVG, library, read_part, styles
 from animonio.spec.character import Definition
-from animonio.spec.checks import unknown
 from animonio.spec.load import parse
 from animonio.spec.models import ID_PATTERN
-from animonio.spec.problems import Problem, SpecError, from_validation_error
+from animonio.spec.problems import Problem, SpecError, from_validation_error, unknown
 from animonio.spec.recipe import Garment, Hair, Recipe
 
 if TYPE_CHECKING:
