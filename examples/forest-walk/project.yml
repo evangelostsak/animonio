@@ -1,0 +1,57 @@
+format: {width: 1280, height: 720, fps: 25}
+seed: 11
+voices:
+  host: {engine: speech, model: kokoro, voice: am_puck}
+  guest: {engine: speech, model: kokoro, voice: af_heart}
+characters:
+  plain: {ref: dummy@v1, voice: host}
+  winter: {ref: dummy@v1, voice: guest, outfit: winter}
+captions: {burn_in: true}
+scenes:
+  - id: arrive
+    environment: forest@v1
+    min_duration: 6
+    camera:
+      - {frame: wide, show: [plain], follow: true}
+      - {line: arrive-2, frame: medium, show: [plain, winter], seconds: 2}
+    elements:
+      - type: character
+        character: plain
+        place: gate
+        acts:
+          - {go: clearing, face: right, look: winter}
+          - {line: arrive-2, look: winter, expression: happy}
+      - type: character
+        character: winter
+        place: bend
+        acts:
+          - {face: left, look: plain}
+          - {after: 1, action: wave, hands: {right: open}}
+          - {line: arrive-2, go: {across: 0.75, depth: 0.4}, face: left}
+      - {type: text, text: "The forest path", x: 0.2, y: 0.1}
+    lines:
+      - {id: arrive-1, speaker: plain, text: "I did not know that this path went so far.", hold: 0.4}
+      - {id: arrive-2, speaker: winter, text: "Wait until you see the old tree.", hold: 0.6}
+  - id: look
+    environment: forest@v1
+    camera:
+      - {frame: close, show: [winter]}
+      - {line: look-2, frame: close, show: [plain], seconds: 0}
+      - {line: look-2, after: 1.2, frame: wide, show: [old-tree, plain, winter], seconds: 1.6}
+    elements:
+      - type: character
+        character: plain
+        place: clearing
+        acts:
+          - {face: half-right, look: winter}
+          - {line: look-2, face: away, look: old-tree, expression: surprised}
+      - type: character
+        character: winter
+        across: 0.75
+        depth: 0.4
+        acts:
+          - {face: half-left, look: plain}
+          - {line: look-1, after: 0.6, look: old-tree, action: point, hands: {right: pointing}}
+    lines:
+      - {id: look-1, speaker: winter, text: "There it is, right behind you."}
+      - {id: look-2, speaker: plain, text: "Oh, it is much taller than the others.", hold: 1.2}
