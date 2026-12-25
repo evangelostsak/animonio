@@ -18,9 +18,9 @@ def errors(**fields: object) -> list[tuple[object, ...]]:
 
 
 class ActionTest(unittest.TestCase):
-    def test_an_action_stays_in_place_and_is_not_mirrored_until_it_says_so(self) -> None:
+    def test_an_action_goes_nowhere_and_is_neither_mirrored_nor_kept_until_it_says_so(self) -> None:
         action = Action.model_validate(ACTION)
-        self.assertEqual((action.mirrored, action.speed), (False, 0))
+        self.assertEqual((action.mirrored, action.stays, action.speed), (False, False, 0))
         self.assertEqual(action.poses, [Pose(at=0, hips=None, hands={}, turns={})])
 
     def test_a_mirrored_action_lasts_twice_as_long(self) -> None:

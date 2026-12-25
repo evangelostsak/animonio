@@ -6,8 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from animonio import textfile
-from animonio.spec.checks import unknown
-from animonio.spec.problems import Problem, SpecError
+from animonio.spec.problems import Problem, SpecError, unknown
 from animonio.stages.captions import cues
 from animonio.stages.captions.align import Word, align
 from animonio.stages.speech.client import SpeechError, heard, transcribe

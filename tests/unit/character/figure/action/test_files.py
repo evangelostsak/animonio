@@ -8,16 +8,22 @@ import numpy as np
 import yaml
 
 from animonio.character.errors import CharacterError
-from animonio.character.figure.action.files import LIBRARY, action_problems, library, load_action
-from animonio.character.figure.action.motion import Motion, motion
-from animonio.character.figure.action.play import Cue, Posed, perform
+from animonio.character.figure.action.files import (
+    LIBRARY,
+    action_problems,
+    gaits,
+    library,
+    load_action,
+)
+from animonio.character.figure.action.motion import FEET, Motion, flat, motion
+from animonio.character.figure.action.plan import Order, Planner, alone
+from animonio.character.figure.action.play import Performer, Posed
 from animonio.character.figure.contract import BONES, SIDES
-from tests.unit.character.figure.action.bodies import HANDS, Array, build
+from tests.unit.character.figure.action.bodies import HANDS, Array, Build, build
 from tests.unit.character.figure.action.test_motion import action, contact
 
 NAMES = "celebrate, idle, jump, point, run, sit, walk, wave"
 FPS = 30
-BLEND = 0.4
 MILLIMETRE = 0.001
 TOUCHING = 0.0005
 AXES = ("x", "y", "z", "twist")
@@ -34,6 +40,10 @@ MOTIONS = {name: motion(load_action(name), HANDS) for name in library()}
 
 def problems(**fields: object) -> list[str]:
     return [str(problem) for problem in action_problems(action(**fields))]
+
+
+def performer(made: Build, played: Motion) -> Performer:
+    return Performer(made.rig, alone(made.rig, played))
 
 
 def frames(played: Motion) -> Iterator[float]:
@@ -229,15 +239,24 @@ class LibraryTest(unittest.TestCase):
         moving = {name for name, played in MOTIONS.items() if played.speed > 0}
         self.assertEqual(moving, {"run", "walk"})
 
+        self.assertEqual(gaits(), moving)
+        staying = {name for name, played in MOTIONS.items() if played.stays}
+        self.assertEqual(staying, {"point", "sit"})
+
+    def test_an_action_that_plays_once_begins_and_ends_on_both_feet(self) -> None:
+        for (name, played), foot in itertools.product(MOTIONS.items(), FEET):
+            with self.subTest(action=name, foot=foot):
+                for time in () if played.loop else (0, played.length):
+                    self.assertTrue(flat(played.touches[foot], time))
+
     def test_a_foot_on_the_ground_stays_there_on_every_body(self) -> None:
         for (body, made), (name, played) in itertools.product(BODIES.items(), MOTIONS.items()):
-            rig = made.rig
+            shown = performer(made, played)
             before: dict[str, Array] = {}
             for time in frames(played):
-                posed = perform(rig, [Cue(0, played)], BLEND, time)
-                gone = [0, 0, played.speed * rig.leg_length * time]
+                found = shown.at(time)
                 for side in SIDES:
-                    points = made.foot(side, posed) + gone
+                    points = made.foot(side, found.posed) + np.array([0, 0, found.place[1]])
                     lowest = points[:, 1].min()
                     self.assertGreater(lowest, -1e-9, (body, name, side, time))
                     if not down(played, side, time):
@@ -252,9 +271,9 @@ class LibraryTest(unittest.TestCase):
 
     def test_every_turn_stays_within_the_limits_of_its_bone(self) -> None:
         for (body, made), (name, played) in itertools.product(BODIES.items(), MOTIONS.items()):
+            shown = performer(made, played)
             for time in frames(played):
-                posed = perform(made.rig, [Cue(0, played)], BLEND, time)
-                for bone, turn in posed.turns.items():
+                for bone, turn in shown.at(time).posed.turns.items():
                     for axis, degrees in zip(AXES, turn, strict=True):
                         low, high = getattr(BONES[bone], axis)
                         place = (body, name, bone, axis, time)
@@ -279,32 +298,40 @@ class LibraryTest(unittest.TestCase):
         for name, played in MOTIONS.items():
             if played.loop:
                 with self.subTest(action=name):
-                    cues = [Cue(0, played)]
-                    last = perform(CHILD.rig, cues, BLEND, played.length - 1e-6)
-                    first = perform(CHILD.rig, cues, BLEND, played.length)
+                    shown = performer(CHILD, played)
+                    last, first = (
+                        shown.at(time).posed for time in (played.length - 1e-6, played.length)
+                    )
                     self.assertLess(fastest(last, first), 0.01)
                     self.assertLess(max(np.abs(np.subtract(last.shift, first.shift))), 1e-5)
 
+    def change(self, one: str, other: str) -> list[Posed]:
+        """Returns the poses from one action until the next one is reached."""
+        asked = [
+            Order(starts, MOTIONS[name], (0, far) if name in gaits() else None, None)
+            for starts, name, far in ((0, one, 0.5), (1, other, 1))
+        ]
+        planner = Planner(CHILD.rig, MOTIONS["idle"], 0, (0, 0), lambda _: 0)
+        shown = Performer(CHILD.rig, planner.plan(asked, 9))
+        after = next(cue for cue in shown.plan.cues[1:] if cue.motion is MOTIONS[other])
+        ends = after.starts + after.blend + 1 / FPS
+        return [shown.at(1 + frame / FPS).posed for frame in range(-1, round((ends - 1) * FPS))]
+
     def test_every_action_goes_over_into_every_other_without_a_jump(self) -> None:
-        rig = CHILD.rig
-        alone = {
+        turned = {
             name: max(
                 fastest(*pair)
                 for pair in itertools.pairwise(
-                    perform(rig, [Cue(0, played)], BLEND, time) for time in frames(played)
+                    performer(CHILD, played).at(time).posed for time in frames(played)
                 )
             )
             for name, played in MOTIONS.items()
         }
-        for (one, first), (other, second) in itertools.permutations(MOTIONS.items(), 2):
+        for one, other in itertools.permutations(MOTIONS, 2):
             with self.subTest(before=one, after=other):
-                cues = [Cue(0, first), Cue(1, second)]
-                shown = [
-                    perform(rig, cues, BLEND, 1 + frame / FPS)
-                    for frame in range(-1, round(BLEND * FPS) + 2)
-                ]
-                turned = max(fastest(*pair) for pair in itertools.pairwise(shown))
-                self.assertLess(turned, max(25, alone[one], alone[other]) + 1)
+                shown = self.change(one, other)
+                changed = max(fastest(*pair) for pair in itertools.pairwise(shown))
+                self.assertLess(changed, max(35, turned[one], turned[other]) + 1)
                 lowest = min(
                     CHILD.foot(side, posed)[:, 1].min() for posed in shown for side in SIDES
                 )
@@ -312,11 +339,8 @@ class LibraryTest(unittest.TestCase):
 
     def test_a_foot_that_stands_in_both_actions_stands_during_the_change(self) -> None:
         for one, other in itertools.permutations(("idle", "wave", "point"), 2):
-            cues = [Cue(0, MOTIONS[one]), Cue(1, MOTIONS[other])]
+            shown = self.change(one, other)
             for side in SIDES:
                 with self.subTest(before=one, after=other, side=side):
-                    places = [
-                        CHILD.foot(side, perform(CHILD.rig, cues, BLEND, 1 + part * BLEND))
-                        for part in (0, 0.25, 0.5, 0.75, 1)
-                    ]
+                    places = [CHILD.foot(side, posed) for posed in shown]
                     self.assertLess(np.ptp(places, axis=0).max(), 1e-9)

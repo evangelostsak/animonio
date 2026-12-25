@@ -49,6 +49,7 @@ from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.audio.mix import MixError, describe, mix
 from animonio.stages.captions.build import build
 from animonio.stages.compose import clips
+from animonio.stages.compose.acting import casting
 from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.lipsync.rhubarb import LipSyncError
@@ -464,8 +465,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="animonio", description=DESCRIPTION, allow_abbrev=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
-    validate = commands.add_parser(
-        "validate", help="check a project file and report every error with its path"
+    validate = strict(
+        commands.add_parser(
+            "validate", help="check a project file and report every error with its path"
+        )
+    )
+    validate.add_argument(
+        "--characters",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help="the directory that holds the characters",
     )
     validate.add_argument("project", type=Path, help="the project file")
     export = strict(
@@ -637,6 +647,12 @@ def validate(arguments: argparse.Namespace) -> int:
     unreadable = clips.problems(loaded, project.parent, probe.run)
     if unreadable:
         return report(project, SpecError(unreadable))
+    unfrozen = casting.unfrozen(loaded, arguments.characters)
+    if unfrozen:
+        return character_problems(CharacterError(unfrozen))
+    wrong = casting.problems(loaded, casting.cast(loaded, arguments.characters))
+    if wrong:
+        return report(project, SpecError(wrong))
     sys.stdout.write(f"{project}: valid\n")
     return 0
 

@@ -59,6 +59,10 @@ class Action(Strict):
     loop: Annotated[
         bool, Field(description="Whether it starts again instead of holding its last pose.")
     ]
+    stays: Annotated[
+        bool,
+        Field(description="Whether it keeps its last pose in a scene instead of going to idle."),
+    ] = False
     mirrored: Annotated[
         bool,
         Field(description="Whether a second half repeats the poses with left and right swapped."),

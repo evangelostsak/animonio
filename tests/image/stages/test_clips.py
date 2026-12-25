@@ -174,14 +174,15 @@ class ClipTest(unittest.TestCase):
 
     def test_validate_names_every_clip_that_is_missing_unreadable_or_no_video(self) -> None:
         project = self.root / "clips.yml"
-        valid = animonio(self.root, "validate", str(project))
+        command = ("validate", "--characters", str(self.root))
+        valid = animonio(self.root, *command, str(project))
         self.assertEqual((valid.returncode, valid.stdout), (0, f"{project}: valid\n"))
         (self.root / "torn.mp4").write_bytes((self.root / "forest.mp4").read_bytes()[:900])
         broken = {**PROJECT, "assets": {**PROJECT["assets"], "forest": "torn.mp4"}}
         broken["assets"]["sparks"] = "music.mp3"
         path = self.root / "broken.yml"
         path.write_text(yaml.safe_dump(broken), encoding="utf-8")
-        result = animonio(self.root, "validate", str(path))
+        result = animonio(self.root, *command, str(path))
         torn, song = result.stderr.splitlines()
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         reason = f"ffprobe exited with status 1: {self.root / 'torn.mp4'}: Invalid data found"
@@ -193,6 +194,6 @@ class ClipTest(unittest.TestCase):
         broken["assets"]["forest"] = "gone.mp4"
         path.write_text(yaml.safe_dump(broken), encoding="utf-8")
         self.assertEqual(
-            animonio(self.root, "validate", str(path)).stderr,
+            animonio(self.root, *command, str(path)).stderr,
             f"{path}: assets.forest: 'gone.mp4' is not a file\n",
         )

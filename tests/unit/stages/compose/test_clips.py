@@ -11,8 +11,8 @@ from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.compose.clips import Cut, Tools, codec, extract, problems, used
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.qa.probe import ProbeError
-from tests.unit.spec.documents import with_scene
-from tests.unit.stages.compose.fakes import FakeClips, picture
+from tests.unit.documents import with_scene
+from tests.unit.stages.fakes import FakeClips, picture
 
 
 def project(*elements: dict[str, Any], **scene: Any) -> Project:

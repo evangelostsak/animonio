@@ -13,11 +13,10 @@ from animonio.character.errors import CharacterError, file_problem, located
 from animonio.character.parts import library, styles
 from animonio.character.recipe import recipe_problems, title, write_recipe
 from animonio.generation.studio import BRIEF, folder
-from animonio.spec.checks import unknown
 from animonio.spec.generation import Brief, GenerationSuggestion
 from animonio.spec.load import parse
 from animonio.spec.models import ID_PATTERN, Id, Text
-from animonio.spec.problems import Problem, SpecError, from_validation_error
+from animonio.spec.problems import Problem, SpecError, from_validation_error, unknown
 from animonio.spec.recipe import Recipe, RecipeSuggestion
 
 if TYPE_CHECKING:

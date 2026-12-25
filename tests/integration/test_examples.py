@@ -12,7 +12,13 @@ EXAMPLES = sorted((ROOT / "examples").glob("*/project.yml"))
 
 def validate(project: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(CONSOLE_SCRIPT), "validate", str(project)],
+        [
+            str(CONSOLE_SCRIPT),
+            "validate",
+            "--characters",
+            str(ROOT / "characters"),
+            str(project),
+        ],
         capture_output=True,
         check=False,
         text=True,

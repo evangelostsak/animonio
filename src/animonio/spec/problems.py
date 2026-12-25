@@ -10,18 +10,21 @@ from animonio.spec.models import (
     ID_PATTERN,
     LANGUAGE_PATTERN,
     NAME_PATTERN,
+    NAMED,
+    PLACED,
     TEXT_PATTERN,
 )
 from animonio.spec.recipe import COLOUR_PATTERN
 from animonio.spec.workflow import NODE_PATTERN
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
     from pydantic import ValidationError
     from pydantic_core import ErrorDetails
 
 KEY = "[key]"
+UNSEEN = frozenset({KEY, NAMED, PLACED})
 TAGGED_LISTS = frozenset({"elements"})
 MESSAGES = {
     "missing": "is required",
@@ -54,6 +57,13 @@ class Problem:
         return f"{self.location}: {self.message}" if self.location else self.message
 
 
+def unknown(path: str, kind: str, name: str | None, known: Collection[str]) -> list[Problem]:
+    if name is None or name in known:
+        return []
+    listed = ", ".join(sorted(known)) if known else "(none declared)"
+    return [Problem(path, f"unknown {kind} {name!r}, expected one of: {listed}")]
+
+
 class SpecError(Exception):
     def __init__(self, problems: list[Problem]) -> None:
         super().__init__("\n".join(str(problem) for problem in problems))
@@ -74,7 +84,7 @@ def location(loc: Sequence[str | int]) -> str:
     for index, segment in enumerate(loc):
         if isinstance(segment, int):
             path += f"[{segment}]"
-        elif segment != KEY and not is_union_tag(loc, index):
+        elif segment not in UNSEEN and not is_union_tag(loc, index):
             path += f".{segment}" if path else segment
     return path
 

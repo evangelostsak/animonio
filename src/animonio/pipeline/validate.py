@@ -3,11 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from animonio.character.frozen import verify
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
 from animonio.stages.captions.build import transcriber
 from animonio.stages.compose import clips
+from animonio.stages.compose.acting import casting
 from animonio.stages.speech.speak import engine_problems
 
 if TYPE_CHECKING:
@@ -74,11 +74,10 @@ def validate(
         transcriber(engines)
     except SpecError as error:
         raise located(engines_file, error.problems) from None
-    frozen = [
-        str(problem)
-        for character in project.characters.values()
-        for problem in verify(characters, character.ref)
-    ]
-    if frozen:
-        raise InvalidError(frozen)
+    unfrozen = casting.unfrozen(project, characters)
+    if unfrozen:
+        raise InvalidError([str(problem) for problem in unfrozen])
+    wrong = casting.problems(project, casting.cast(project, characters))
+    if wrong:
+        raise located(project_file, wrong)
     return Validated(project, engines, ffmpeg_version())

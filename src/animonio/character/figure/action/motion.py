@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import math
 from bisect import bisect_right
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from animonio.character.figure.action.rig import HIPS
 from animonio.character.figure.contract import RELAXED, SIDES
 from animonio.character.figure.definition import bent, standing
 
@@ -16,6 +18,7 @@ if TYPE_CHECKING:
 
     type Key = tuple[float, float]
 
+FEET = ("leftFoot", "rightFoot")
 OTHER = {"left": "right", "right": "left"}
 TURNS = ("x", "y", "z", "twist")
 SHIFTS = ("left", "up", "ahead")
@@ -82,12 +85,22 @@ class Touch:
     def halfway(self) -> float:
         return (self.flat + self.rises) / 2
 
+    def later(self, seconds: float) -> Touch:
+        times = (self.starts, self.flat, self.rises, self.ends)
+        starts, flat, rises, ends = (time + seconds for time in times)
+        return Touch(starts, flat, rises, ends, self.left, self.ahead)
+
+
+def flat(touches: Sequence[Touch], time: float) -> bool:
+    return any(touch.flat <= time <= touch.rises for touch in touches)
+
 
 @dataclass(frozen=True)
 class Motion:
     """Args:
     length: how long one round lasts, in seconds, with its mirrored half.
     loop: whether it starts again after its end.
+    stays: whether it keeps its last pose in a scene.
     speed: how far the character moves forwards, in leg lengths per second.
     still: the turns that a bone keeps where no pose names them.
     turns: the track of every turn that a pose names, by its bone and axis.
@@ -98,11 +111,63 @@ class Motion:
 
     length: float
     loop: bool
+    stays: bool
     speed: float
     still: dict[str, Turn]
     turns: dict[tuple[str, str], Track]
     shifts: dict[str, Track]
     touches: dict[str, tuple[Touch, ...]]
+
+    @property
+    def lasting(self) -> bool:
+        """Whether it goes on until something else follows."""
+        return self.loop or self.stays
+
+    @property
+    def stands(self) -> bool:
+        """Whether both feet rest on the ground all the time and carry the whole body."""
+
+        def rests(touches: Sequence[Touch]) -> bool:
+            until = 0.0
+            for touch in touches:
+                if touch.flat <= until:
+                    until = touch.rises
+            return until >= self.length
+
+        return HIPS not in self.touches and all(rests(self.touches.get(foot, ())) for foot in FEET)
+
+    def settles(self, time: float) -> float:
+        """Args:
+        time: seconds from the start of the action.
+
+        Returns the first time from then on at which both feet rest on the ground.
+        """
+        moment = self.phase(time)
+        both = [self.touches[foot] for foot in FEET]
+        later = sorted(max(moment, touch.flat) for touches in both for touch in touches)
+        found = next(at for at in later if all(flat(touches, at) for touches in both))
+        return time + found - moment
+
+    def unrolled(self, bone: str, since: float, until: float) -> list[Touch]:
+        """Args:
+        bone: a foot.
+        since, until: seconds from the start of the action, over any number of rounds.
+
+        Returns when the foot touches the ground in between, in the order of time.
+        """
+        touches = self.touches.get(bone, ())
+        if not self.loop:
+            return [touch for touch in touches if touch.ends > since and touch.starts <= until]
+        found = [
+            touch.later(number * self.length)
+            for touch in touches
+            if 0 <= touch.starts < self.length
+            for number in range(
+                math.floor((since - touch.ends) / self.length) + 1,
+                math.floor((until - touch.starts) / self.length) + 1,
+            )
+        ]
+        return sorted(found, key=lambda touch: touch.starts)
 
     def phase(self, time: float) -> float:
         return time % self.length if self.loop else min(time, self.length)
@@ -149,14 +214,8 @@ def named(pose: Pose, hands: Mapping[str, Hand]) -> dict[tuple[str, str], float]
 
 def touches(action: Action) -> dict[str, tuple[Touch, ...]]:
     def touch(contact: Contact, seconds: float, sign: int) -> Touch:
-        return Touch(
-            contact.starts + seconds,
-            contact.flat + seconds,
-            contact.rises + seconds,
-            contact.ends + seconds,
-            sign * contact.left,
-            contact.ahead,
-        )
+        times = (contact.starts, contact.flat, contact.rises, contact.ends)
+        return Touch(*times, sign * contact.left, contact.ahead).later(seconds)
 
     length = action.length
     found: dict[str, list[Touch]] = {}
@@ -198,6 +257,7 @@ def motion(action: Action, hands: Mapping[str, Hand]) -> Motion:
     return Motion(
         length=action.length,
         loop=action.loop,
+        stays=action.stays,
         speed=action.speed,
         still=standing(hands[RELAXED]),
         turns=tracks(turns),

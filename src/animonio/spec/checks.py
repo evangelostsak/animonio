@@ -3,22 +3,15 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from animonio.spec.acts import acting
 from animonio.spec.models import CharacterElement, ImageElement, VideoElement
-from animonio.spec.problems import Problem
+from animonio.spec.problems import Problem, unknown
 from animonio.stages.compose.motion import ENTERS, EXITS
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
     from pathlib import Path
 
     from animonio.spec.models import Project, Scene
-
-
-def unknown(path: str, kind: str, name: str | None, known: Collection[str]) -> list[Problem]:
-    if name is None or name in known:
-        return []
-    listed = ", ".join(sorted(known)) if known else "(none declared)"
-    return [Problem(path, f"unknown {kind} {name!r}, expected one of: {listed}")]
 
 
 def animations(path: str, enter: str | None, leave: str | None) -> list[Problem]:
@@ -56,7 +49,7 @@ def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]
         first, last = element.from_line, element.until_line
         if first in order and last in order and order.index(first) > order.index(last):
             problems.append(Problem(f"{at}.until_line", f"{last!r} comes before {first!r}"))
-    return problems
+    return problems + acting(path, scene)
 
 
 def references(project: Project) -> list[Problem]:

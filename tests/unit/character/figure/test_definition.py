@@ -81,6 +81,19 @@ class DefinitionTest(unittest.TestCase):
             [("expressions", "calm", "eyes", "literal_error")],
         )
 
+    def test_an_expression_names_its_shapes_and_none_for_open_eyes(self) -> None:
+        for fields, shapes in (
+            ({}, ()),
+            ({"brows": "sad"}, ("brows/sad",)),
+            ({"eyes": "half", "mouth": "happy"}, ("eyes/half", "mouth/happy")),
+            (
+                {"brows": "sad", "eyes": "wide", "mouth": "afraid"},
+                ("brows/sad", "eyes/wide", "mouth/afraid"),
+            ),
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual(Expression.model_validate(fields).shapes, shapes)
+
     def test_brows_mouths_and_all_names_are_ids(self) -> None:
         expressions = {"Calm": {}, "mild": {"brows": "Up", "mouth": "mouth/a"}}
         self.assertEqual(

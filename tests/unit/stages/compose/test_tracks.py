@@ -6,6 +6,7 @@ from animonio.stages.compose.schedule import Schedule
 from animonio.stages.compose.tracks import (
     Spoken,
     Video,
+    at,
     breathing,
     clip_frames,
     eyes,
@@ -33,6 +34,12 @@ class StepsTest(unittest.TestCase):
 
     def test_a_key_that_repeats_the_value_before_it_is_dropped(self) -> None:
         self.assertEqual(steps([(0, "a"), (3, "a"), (5, "b"), (7, "b")]), [(0, "a"), (5, "b")])
+
+
+class AtTest(unittest.TestCase):
+    def test_a_value_holds_from_its_frame_until_the_next(self) -> None:
+        keys = [(0, "a"), (3, "b"), (5, "c")]
+        self.assertEqual([at(keys, frame) for frame in (0, 2, 3, 4, 5, 9)], list("aabbcc"))
 
 
 class ClipFramesTest(unittest.TestCase):

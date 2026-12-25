@@ -6,7 +6,7 @@ from animonio.spec.engines import Engines
 from animonio.spec.load import load, load_engines
 from animonio.stages.audio.ffmpeg import FFmpegError
 from tests.unit.pipeline.studio import FFMPEG_VERSION, Studio, document
-from tests.unit.stages.compose.fakes import FakeClips
+from tests.unit.stages.fakes import FakeClips
 
 
 class ValidateTest(unittest.TestCase):
@@ -101,6 +101,21 @@ class ValidateTest(unittest.TestCase):
         )
         missing = self.studio.characters / "ada" / "v2"
         self.assertEqual(self.problems(), [f"{missing}: is missing, so ada@v2 is not frozen"])
+
+    def test_what_a_character_cannot_do_carries_the_project_file(self) -> None:
+        value = document()
+        value["scenes"][0]["elements"][0].update(pose="jump", depth=1)
+        self.studio.write_project(value)
+        self.assertEqual(
+            self.problems(),
+            [
+                (
+                    f"{self.studio.project}: scenes[0].elements[0].depth: "
+                    "ada@v1 is a portrait character, and only a 3D character has depth"
+                ),
+                f"{self.studio.project}: scenes[0].elements[0].pose: ada@v1 has no pose 'jump'",
+            ],
+        )
 
     def test_a_missing_ffmpeg_stops_the_run(self) -> None:
         def broken() -> str:

@@ -9,7 +9,8 @@ import numpy as np
 
 from animonio.character.figure.action import sheet
 from animonio.character.figure.action.motion import motion
-from animonio.character.figure.action.play import Cue, perform
+from animonio.character.figure.action.plan import alone
+from animonio.character.figure.action.play import Performer
 from animonio.character.figure.action.rig import rig
 from animonio.character.figure.files import load_figure, read_model, read_surface
 from animonio.character.figure.glb import Box
@@ -60,7 +61,8 @@ class PageTest(unittest.TestCase):
         self.assertEqual((page.title, page.grid), ("hop", sheet.GRID))
         length = MADE.rig.leg_length
         times = [2 * index / 7 for index in range(8)]
-        expected = [perform(MADE.rig, [Cue(0, moving)], 1, time) for time in times]
+        performer = Performer(MADE.rig, alone(MADE.rig, moving))
+        expected = [performer.at(time).posed for time in times]
         highest = 6 + max(posed.shift[1] for posed in expected)
         for row, (view, azimuth) in enumerate((("front", 0), ("side", 90))):
             for column, (time, posed) in enumerate(zip(times, expected, strict=True)):
@@ -107,11 +109,12 @@ class RenderTest(unittest.TestCase):
         self.assertIn(">nod &amp; wave</h1>", self.page)
         found = re.search(r'type="application/json">(.*)</script>\n', self.page)
         nodes = json.loads(found[1] if found else "")["nodes"]
-        figures = [node["figure"] for node in nodes if "figure" in node]
+        figures = [node["stage"]["cast"][0] for node in nodes if "stage" in node]
         self.assertEqual(len(figures), 16)
         outfit = next(iter(figure.wardrobe.outfits))
         made = rig(read_model(figure.model).bones, read_surface(figure, outfit))
-        posed = perform(made, [Cue(0, motion(waving, figure.definition.hands))], 1, 0)
+        played = motion(waving, figure.definition.hands)
+        posed = Performer(made, alone(made, played)).at(0).posed
         self.assertEqual(figures[0]["groups"], sorted(figure.wardrobe.worn(outfit)))
         self.assertEqual(figures[0]["shift"], [[0, list(posed.shift)]])
         self.assertEqual(

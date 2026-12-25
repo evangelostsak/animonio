@@ -1,4 +1,5 @@
 loop: false
+stays: true
 seconds: 1.8
 contacts:
   - {bone: leftFoot, starts: 0, flat: 0, rises: 1.8, ends: 1.8}

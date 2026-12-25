@@ -132,18 +132,26 @@
     context.drawImage(renderer.canvas, 0, 0);
   };
 
-  const drawFigure = (entry, frame) => {
+  const drawStage = ({ element, stage }, frame) => {
     if (!theatre) {
       return;
     }
-    const { figure } = entry.node;
     const values = (tracks) =>
       Object.fromEntries(Object.entries(tracks).map(([name, keys]) => [name, at(keys, frame)]));
-    theatre.draw(entry.element, figure, {
-      turns: values(figure.turns),
-      shapes: values(figure.shapes),
-      shift: at(figure.shift, frame),
-    });
+    const cast = stage.cast.map(({ model, groups, motion, place, shift, turns, shapes }) => ({
+      model,
+      groups,
+      motion: at(motion, frame),
+      place: at(place, frame),
+      shift: at(shift, frame),
+      turns: values(turns),
+      shapes: values(shapes),
+    }));
+    theatre.draw(
+      element,
+      stage,
+      cast.filter(({ motion: [opacity] }) => opacity > 0),
+    );
   };
 
   const picture = async (url) => {
@@ -207,8 +215,11 @@
       if (node.puppet && opacity > 0) {
         draw(entry, frame);
       }
-      if (node.figure && opacity > 0) {
-        drawFigure(entry, frame);
+      if (node.stage && opacity > 0) {
+        drawStage(entry, frame);
+      }
+      if (node.stage && opacity === 0) {
+        element.width = 0;
       }
       if (node.clip && opacity > 0) {
         const source = `${node.clip.folder}/${at(node.clip.frames, frame)}.webp`;
@@ -221,13 +232,19 @@
     return pictures;
   };
 
-  const setupFigures = async () => {
-    const figures = nodes.filter((entry) => entry.node.figure);
-    if (figures.length === 0) {
+  const setupStages = async () => {
+    const staged = nodes.filter((entry) => entry.node.stage);
+    if (staged.length === 0) {
       return;
     }
-    const { stage } = await import("./figure.js");
-    theatre = await stage(new Set(figures.map((entry) => entry.node.figure.model)));
+    const figures = await import("./figure.js");
+    await Promise.all(
+      staged.map(async (entry) => {
+        const { stage } = entry.node;
+        entry.stage = typeof stage === "string" ? await (await fetch(stage)).json() : stage;
+      }),
+    );
+    theatre = await figures.theatre(staged.map(({ stage }) => stage.cast));
   };
 
   const setupPuppets = async () => {
@@ -262,7 +279,7 @@
 
   const setup = async () => {
     await setupPuppets();
-    await setupFigures();
+    await setupStages();
     render(shown);
     theatre?.settle();
   };

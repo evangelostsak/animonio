@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 from xml.sax.saxutils import escape
 
 from animonio.character.figure.action.motion import motion
-from animonio.character.figure.action.play import Player, posed
+from animonio.character.figure.action.plan import alone
+from animonio.character.figure.action.play import Performer
 from animonio.character.figure.action.rig import HIPS, rig
 from animonio.character.figure.files import read_model, read_surface
 from animonio.character.figure.sheet import Body, Camera, Cell, Grid, Page, picture
@@ -50,8 +51,8 @@ def middle(values: Iterable[float]) -> float:
 
 
 def page(body: Body, made: Rig, title: str, played: Motion) -> Page:
-    player = Player(made, played)
-    shown = {time: posed(made, player.stance(time)) for time in moments(played)}
+    performer = Performer(made, alone(made, played))
+    shown = {time: performer.at(time).posed for time in moments(played)}
     shifts = [pose.shift for pose in shown.values()]
     room = highest(body) + max(0, *(up for _, up, _ in shifts))
     across, _, depth = body.model.bones[HIPS]

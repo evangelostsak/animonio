@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import cache
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -105,3 +106,9 @@ def load_action(name: str) -> Action:
     if problems:
         raise CharacterError(located(path, problems))
     return action
+
+
+@cache
+def gaits() -> frozenset[str]:
+    """Returns the actions of the library that take a character somewhere."""
+    return frozenset(name for name in library() if load_action(name).speed > 0)
