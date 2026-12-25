@@ -54,6 +54,12 @@ import shapes
 
 Path(sys.argv[1]).write_text(json.dumps([shapes.HEAD, os.environ["BLENDER_USER_RESOURCES"]]))
 """
+BUILD_MANY = """import sys
+from pathlib import Path
+
+for name in ("tree", "wheel"):
+    (Path(sys.argv[1]) / f"{name}.glb").write_text(name)
+"""
 
 
 def write(path: Path, text: str) -> Path:
@@ -192,6 +198,36 @@ class CharacterBuildTest(CharacterTargetTest):
             "characters/max/model/build.py is missing: only a 3D character has a model to build",
             "character-build",
             "CHARACTER=max",
+        )
+
+
+class EnvironmentBuildTest(CharacterTargetTest):
+    def test_the_script_gets_the_folder_that_it_writes_every_model_to(self) -> None:
+        self.program("uv", UV)
+        models = self.workspace / "environments" / "old-mill" / "models"
+        write(models / "build.py", BUILD_MANY)
+        result = self.make("environment-build", "ENVIRONMENT=old-mill")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(files(models), ["build.py", "tree.glb", "wheel.glb"])
+        arguments = (self.workspace / "uv-arguments").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(arguments[:4], ["run", "--no-project", "--python", "3.13"])
+        self.assertRegex(arguments[7], r"^bpy==\d+\.\d+\.\d+$")
+
+    def test_an_environment_that_cannot_be_built_is_refused(self) -> None:
+        self.refused(
+            "ENVIRONMENT is required: run 'make environment-build ENVIRONMENT=<value>'",
+            "environment-build",
+        )
+        for environment in ("../mill", "/etc", "mill/", ".", "-x", "a/b", "mill_1", "mill;id"):
+            with self.subTest(environment=environment):
+                self.refused(
+                    "ENVIRONMENT must be a folder below environments/ such as forest; got "
+                    f"{environment}",
+                    *("environment-build", f"ENVIRONMENT={environment}"),
+                )
+        self.refused(
+            "environments/mill/models/build.py is missing",
+            *("environment-build", "ENVIRONMENT=mill"),
         )
 
 
@@ -450,6 +486,23 @@ class FrozenVersionTest(CharacterTargetTest):
         self.assertEqual(video.read_text(encoding="utf-8"), "video")
         self.assertEqual(files(stack / "input" / "examples-a" / "project"), ["project.yml"])
         return stack / "input" / "examples-a" / "characters"
+
+    def test_render_copies_only_the_frozen_versions_of_environments(self) -> None:
+        environments = self.workspace / "environments"
+        for version in ("mill/v1", "mill/v12"):
+            write(environments / version / "manifest.yml", f"version: {version}\n")
+            write(environments / version / "models" / "tree.glb", "tree")
+        for name in ("mill/environment.yml", "mill/models/build.py", "mill/v0/manifest.yml"):
+            write(environments / name, "draft")
+        copied = self.render()
+        self.assertEqual(files(copied), [])
+        self.assertEqual(
+            files(copied.parent / "environments"),
+            [
+                *("mill/v1/manifest.yml", "mill/v1/models/tree.glb"),
+                *("mill/v12/manifest.yml", "mill/v12/models/tree.glb"),
+            ],
+        )
 
     def test_render_copies_only_the_frozen_versions_into_the_stack(self) -> None:
         self.freeze(FROZEN)
