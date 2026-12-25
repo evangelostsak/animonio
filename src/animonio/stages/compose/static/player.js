@@ -132,8 +132,30 @@
     context.drawImage(renderer.canvas, 0, 0);
   };
 
-  const drawStage = ({ element, stage }, frame) => {
+  const footage = async (urls) => {
+    const images = urls.map((url) => {
+      const image = new Image();
+      image.src = url;
+      return image;
+    });
+    await Promise.all(images.map((image) => image.decode()));
+    return images;
+  };
+
+  let seeks = 0;
+
+  const drawStage = async ({ element, stage }, frame) => {
     if (!theatre) {
+      return;
+    }
+    const seek = seeks;
+    const clips = (stage.world?.things ?? []).filter(({ clip }) => clip);
+    const pictures = clips.map(
+      ({ clip: { folder, frames } }) => `${folder}/${at(frames, frame)}.webp`,
+    );
+    const images = pictures.length > 0 ? await footage(pictures) : [];
+    // Exception: a newer seek may have started while the pictures loaded, and only its own counts.
+    if (seek !== seeks) {
       return;
     }
     const values = (tracks) =>
@@ -147,11 +169,11 @@
       turns: values(turns),
       shapes: values(shapes),
     }));
-    theatre.draw(
-      element,
-      stage,
-      cast.filter(({ motion: [opacity] }) => opacity > 0),
-    );
+    theatre.draw(element, stage, {
+      cast: cast.filter(({ motion: [opacity] }) => opacity > 0),
+      moved: stage.camera ? at(stage.camera, frame) : [0, 0, 0],
+      pictures: images,
+    });
   };
 
   const picture = async (url) => {
@@ -195,8 +217,9 @@
 
   const render = (time) => {
     const frame = Math.min(data.frames - 1, Math.max(0, Math.round(time * data.fps)));
-    const pictures = [];
+    const pending = [];
     shown = time;
+    seeks += 1;
     for (const entry of nodes) {
       const { node, element, slots, rig } = entry;
       const [opacity, x, y, scale] = at(node.motion, frame);
@@ -216,7 +239,7 @@
         draw(entry, frame);
       }
       if (node.stage && opacity > 0) {
-        drawStage(entry, frame);
+        pending.push(drawStage(entry, frame));
       }
       if (node.stage && opacity === 0) {
         element.width = 0;
@@ -226,10 +249,10 @@
         if (entry.clip.getAttribute("src") !== source) {
           entry.clip.setAttribute("src", source);
         }
-        pictures.push(entry.clip);
+        pending.push(decoded(entry.clip));
       }
     }
-    return pictures;
+    return Promise.all(pending);
   };
 
   const setupStages = async () => {
@@ -244,7 +267,7 @@
         entry.stage = typeof stage === "string" ? await (await fetch(stage)).json() : stage;
       }),
     );
-    theatre = await figures.theatre(staged.map(({ stage }) => stage.cast));
+    theatre = await figures.theatre(staged.map(({ stage }) => stage));
   };
 
   const setupPuppets = async () => {
@@ -280,7 +303,7 @@
   const setup = async () => {
     await setupPuppets();
     await setupStages();
-    render(shown);
+    await render(shown);
     theatre?.settle();
   };
 
@@ -288,7 +311,7 @@
   window.__hf.buildReady = window.__hf.buildReady ?? {};
   window.__hf.buildReady.animonio = setup();
   window.addEventListener("hf-seek", (event) => {
-    event.detail.waitUntil(Promise.all(render(event.detail.time).map(decoded)));
+    event.detail.waitUntil(render(event.detail.time));
   });
   render(0);
 })();
