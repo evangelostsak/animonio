@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from animonio.character.figure.contract import SHADINGS
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Iterable, Sequence
 
     type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
 
@@ -124,15 +124,20 @@ class Model:
     problems: tuple[str, ...]
 
 
-def unpack(data: bytes) -> tuple[Document, bytes]:
+def split(data: bytes) -> tuple[bytes, bytes]:
+    """Returns the JSON and the binary part of a GLB file."""
     if len(data) < HEADER or data[:8] != MAGIC:
         raise GlbError(NOT_GLB)
     end = HEADER + int.from_bytes(data[12:16], "little")
+    return data[HEADER:end], data[end + 8 :]
+
+
+def unpack(data: bytes) -> tuple[Document, bytes]:
+    text, binary = split(data)
     try:
-        document = Document.model_validate_json(data[HEADER:end])
+        return Document.model_validate_json(text), binary
     except ValidationError:
         raise GlbError(NO_CHARACTER) from None
-    return document, data[end + 8 :]
 
 
 def point(values: Sequence[float]) -> Point:
@@ -170,6 +175,21 @@ def followers(document: Document) -> set[int]:
     return found
 
 
+def shading_problems(node: Node) -> list[str]:
+    if node.extras.shading in {None, *SHADINGS}:
+        return []
+    known = ", ".join(SHADINGS)
+    return [f"object {node.name} has the shading {node.extras.shading!r}, expected one of: {known}"]
+
+
+def outside(resources: Iterable[Resource]) -> list[str]:
+    return [
+        f"loads {resource.uri} from outside the file"
+        for resource in resources
+        if resource.uri is not None and not resource.uri.startswith("data:")
+    ]
+
+
 def object_problems(document: Document) -> list[str]:
     carried = followers(document)
     problems: list[str] = []
@@ -180,12 +200,7 @@ def object_problems(document: Document) -> list[str]:
             problems.append(f"object {node.name} follows no bone")
         if node.extras.group is None:
             problems.append(f"object {node.name} names no group")
-        if node.extras.shading not in {None, *SHADINGS}:
-            known = ", ".join(SHADINGS)
-            problems.append(
-                f"object {node.name} has the shading {node.extras.shading!r}, "
-                f"expected one of: {known}"
-            )
+        problems += shading_problems(node)
     joints = (document.nodes[joint].name for skin in document.skins for joint in skin.joints)
     if NEUTRAL_BONE in joints:
         problems.append(f"has vertices without a bone, for which Blender added {NEUTRAL_BONE}")
@@ -221,11 +236,7 @@ def read(data: bytes) -> Model:
             boxes={group: united(found) for group, found in boxes.items()},
             problems=(
                 *object_problems(document),
-                *(
-                    f"loads {resource.uri} from outside the file"
-                    for resource in (*document.buffers, *document.images)
-                    if resource.uri is not None and not resource.uri.startswith("data:")
-                ),
+                *outside((*document.buffers, *document.images)),
             ),
         )
     except (IndexError, KeyError, ValueError):
