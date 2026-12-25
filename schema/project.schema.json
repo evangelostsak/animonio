@@ -1,6 +1,139 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "Act": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line from whose start it counts; null means the scene start.",
+          "title": "Line"
+        },
+        "after": {
+          "default": 0.0,
+          "description": "Seconds from there until it starts.",
+          "minimum": 0,
+          "title": "After",
+          "type": "number"
+        },
+        "action": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Action of the library that the character plays; walk or run only with go.",
+          "title": "Action"
+        },
+        "go": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Place"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Place that the character goes to; it walks unless action is run."
+        },
+        "face": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/Place"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the body turns: viewer, left, half-left, half-right, right, away, the name of an element, or a place; with go, once it is there.",
+          "title": "Face"
+        },
+        "look": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/Spot"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the head and the eyes turn: ahead, viewer, the name of an element, or a place.",
+          "title": "Look"
+        },
+        "expression": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Expression of the character; neutral takes it off again.",
+          "title": "Expression"
+        },
+        "hands": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": {},
+          "description": "Hand shape of each hand; null leaves the hand to the action again.",
+          "propertyNames": {
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "title": "Hands",
+          "type": "object"
+        }
+      },
+      "title": "Act",
+      "type": "object"
+    },
     "Alignment": {
       "additionalProperties": false,
       "properties": {
@@ -127,11 +260,25 @@
     "CharacterElement": {
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name that a face or a look of the same scene uses; null leaves a character the id of its character, and other elements without one.",
+          "title": "Id"
+        },
         "x": {
           "default": 0.5,
-          "description": "Horizontal centre of the element, 0 at the left edge, 1 at the right.",
-          "maximum": 1,
-          "minimum": 0,
+          "description": "Horizontal centre of the character, 0 at the left edge, 1 at the right; beyond them it is outside the video.",
+          "maximum": 2,
+          "minimum": -1,
           "title": "X",
           "type": "number"
         },
@@ -199,6 +346,14 @@
           "description": "Scene line whose end hides the element; null means the scene end.",
           "title": "Until Line"
         },
+        "depth": {
+          "default": 0.0,
+          "description": "Metres that a 3D character stands behind the front line.",
+          "maximum": 20,
+          "minimum": -1.5,
+          "title": "Depth",
+          "type": "number"
+        },
         "type": {
           "const": "character",
           "description": "Always character.",
@@ -210,6 +365,15 @@
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
           "title": "Character",
           "type": "string"
+        },
+        "acts": {
+          "default": [],
+          "description": "What a 3D character does during the scene, in any order.",
+          "items": {
+            "$ref": "#/$defs/Act"
+          },
+          "title": "Acts",
+          "type": "array"
         },
         "pose": {
           "anyOf": [
@@ -339,6 +503,20 @@
     "ImageElement": {
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name that a face or a look of the same scene uses; null leaves a character the id of its character, and other elements without one.",
+          "title": "Id"
+        },
         "x": {
           "default": 0.5,
           "description": "Horizontal centre of the element, 0 at the left edge, 1 at the right.",
@@ -551,6 +729,38 @@
       "title": "Music",
       "type": "object"
     },
+    "Place": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "description": "How far across the video it is, 0 at the left edge, 1 at the right.",
+          "maximum": 2,
+          "minimum": -1,
+          "title": "X",
+          "type": "number"
+        },
+        "depth": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": -1.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Metres behind the front line; null means the depth of the character.",
+          "title": "Depth"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "title": "Place",
+      "type": "object"
+    },
     "Scene": {
       "additionalProperties": false,
       "properties": {
@@ -663,9 +873,70 @@
       "title": "Speech",
       "type": "object"
     },
+    "Spot": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "description": "How far across the video it is, 0 at the left edge, 1 at the right.",
+          "maximum": 2,
+          "minimum": -1,
+          "title": "X",
+          "type": "number"
+        },
+        "depth": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": -1.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Metres behind the front line; null means the depth of the character.",
+          "title": "Depth"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How far down the video it is, 0 at the top edge, 1 at the bottom; null means the height of the character's eyes.",
+          "title": "Y"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "title": "Spot",
+      "type": "object"
+    },
     "TextElement": {
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name that a face or a look of the same scene uses; null leaves a character the id of its character, and other elements without one.",
+          "title": "Id"
+        },
         "x": {
           "default": 0.5,
           "description": "Horizontal centre of the element, 0 at the left edge, 1 at the right.",
@@ -878,6 +1149,20 @@
     "VideoElement": {
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name that a face or a look of the same scene uses; null leaves a character the id of its character, and other elements without one.",
+          "title": "Id"
+        },
         "x": {
           "default": 0.5,
           "description": "Horizontal centre of the element, 0 at the left edge, 1 at the right.",
