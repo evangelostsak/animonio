@@ -31,6 +31,7 @@ ENGINES = {
     "transcription": {"engine": "speech", "model": "whisper"},
 }
 EXAMPLES = sorted(path.parent.name for path in (ROOT / "examples").glob("*/project.yml"))
+CHANGED = "narrated-explainer"
 STAGES = ["validate", "speak", "align", "lip-sync", "timeline", "compose", "mix"]
 LATER = ["render", "mux", "verify"]
 STARTUP_SECONDS = 180
@@ -119,13 +120,14 @@ class RenderTest(unittest.TestCase):
         for model in MODELS:
             download(speech, model)
         shutil.copytree(ROOT / "examples", cls.root / "examples")
-        for version in (ROOT / "characters" / "dummy").glob("v*"):
-            shutil.copytree(version, cls.root / "characters" / "dummy" / version.name)
+        for folder in ("characters/dummy", "environments/forest"):
+            for version in (ROOT / folder).glob("v*"):
+                shutil.copytree(version, cls.root / folder / version.name)
         (cls.root / "engines.yml").write_text(yaml.safe_dump(ENGINES), encoding="utf-8")
         cls.first = {name: cls.render(name, name, cls.network) for name in EXAMPLES}
         cls.frames = {name: cls.sampled(name) for name in EXAMPLES}
         cls.runs = {}
-        example = EXAMPLES[0]
+        example = CHANGED
         cls.video_stamp = cls.video(example).stat().st_mtime_ns
         cls.runs["again"] = cls.render(example, "again", "none")
         cls.second_stamp = cls.video(example).stat().st_mtime_ns
@@ -178,6 +180,7 @@ class RenderTest(unittest.TestCase):
                 "render",
                 *("--engines", str(root / "engines.yml")),
                 *("--characters", str(root / "characters")),
+                *("--environments", str(root / "environments")),
                 *("--work", str(root / "work" / example), "--workers", "2"),
                 *("--output", str(cls.output(name)), *options),
                 str(cls.project(example)),
@@ -324,15 +327,15 @@ class RenderTest(unittest.TestCase):
         report = self.report("strict")
         self.assertEqual(report["status"], "failed")
         self.assertTrue(report["verification"]["failures"])
-        self.assertEqual(report["withheld"], str(self.root / "work" / EXAMPLES[0] / "output.mp4"))
+        self.assertEqual(report["withheld"], str(self.root / "work" / CHANGED / "output.mp4"))
         self.assertFalse(self.output("strict").exists())
         self.assertIn(": verify failed: no speech from ", strict.stderr)
 
     def test_a_failed_stage_names_the_stage_its_input_and_its_log(self) -> None:
         offline = self.runs["offline"]
         self.assertEqual(offline.returncode, 1)
-        log = self.root / "work" / EXAMPLES[0] / "logs" / "speak.log"
-        self.assertIn(f"{self.project(EXAMPLES[0])}: speak failed: line ", offline.stderr)
+        log = self.root / "work" / CHANGED / "logs" / "speak.log"
+        self.assertIn(f"{self.project(CHANGED)}: speak failed: line ", offline.stderr)
         self.assertIn("at http://speech:8000: cannot reach the engine: ", offline.stderr)
         self.assertIn(f"; log: {log}\n", offline.stderr)
         self.assertEqual(self.report("offline")["failure"]["stage"], "speak")

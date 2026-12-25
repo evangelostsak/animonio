@@ -1,0 +1,30 @@
+name: Forest path
+edges: {left: 8, right: 8, back: 8, front: 2.5, top: 6.4}
+ground: {colour: "#86b872", picture: path}
+backdrop: {colour: "#a8d2e6", picture: hills}
+light:
+  side: 40
+  height: 48
+  colour: "#fff1d6"
+  strength: 2
+  sky: "#ffffff"
+  bounce: "#d9e4bd"
+  fill: 2
+  shadow: 0.24
+places:
+  gate: {across: -2.6, depth: 0.6}
+  clearing: {across: 0, depth: 0.4}
+  bend: {across: 2.4, depth: 0.8}
+things:
+  old-tree: {model: tree, across: -1.6, depth: 2.6, height: 3.2}
+  young-tree: {model: tree, across: 3.4, depth: 3.4, height: 2.7, turn: 120}
+  far-tree: {model: tree, across: 0.6, depth: 5.8, height: 3.3, turn: -70}
+  pine-left: {model: pine, across: -4.4, depth: 4.6, height: 3.6}
+  pine-middle: {model: pine, across: -0.4, depth: 6.4, height: 3.2, turn: 40}
+  pine-right: {model: pine, across: 5.2, depth: 5.4, height: 3.8}
+  fence-left: {model: fence, across: -3.4, depth: 1.7, height: 0.72}
+  fence-right: {model: fence, across: 1.5, depth: 2.0, height: 0.72, turn: -6}
+  rock: {model: rock, across: 0.9, depth: 1.3, height: 0.34}
+  bush-back: {model: bush, across: 2.7, depth: 2.2, height: 0.62}
+  bush-near: {model: bush, across: -1.3, depth: -0.55, height: 0.34}
+  bush-front: {model: bush, across: 1.75, depth: -0.7, height: 0.4, turn: 150}

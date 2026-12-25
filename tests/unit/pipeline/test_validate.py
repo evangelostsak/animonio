@@ -25,7 +25,7 @@ class ValidateTest(unittest.TestCase):
     def validate(self) -> Validated:
         studio = self.studio
         return validate(
-            studio.project, studio.engines, studio.characters, self.clips.ffprobe, self.version
+            studio.project, studio.engines, studio.stores, self.clips.ffprobe, self.version
         )
 
     def problems(self) -> list[str]:
@@ -124,7 +124,7 @@ class ValidateTest(unittest.TestCase):
 
         studio = self.studio
         with self.assertRaises(FFmpegError):
-            validate(studio.project, studio.engines, studio.characters, self.clips.ffprobe, broken)
+            validate(studio.project, studio.engines, studio.stores, self.clips.ffprobe, broken)
 
 
 class InvalidErrorTest(unittest.TestCase):

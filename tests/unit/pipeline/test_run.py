@@ -198,14 +198,12 @@ class FirstRenderTest(PipelineTest):
     def test_a_stamp_key_hashes_the_stage_name_the_version_and_its_inputs(self) -> None:
         studio = self.studio
         self.render()
-        valid = validate(
-            studio.project, studio.engines, studio.characters, studio.ffprobe, lambda: ""
-        )
+        valid = validate(studio.project, studio.engines, studio.stores, studio.ffprobe, lambda: "")
         job = Job(
             valid.project,
             studio.project,
             valid.engines,
-            studio.characters,
+            studio.stores,
             studio.work,
             studio.tools(),
             FFMPEG_VERSION,

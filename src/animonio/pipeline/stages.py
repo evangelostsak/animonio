@@ -6,12 +6,14 @@ from typing import TYPE_CHECKING
 
 from animonio import textfile
 from animonio.character.freeze import MANIFEST as CHARACTER_MANIFEST
+from animonio.environment.frozen import folder
 from animonio.pipeline.cache import digest, tree
 from animonio.pipeline.log import logged
 from animonio.spec.models import ImageElement
 from animonio.stages.audio.mix import MIX, MUSIC, STEMS, VOICE, describe, mix
 from animonio.stages.captions.build import SRT, VTT, WORDS, align_takes, transcriber
 from animonio.stages.compose import clips
+from animonio.stages.compose.acting.surround import refs
 from animonio.stages.compose.build import COMPOSITION, compose
 from animonio.stages.lipsync import rhubarb
 from animonio.stages.lipsync.sync import CUES, sync
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
     from animonio.spec.engines import Engines
     from animonio.spec.models import Line, Project
     from animonio.stages.audio.ffmpeg import FFmpeg
+    from animonio.stages.compose.inputs import Stores
     from animonio.stages.qa.probe import FFprobe
     from animonio.stages.render.port import Progress, Renderer
 
@@ -52,7 +55,7 @@ class Job:
     project: Project
     path: Path
     engines: Engines
-    characters: Path
+    stores: Stores
     work: Path
     tools: Tools
     ffmpeg_version: str
@@ -97,9 +100,17 @@ def frozen(job: Job) -> dict[str, dict[str, str | None]]:
     found: dict[str, dict[str, str | None]] = {}
     for name, character in job.project.characters.items():
         character_id, number = character.ref.split("@v")
-        manifest = job.characters / character_id / f"v{number}" / CHARACTER_MANIFEST
+        manifest = job.stores.characters / character_id / f"v{number}" / CHARACTER_MANIFEST
         found[name] = {"ref": character.ref, "manifest": digest(manifest)}
     return found
+
+
+def surrounding(job: Job) -> dict[str, str | None]:
+    """Returns the digest of the manifest of every environment, by its version."""
+    return {
+        ref: digest(folder(job.stores.environments, ref) / CHARACTER_MANIFEST)
+        for ref in refs(job.project)
+    }
 
 
 def project_file(job: Job) -> Path:
@@ -185,7 +196,7 @@ def lipsync_outputs(job: Job) -> list[Path]:
 
 
 def lipsync_run(job: Job, _: Log) -> Outcome:
-    synced = sync(job.project, job.characters, job.work)
+    synced = sync(job.project, job.stores.characters, job.work)
     return said(f"{synced.analysed} analysed, {synced.cached} from the cache")
 
 
@@ -244,11 +255,12 @@ def compose_inputs(job: Job) -> Material:
         "captions": project.captions.model_dump(),
         "scenes": [scene.model_dump() for scene in project.scenes],
         "characters": frozen(job),
+        "environments": surrounding(job),
         "assets": {
             name: {"path": project.assets[name], "digest": digest(source / project.assets[name])}
             for name in drawn_assets(project)
         },
-        "ffmpeg": job.ffmpeg_version if clips.used(project) else None,
+        "ffmpeg": job.ffmpeg_version if clips.used(project) or refs(project) else None,
     }
 
 
@@ -258,7 +270,7 @@ def compose_outputs(job: Job) -> list[Path]:
 
 def compose_run(job: Job, log: Log) -> Outcome:
     tools = clips.Tools(logged(job.tools.ffmpeg, log), job.tools.ffprobe)
-    composed = compose(job.project, job.path.parent, job.characters, job.work, tools)
+    composed = compose(job.project, job.path.parent, job.stores, job.work, tools)
     return said(f"{composed.frames} frames at {composed.fps} fps")
 
 

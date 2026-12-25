@@ -7,6 +7,7 @@ from animonio.spec.character import FILE_PATTERN, ID_PATH_PATTERN, SHA256_PATTER
 from animonio.spec.engines import URL_PATTERN
 from animonio.spec.models import (
     CHARACTER_REF_PATTERN,
+    ENVIRONMENT_REF_PATTERN,
     ID_PATTERN,
     LANGUAGE_PATTERN,
     NAME_PATTERN,
@@ -36,6 +37,9 @@ MESSAGES = {
 PATTERN_MESSAGES = {
     ID_PATTERN: "must be lowercase letters and digits joined by single hyphens, such as intro-2",
     CHARACTER_REF_PATTERN: "must name a frozen character version as <id>@v<N>, such as max@v2",
+    ENVIRONMENT_REF_PATTERN: (
+        "must name a frozen environment version as <id>@v<N>, such as forest@v2"
+    ),
     NAME_PATTERN: "must be one word without spaces",
     TEXT_PATTERN: "must not be blank",
     LANGUAGE_PATTERN: "must be a two-letter ISO 639-1 language code, such as en",

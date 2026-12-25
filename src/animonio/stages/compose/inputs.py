@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
@@ -16,6 +17,17 @@ if TYPE_CHECKING:
 
 class ComposeError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Stores:
+    """Args:
+    characters: the directory that holds the frozen character versions.
+    environments: the directory that holds the frozen environment versions.
+    """
+
+    characters: Path
+    environments: Path
 
 
 class Read(BaseModel):

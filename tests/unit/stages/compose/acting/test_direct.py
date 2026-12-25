@@ -7,12 +7,21 @@ from animonio.character.figure.action.plan import direction
 from animonio.character.figure.action.rig import rig
 from animonio.character.figure.files import read_model, read_surface
 from animonio.spec.models import CharacterElement
-from animonio.stages.compose.acting.direct import begun
+from animonio.stages.compose.acting.direct import Sights, begun
 from animonio.stages.compose.acting.space import POSITION, VIEWER
+from animonio.stages.compose.acting.stage import still
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.compose.schedule import Schedule
 from tests.unit.character.figure.action.test_rig import CloseTest
-from tests.unit.stages.compose.acting.roles import DUMMY, FPS, SPACE, TIMED, character, scenery
+from tests.unit.stages.compose.acting.roles import (
+    DUMMY,
+    FPS,
+    MEADOW,
+    SPACE,
+    TIMED,
+    character,
+    scenery,
+)
 
 SIGN = {"type": "text", "text": "Hi", "id": "sign", "x": 0.9, "y": 0.2}
 OWN = (0.0, 1.0, 0.0)
@@ -91,9 +100,9 @@ class PlaceTest(CloseTest):
             (13, SPACE.ground(0.2, 2)),
         ):
             with self.subTest(time=time):
-                self.assert_close(made.stands("max", time), place)
+                self.assert_close(made.stands("max", (5, 6), time), place)
         x, _, z = SPACE.before(0.9, 0.2)
-        self.assertEqual(made.stands("sign", 10), (x, z))
+        self.assertEqual(made.stands("sign", (5, 6), 10), (x, z))
         self.assertEqual(made.routes[2], [(-math.inf, SPACE.ground(0.1, 0))])
 
     def test_a_character_faces_sides_elements_and_places(self) -> None:
@@ -140,7 +149,8 @@ class LookTest(CloseTest):
             with self.subTest(look=look):
                 element = CharacterElement.model_validate(character({"look": look}))
                 aim: Any = element.acts[0].look
-                found = made.looking(aim, 10.5, {1: head})(2, (0.75, 1.25, 0.5))
+                sights = Sights({1: head}, still)
+                found = made.looking(aim, 10.5, sights)(2, (0.75, 1.25, 0.5))
                 self.assert_close(found, target)
         self.assertEqual(asked, [12.5])
 
@@ -151,10 +161,79 @@ class LookTest(CloseTest):
             ),
             windows={0: (105, 160)},
         )
-        first, second = made.glances(0, {})
+        first, second = made.glances(0, Sights({}, still))
         self.assert_close((first.starts, second.starts), (0.5, 2.5))
         self.assertIsNone(second.target)
         self.assertEqual(given(first.target)(0, OWN), POSITION)
+
+
+class EnvironmentTest(CloseTest):
+    OWN = (1.0, -2.0)
+
+    def test_a_character_stands_at_places_of_the_environment(self) -> None:
+        made = scenery(
+            character({"after": 1, "go": "well"}, {"after": 2, "go": {"across": 3}}, place="gate"),
+            character(id="ann", across=-1.5, depth=2),
+            around=MEADOW,
+        )
+        for time, place in ((10, (-2, -1)), (11, (1.5, -0.5)), (12, (3, -0.5))):
+            with self.subTest(time=time):
+                self.assertEqual(made.stands("max", self.OWN, time), place)
+        self.assertEqual(made.stands("ann", self.OWN, 12), (-1.5, -2))
+        self.assertEqual(made.stands("gate", self.OWN, 12), (-2, -1))
+        self.assertEqual(made.stands("oak", self.OWN, 12), (-1, -3))
+
+    def test_without_an_environment_there_are_no_places(self) -> None:
+        self.assertEqual(scenery(character()).spots, {})
+
+    def test_a_character_faces_the_viewer_wherever_the_camera_is(self) -> None:
+        made = scenery(SIGN, character(), around=MEADOW)
+        x, _, z = SPACE.before(0.9, 0.2)
+        for face, heading in (
+            ("viewer", 0),
+            ("away", 180),
+            ("left", -90),
+            ("oak", direction(self.OWN, (-1, -3))),
+            ("gate", direction(self.OWN, (-2, -1))),
+            ("sign", direction((0, 0), (x, z))),
+        ):
+            with self.subTest(face=face):
+                self.assertAlmostEqual(made.facing(face, 10)(self.OWN), heading)
+
+    def test_a_character_starts_towards_the_viewer(self) -> None:
+        body = rig(read_model(DUMMY.model).bones, read_surface(DUMMY, "plain"))
+        made = scenery(character(place="gate"), around=MEADOW)
+        shown = made.performer(0, body).at(0)
+        self.assertEqual((shown.place, shown.heading), ((-2, -1), 0))
+
+    def test_looks_at_the_screen_move_with_the_camera(self) -> None:
+        asked: list[float] = []
+
+        def moved(time: float) -> tuple[float, float, float]:
+            asked.append(time)
+            return (1, 2, -4)
+
+        across, up, near = SPACE.before(0.9, 0.2)
+        for look, target in (
+            ("viewer", (POSITION[0] + 1, POSITION[1] + 2, POSITION[2] - 4)),
+            ("sign", (across + 1, up + 2, near - 4)),
+            ("oak", (-1, 1.25, -3)),
+            ("sign-post", (2, 1, -1)),
+            ("gate", (-2, 1.5, -1)),
+            ({"across": 2}, (2, 1.5, 0.5)),
+            ({"across": 2, "depth": 3}, (2, 1.5, -3)),
+            ({"across": 2, "y": 0.1, "depth": 3}, (2, SPACE.behind(0.5, 0.1, 3)[1], -3)),
+        ):
+            with self.subTest(look=look):
+                element = CharacterElement.model_validate(character({"look": look}))
+                aim: Any = element.acts[0].look
+                around = MEADOW.model_copy(
+                    update={"things": MEADOW.things | {"sign-post": MEADOW.things["sign"]}}
+                )
+                made = scenery(SIGN, character(), around=around)
+                found = made.looking(aim, 10.5, Sights({}, moved))(2, (0.75, 1.5, 0.5))
+                self.assert_close(found, target)
+        self.assertEqual(asked, [12.5, 12.5])
 
 
 class OrderTest(CloseTest):

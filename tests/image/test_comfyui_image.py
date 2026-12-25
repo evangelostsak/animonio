@@ -1,5 +1,7 @@
+import hashlib
 import json
 import os
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -12,9 +14,12 @@ from typing import Any, ClassVar
 import yaml
 
 from animonio.character.images import read_png
+from animonio.environment.frozen import freeze
+from animonio.environment.load import load_world
 from tests.image.containers import image
 from tests.repository import ROOT, cache_arguments
 from tests.unit.character.samples.drawings import png_chunk
+from tests.unit.environment.worlds import write_world
 
 MANIFEST = yaml.safe_load((ROOT / "roles" / "animonio" / "vars" / "models.yml").read_text())
 (BIREFNET,) = MANIFEST["animonio_comfyui_manifest"]["birefnet"]["files"]
@@ -181,6 +186,37 @@ class ComfyUIImageTest(unittest.TestCase):
             (self.work / "second" / "image-1.png").read_bytes(),
             (self.work / "first" / "image-1.png").read_bytes(),
         )
+
+    def test_an_environment_freezes_generated_files_with_what_made_them(self) -> None:
+        self.assertEqual(self.first.returncode, 0, self.first.stderr[-4000:])
+        generated = self.work / "first"
+        directory = write_world(self.work / "environments", "meadow")
+        (directory / "pictures" / "sign.svg").unlink()
+        shutil.copyfile(generated / "image-1.png", directory / "pictures" / "sign.png")
+        shutil.copyfile(generated / "made.yml", directory / "pictures" / "sign.yml")
+        shutil.rmtree(directory / "clips" / "mill")
+        shutil.copytree(generated, directory / "clips" / "mill")
+        frozen = freeze(load_world(self.work / "environments", "meadow"))
+        manifest = yaml.safe_load((frozen / "manifest.yml").read_text(encoding="utf-8"))
+        graph = (ROOT / "workflows" / "remove-background.json").read_bytes()
+        for record, image_file in (
+            ("pictures/sign.yml", "pictures/sign.png"),
+            ("clips/mill/made.yml", "clips/mill/image-1.png"),
+        ):
+            with self.subTest(record=record):
+                made = manifest["made"][record]["generated"]
+                self.assertEqual(
+                    {name: made[name] for name in ("workflow", "sha256", "models", "seed")},
+                    {
+                        "workflow": "remove-background.yml",
+                        "sha256": hashlib.sha256(graph).hexdigest(),
+                        "models": {BIREFNET["name"]: BIREFNET["sha256"]},
+                        "seed": int(SEED),
+                    },
+                )
+                self.assertEqual(
+                    (frozen / image_file).read_bytes(), (generated / "image-1.png").read_bytes()
+                )
 
     def test_a_failing_node_fails_the_job_with_comfyuis_error_message(self) -> None:
         self.assertEqual((self.broken.returncode, self.broken.stdout), (1, ""))

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from animonio.pipeline.stages import Stage, Tools
     from animonio.pipeline.validate import Validated
+    from animonio.stages.compose.inputs import Stores
     from animonio.stages.render.port import Progress
 
 FIRST = "validate"
@@ -56,7 +57,7 @@ type Clock = Callable[[], float]
 class Request:
     project: Path
     engines: Path
-    characters: Path
+    stores: Stores
     work: Path
     output: Path
     start: str | None
@@ -89,7 +90,7 @@ class Run:
             valid = validate(
                 request.project,
                 request.engines,
-                request.characters,
+                request.stores,
                 tools.ffprobe,
                 tools.ffmpeg_version,
             )
@@ -203,7 +204,8 @@ def render_project(
     stages: Sequence[Stage],
 ) -> bool:
     """Args:
-    request: the project, engines, characters, work directory, output, and first forced stage.
+    request: the project, engines, characters and environments, work directory, output, and first
+        forced stage.
     tools: runs FFmpeg, ffprobe, the renderer, and frame captures, and asks FFmpeg its version.
     console: receives every progress line, warning, and failure as it happens.
     clock: returns seconds from a monotonic clock, for the stage durations.
@@ -221,7 +223,7 @@ def render_project(
             valid.project,
             request.project,
             valid.engines,
-            request.characters,
+            request.stores,
             request.work,
             tools,
             valid.ffmpeg_version,

@@ -15,7 +15,7 @@ from animonio.spec.problems import (
     location,
     unknown,
 )
-from tests.unit.documents import minimal, with_line, with_scene
+from tests.unit.pipeline.documents import minimal, with_line, with_scene
 
 ID_MESSAGE = "must be lowercase letters and digits joined by single hyphens, such as intro-2"
 REF_MESSAGE = "must name a frozen character version as <id>@v<N>, such as max@v2"

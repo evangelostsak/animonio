@@ -19,6 +19,7 @@ from animonio.spec.models import (
     Music,
     Place,
     Project,
+    Shot,
     Speech,
     Spot,
     TextElement,
@@ -27,7 +28,7 @@ from animonio.spec.models import (
     Verification,
     VideoElement,
 )
-from tests.unit.documents import errors, minimal, with_line, with_scene
+from tests.unit.pipeline.documents import errors, minimal, with_line, with_scene
 
 IDS = st.from_regex(ID_PATTERN, fullmatch=True)
 
@@ -601,6 +602,42 @@ class ElementTest(unittest.TestCase):
             [((*place, "x"), "less_than_equal"), ((*place, "depth"), "less_than_equal")],
         )
 
+    def test_a_character_stands_across_the_video_in_metres_or_in_a_place(self) -> None:
+        character: dict[str, object] = {"type": "character", "character": "max"}
+        path = ("scenes", 0, "elements", 0, "character")
+        good: list[dict[str, object]] = [
+            {"across": 40, "depth": 2},
+            {"across": -40},
+            {"across": 0, "x": 0.5},
+            {"place": "gate"},
+            {"place": "gate", "x": 0.5, "depth": 0},
+        ]
+        for fields in good:
+            with self.subTest(fields=fields):
+                self.assertEqual(errors(with_element(character | fields)), [])
+        self.assertEqual(
+            errors(with_element(character | {"across": -40.1})),
+            [((*path, "across"), "greater_than_equal")],
+        )
+        wrong: list[dict[str, object]] = [{"x": 0.4}, {"across": 0}, {"depth": 1}]
+        for fields in wrong:
+            with self.subTest(fields=fields):
+                self.assertEqual(
+                    errors(with_element(character | {"place": "gate"} | fields)),
+                    [(path, "one_place")],
+                )
+        both = with_element(character | {"across": 1, "x": 0.4})
+        self.assertEqual(errors(both), [(path, "x_or_across")])
+        reported: list[tuple[dict[str, object], str]] = [
+            ({"across": 1, "x": 0.4}, "needs x or across, not both"),
+            ({"place": "gate", "depth": 1}, "needs place, or x or across and depth"),
+        ]
+        for fields, message in reported:
+            with self.subTest(message=message), self.assertRaisesRegex(ValidationError, message):
+                CharacterElement.model_validate(character | fields)
+        with self.assertRaisesRegex(ValidationError, "needs exactly one of x or across"):
+            Place()
+
     def test_every_element_may_have_a_name(self) -> None:
         elements: list[dict[str, object]] = [
             {"type": "character", "character": "max"},
@@ -697,16 +734,22 @@ class ActTest(unittest.TestCase):
         self.assertEqual(act.face, Place(x=-1, depth=None))
         self.assertEqual(act.look, Spot(x=0, depth=None, y=1))
         self.assertEqual(Act(face=Place(x=1), look=Spot(x=1)).look, Spot(x=1, y=None))
-        for name, tag in (("go", ()), ("face", ("[place]",)), ("look", ("[place]",))):
+        for name in ("go", "face", "look"):
             with self.subTest(name=name):
                 self.assertEqual(
                     self.errors({name: {"x": 2.5, "depth": -2}}),
                     [
-                        (name, *tag, "x", "less_than_equal"),
-                        (name, *tag, "depth", "greater_than_equal"),
+                        (name, "[place]", "x", "less_than_equal"),
+                        (name, "[place]", "depth", "greater_than_equal"),
                     ],
                 )
-                self.assertEqual(self.errors({name: {}}), [(name, *tag, "x", "missing")])
+                for place in ({}, {"depth": 1}, {"x": 0.5, "across": 1}):
+                    self.assertEqual(self.errors({name: place}), [(name, "[place]", "x_or_across")])
+                self.assertEqual(self.errors({name: {"across": -40}}), [])
+                self.assertEqual(
+                    self.errors({name: {"across": 40.1}}),
+                    [(name, "[place]", "across", "less_than_equal")],
+                )
         self.assertEqual(
             self.errors({"face": {"x": 0, "y": 0}}), [("face", "[place]", "y", "extra_forbidden")]
         )
@@ -716,7 +759,8 @@ class ActTest(unittest.TestCase):
 
     def test_whatever_is_no_place_is_a_name(self) -> None:
         self.assertEqual(Act(face="half-left", look="max").face, "half-left")
-        for name in ("face", "look"):
+        self.assertEqual(Act(go="gate").go, "gate")
+        for name in ("go", "face", "look"):
             with self.subTest(name=name):
                 self.assertEqual(
                     self.errors({name: "Left"}), [(name, "[name]", "string_pattern_mismatch")]
@@ -768,16 +812,50 @@ class SceneTest(unittest.TestCase):
         scene = Project.model_validate(minimal()).scenes[0]
         self.assertEqual((scene.min_duration, scene.background, scene.elements), (0.0, None, []))
 
-    def test_a_scene_has_an_image_or_a_clip_behind_it(self) -> None:
-        clip = {"asset": "forest"}
-        self.assertEqual(errors(with_scene(background="paper")), [])
-        self.assertEqual(errors(with_scene(background_video=clip)), [])
-        document = with_scene(background="paper", background_video=clip)
-        self.assertEqual(errors(document), [(("scenes", 0), "one_background")])
+    def test_a_scene_has_an_environment_an_image_or_a_clip_behind_it(self) -> None:
+        behind: dict[str, object] = {
+            "environment": "forest@v2",
+            "background": "paper",
+            "background_video": {"asset": "forest"},
+        }
+        for name, value in behind.items():
+            with self.subTest(name=name):
+                self.assertEqual(errors(with_scene(**{name: value})), [])
+                document = with_scene(**{**behind, name: None})
+                self.assertEqual(errors(document), [(("scenes", 0), "one_background")])
         with self.assertRaisesRegex(
-            ValidationError, "needs background or background_video, not both"
+            ValidationError,
+            "needs at most one of environment, background, and background_video",
         ):
+            Project.model_validate(with_scene(**behind))
+        self.assertEqual(
+            errors(with_scene(environment="forest")),
+            [(("scenes", 0, "environment"), "string_pattern_mismatch")],
+        )
+
+    def test_a_camera_needs_an_environment(self) -> None:
+        self.assertEqual(errors(with_scene(environment="forest@v2", camera=[{}])), [])
+        document = with_scene(camera=[{}])
+        self.assertEqual(errors(document), [(("scenes", 0), "camera")])
+        with self.assertRaisesRegex(ValidationError, "needs an environment for its camera"):
             Project.model_validate(document)
+
+    def test_a_shot_keeps_what_it_does_not_say_and_takes_its_time(self) -> None:
+        self.assertEqual(
+            Shot(),
+            Shot(line=None, after=0.0, frame=None, show=[], follow=False, seconds=1.5),
+        )
+        for fields, kind in (
+            ({"after": -0.1}, "greater_than_equal"),
+            ({"seconds": -0.1}, "greater_than_equal"),
+            ({"seconds": 60.1}, "less_than_equal"),
+            ({"frame": "far"}, "literal_error"),
+        ):
+            with self.subTest(fields=fields):
+                document = with_scene(environment="forest@v2", camera=[fields])
+                self.assertEqual(errors(document), [(("scenes", 0, "camera", 0, *fields), kind)])
+        for seconds in (0, 60):
+            self.assertEqual(Shot(seconds=seconds).seconds, seconds)
 
     def test_minimum_length_cannot_be_negative(self) -> None:
         self.assertEqual(

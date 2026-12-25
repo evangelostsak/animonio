@@ -8,8 +8,10 @@ from typing import Any
 
 import yaml
 
-from animonio.assistant.client import AssistantError
-from animonio.assistant.describe import (
+from animonio.character.errors import CharacterError
+from animonio.character.recipe import build
+from animonio.generation.assistant.client import AssistantError
+from animonio.generation.assistant.describe import (
     PROMPTS_SCHEMA,
     Description,
     GenerationKind,
@@ -20,8 +22,6 @@ from animonio.assistant.describe import (
     ollama,
     recipe_schema,
 )
-from animonio.character.errors import CharacterError
-from animonio.character.recipe import build
 from animonio.spec.engines import Assistant
 from animonio.spec.generation import Brief, Frame, GenerationSuggestion
 from animonio.spec.models import Voice

@@ -1,6 +1,7 @@
 import math
 import unittest
 
+from animonio.spec.models import TextElement
 from animonio.stages.compose.motion import State
 from animonio.stages.compose.schedule import Schedule
 from animonio.stages.compose.tracks import (
@@ -10,6 +11,7 @@ from animonio.stages.compose.tracks import (
     breathing,
     clip_frames,
     eyes,
+    moment,
     motion,
     mouth_layer,
     mouths,
@@ -18,11 +20,35 @@ from animonio.stages.compose.tracks import (
     poses,
     resting_mouth,
     steps,
+    window,
 )
+from animonio.stages.timeline.layout import LineTime, SceneTime
 
 VIDEO = Video(10, 64, 48)
 HIDDEN = [0.0, 0.0, 0.0, 1.0]
 REST = [1.0, 0.0, 0.0, 1.0]
+TIMED = SceneTime("intro", 20, 80, (LineTime("a", 24, 44), LineTime("b", 48, 72)))
+
+
+class WindowTest(unittest.TestCase):
+    def test_an_element_is_shown_from_its_first_line_until_its_last_line(self) -> None:
+        cases = [
+            ({}, (20, 80)),
+            ({"from_line": "b"}, (48, 80)),
+            ({"until_line": "a"}, (20, 44)),
+            ({"from_line": "a", "until_line": "b"}, (24, 72)),
+        ]
+        for fields, expected in cases:
+            with self.subTest(fields=fields):
+                element = TextElement.model_validate({"type": "text", "text": "Hi", **fields})
+                self.assertEqual(window(element, TIMED), expected)
+
+
+class MomentTest(unittest.TestCase):
+    def test_a_moment_counts_from_the_start_of_the_scene_or_of_a_line(self) -> None:
+        for line, after, expected in ((None, 0, 2), (None, 0.5, 2.5), ("a", 0, 2.4), ("b", 1, 5.8)):
+            with self.subTest(line=line, after=after):
+                self.assertAlmostEqual(moment(TIMED, line, after, 10), expected)
 
 
 class StepsTest(unittest.TestCase):

@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from animonio.assistant.client import AssistantError, chat
+from animonio.generation.assistant.client import AssistantError, chat
 from animonio.spec.engines import Assistant
 from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port
 

@@ -1,9 +1,9 @@
 import unittest
 from typing import Any
 
-from animonio.spec.acts import acting, name_of, named
+from animonio.spec.acts import Around, acting, name_of, name_problems, named
 from animonio.spec.models import Project, Scene
-from tests.unit.documents import LINE, with_scene
+from tests.unit.pipeline.documents import LINE, with_scene
 
 FACES = "away, half-left, half-right, left"
 
@@ -95,10 +95,16 @@ class ActTest(unittest.TestCase):
 
     def test_a_character_cannot_turn_to_itself(self) -> None:
         self.assertEqual(
-            problems(character("max", {"face": "max"}), character("ann", {"look": "me"}, id="me")),
+            problems(
+                character("max", {"face": "max"}),
+                character("ann", {"look": "me"}, id="me"),
+                character("bob", place="bob"),
+                environment="forest@v2",
+            ),
             [
                 "scenes[3].elements[0].acts[0].face: 'max' is the character itself",
                 "scenes[3].elements[1].acts[0].look: 'me' is the character itself",
+                "scenes[3].elements[2].place: 'bob' is the character itself",
             ],
         )
 
@@ -114,8 +120,103 @@ class ActTest(unittest.TestCase):
             ],
         )
 
+    def test_a_name_of_a_place_needs_an_environment(self) -> None:
+        shown = character("max", {"go": "gate"}, place="gate")
+        none = "unknown name 'gate', expected one of: (none declared)"
+        self.assertEqual(
+            problems(shown),
+            [
+                f"scenes[3].elements[0].place: {none}",
+                f"scenes[3].elements[0].acts[0].go: {none}",
+            ],
+        )
+        self.assertEqual(problems(shown, environment="forest@v2"), [])
+
+    def test_the_camera_names_lines_and_elements(self) -> None:
+        shots = [{"line": "l01", "show": ["ann"]}, {"line": "l07", "show": ["gate", "max"]}]
+        self.assertEqual(
+            problems(
+                character(),
+                character(),
+                character("ann", {"line": "l08", "action": "wave"}),
+                environment="forest@v2",
+                camera=shots,
+            ),
+            [
+                "scenes[3].elements[2].acts[0].line: unknown line 'l08', expected one of: l01",
+                "scenes[3].camera[1].line: unknown line 'l07', expected one of: l01",
+                (
+                    "scenes[3].camera[1].show[1]: 'max' names more than one element, so give them "
+                    "an id"
+                ),
+            ],
+        )
+
     def test_names_are_checked_before_acts(self) -> None:
         self.assertEqual(
             problems(character("max", {"face": "sun"}), text(id="left"))[0],
             "scenes[3].elements[1].id: 'left' is the name of a direction",
+        )
+
+
+class AroundTest(unittest.TestCase):
+    AROUND = Around(("gate", "well"), ("oak",))
+
+    def problems(self, *elements: dict[str, Any], **fields: object) -> list[str]:
+        shown = scene(*elements, environment="forest@v2", **fields)
+        return [str(problem) for problem in name_problems("scenes[3]", shown, self.AROUND)]
+
+    def test_characters_and_the_camera_use_the_names_of_the_environment(self) -> None:
+        acts = [{"go": "well"}, {"face": "oak"}, {"face": "gate"}, {"look": "oak"}]
+        self.assertEqual(
+            self.problems(
+                character("max", *acts, {"go": {"across": 1}}, place="gate"),
+                text(id="sign"),
+                camera=[{"show": ["max", "gate", "oak", "sign"]}],
+            ),
+            [],
+        )
+
+    def test_a_character_goes_only_to_places(self) -> None:
+        known = "expected one of: gate, well"
+        self.assertEqual(
+            self.problems(character("max", {"go": "oak"}, place="oak"), text(id="sign")),
+            [
+                f"scenes[3].elements[0].place: unknown name 'oak', {known}",
+                f"scenes[3].elements[0].acts[0].go: unknown name 'oak', {known}",
+            ],
+        )
+
+    def test_unknown_names_list_everything_that_is_there(self) -> None:
+        self.assertEqual(
+            self.problems(
+                text(),
+                character("max", {"action": "wave"}, {"face": "sun", "look": "moon"}),
+                camera=[{}, {"show": ["max", "star"]}],
+            ),
+            [
+                (
+                    f"scenes[3].elements[1].acts[1].face: unknown name 'sun', expected one of: "
+                    f"{FACES.replace('half-left', 'gate, half-left', 1)}, max, oak, right, viewer, "
+                    "well"
+                ),
+                (
+                    "scenes[3].elements[1].acts[1].look: unknown name 'moon', expected one of: "
+                    "ahead, gate, max, oak, viewer, well"
+                ),
+                (
+                    "scenes[3].camera[1].show[1]: unknown name 'star', expected one of: "
+                    "gate, max, oak, well"
+                ),
+            ],
+        )
+
+    def test_an_element_does_not_share_a_name_with_the_environment(self) -> None:
+        self.assertEqual(
+            self.problems(text(id="gate"), character("oak"), character("oak"), text(id="sign")),
+            [
+                "scenes[3].elements[0]: 'gate' is also the name of a place",
+                "scenes[3].elements[1]: 'oak' is also the name of a thing",
+                "scenes[3].elements[2]: 'oak' is also the name of a thing",
+            ],
         )

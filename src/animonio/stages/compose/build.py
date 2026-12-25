@@ -19,10 +19,13 @@ from animonio.spec.problems import SpecError
 from animonio.stages.captions.build import milliseconds
 from animonio.stages.captions.cues import cues
 from animonio.stages.compose import figure, glyphs
-from animonio.stages.compose.acting.casting import PUPPET, cast, problems
+from animonio.stages.compose.acting import surround
+from animonio.stages.compose.acting.camera import Filmed
+from animonio.stages.compose.acting.casting import PUPPET, cast
 from animonio.stages.compose.acting.direct import Role, Scenery, begun
+from animonio.stages.compose.acting.rehearse import settled
 from animonio.stages.compose.acting.space import Space
-from animonio.stages.compose.acting.stage import stage
+from animonio.stages.compose.acting.stage import filmed_stage, play, stage
 from animonio.stages.compose.clips import SUFFIX, Cut, extract
 from animonio.stages.compose.inputs import ComposeError, shapes, words
 from animonio.stages.compose.puppet import Acting, model, tracks
@@ -38,6 +41,7 @@ from animonio.stages.compose.tracks import (
     mouths,
     poses,
     resting_mouth,
+    window,
 )
 from animonio.stages.lipsync.sync import LIP_SYNCED
 from animonio.stages.timeline.layout import read
@@ -46,8 +50,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from animonio.character.load import Character
+    from animonio.environment.load import Footage, World
     from animonio.spec.models import Clip, Element, Project, Scene, TextElement
     from animonio.stages.compose.clips import Tools
+    from animonio.stages.compose.inputs import Stores
     from animonio.stages.timeline.layout import Layout, SceneTime
 
 COMPOSITION = "composition"
@@ -96,7 +102,8 @@ class Context:
     video: the size and frame rate of the video.
     cast: the characters made of pictures or a puppet, by their id in the project.
     figures: the 3D characters, by their id in the project.
-    clips: the pictures of every video clip, by its asset id.
+    clips: the pictures of every video clip, by its asset id or by its key in an environment.
+    worlds: the environments by their version, such as forest@v1.
     """
 
     project: Project
@@ -106,6 +113,7 @@ class Context:
     cast: dict[str, Character]
     figures: dict[str, Figure]
     clips: dict[str, list[Path]]
+    worlds: dict[str, World]
 
 
 def seconds(frames: int, fps: int) -> str:
@@ -141,11 +149,20 @@ def legible(where: str, text: str) -> str:
     return text
 
 
-def window(element: Element, timed: SceneTime) -> tuple[int, int]:
-    lines = {line.id: line for line in timed.lines}
-    start = timed.start if element.from_line is None else lines[element.from_line].start
-    end = timed.end if element.until_line is None else lines[element.until_line].end
-    return start, end
+def world_cuts(
+    project: Project, laid: Layout, worlds: Mapping[str, World]
+) -> dict[str, tuple[Footage, int]]:
+    """Returns every clip of an environment with the most frames that a scene shows of it."""
+    found: dict[str, tuple[Footage, int]] = {}
+    for index, scene in enumerate(project.scenes):
+        if scene.environment is None:
+            continue
+        length = laid.scenes[index].end - laid.scenes[index].start
+        for name, clip in worlds[scene.environment].clips.items():
+            key = surround.clip_key(scene.environment, name)
+            _, most = found.get(key, (clip, length))
+            found[key] = clip, max(most, length)
+    return found
 
 
 def clip_lengths(project: Project, laid: Layout) -> dict[str, int]:
@@ -206,12 +223,25 @@ def stage_part(context: Context, scene: Scene, timed: SceneTime, roles: dict[int
     timed: when it and its lines start and end.
     roles: its 3D characters by the number of their element.
 
-    Returns the one picture that shows all of them.
+    Returns the one picture that shows all of them, and the environment around them.
     """
     video = context.video
     node, published = f"stage-{scene.id}", f"stages/{scene.id}.json"
     space = Space(video.width / video.height)
-    data = stage(Scenery(space, scene, roles), video.width, video.height)
+    files = {figure.published(role.figure): role.figure.model for role in roles.values()}
+    if scene.environment is None:
+        data = stage(Scenery(space, scene, roles), video.width, video.height)
+    else:
+        world = context.worlds[scene.environment]
+        clips = {
+            name: context.clips[surround.clip_key(scene.environment, name)] for name in world.clips
+        }
+        scenery = Scenery(space, scene, roles, world.definition)
+        cast = {number: play(scenery, number) for number in roles}
+        burnt_in = context.project.captions.burn_in
+        filmed = Filmed(scenery, cast, timed, video.fps, burnt_in, world)
+        data = filmed_stage(filmed, video, surround.surroundings(world, clips, timed))
+        files |= surround.files(world, clips)
     track = {
         "id": node,
         "motion": motion(timed.start, timed.end, None, None, video),
@@ -220,7 +250,7 @@ def stage_part(context: Context, scene: Scene, timed: SceneTime, roles: dict[int
     return Part(
         f'<canvas id="{node}" class="element figure"></canvas>',
         (track,),
-        {figure.published(role.figure): role.figure.model for role in roles.values()},
+        files,
         {published: json.dumps(data, separators=(",", ":")).encode()},
     )
 
@@ -388,12 +418,15 @@ def scene_part(context: Context, index: int, scene: Scene, timed: SceneTime) -> 
         for number, element in enumerate(scene.elements)
         if isinstance(element, CharacterElement) and element.character in context.figures
     }
-    children = [
+    # Exception: an environment fills the picture, so everything else has to be drawn after it.
+    first = [] if scene.environment is None else [stage_part(context, scene, timed, roles)]
+    staged = list(roles)[1:] if scene.environment is None else list(roles)
+    children = first + [
         stage_part(context, scene, timed, roles)
         if number in roles
         else element_part(context, spots[number], element)
         for number, element in enumerate(scene.elements)
-        if number not in list(roles)[1:]
+        if number not in staged
     ]
     files: dict[str, Path] = {}
     made: dict[str, bytes] = {}
@@ -515,11 +548,11 @@ def publish(context: Context, laid: Layout) -> Composed:
     return Composed(directory, laid.frames, context.video.fps)
 
 
-def compose(project: Project, source: Path, characters: Path, work: Path, tools: Tools) -> Composed:
+def compose(project: Project, source: Path, stores: Stores, work: Path, tools: Tools) -> Composed:
     """Args:
     project: the project to compose.
     source: the directory of the project file, which asset paths start from.
-    characters: the directory that holds the frozen character versions.
+    stores: the directories that hold the frozen characters and environments.
     work: the work directory that holds the timeline, the cues, and the words.
     tools: runs FFmpeg and ffprobe, only for a project that shows clips.
 
@@ -527,19 +560,21 @@ def compose(project: Project, source: Path, characters: Path, work: Path, tools:
     """
     laid = read(project, work)
     video = Video(project.format.fps, project.format.width, project.format.height)
-    actors = cast(project, characters)
-    wrong = problems(project, actors)
+    actors = cast(project, stores.characters)
+    worlds = surround.worlds(project, stores.environments)
+    wrong = settled(project, actors, worlds)
     if wrong:
         raise SpecError(wrong)
     figures = {name: actor for name, actor in actors.items() if isinstance(actor, Figure)}
     flat = {name: actor for name, actor in actors.items() if not isinstance(actor, Figure)}
+    cuts = [
+        Cut(name, source / project.assets[name], video.fps, frames)
+        for name, frames in clip_lengths(project, laid).items()
+    ]
+    cuts += [
+        Cut(key, clip.source, video.fps, frames, clip.fps)
+        for key, (clip, frames) in world_cuts(project, laid, worlds).items()
+    ]
     with tempfile.TemporaryDirectory(dir=work) as staged:
-        clips = {
-            name: extract(
-                tools,
-                Cut(name, source / project.assets[name], video.fps, frames),
-                Path(staged) / name,
-            )
-            for name, frames in clip_lengths(project, laid).items()
-        }
-        return publish(Context(project, source, work, video, flat, figures, clips), laid)
+        clips = {cut.name: extract(tools, cut, Path(staged) / cut.name) for cut in cuts}
+        return publish(Context(project, source, work, video, flat, figures, clips, worlds), laid)

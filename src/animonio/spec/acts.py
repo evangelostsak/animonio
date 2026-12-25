@@ -1,19 +1,49 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from animonio.spec.models import CharacterElement
 from animonio.spec.problems import Problem, unknown
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Iterator
 
-    from animonio.spec.models import Act, Element, Face, Look, Scene
+    from animonio.spec.models import Element, Scene
 
 VIEWER = "viewer"
 AHEAD = "ahead"
 FACES = (VIEWER, "left", "half-left", "half-right", "right", "away")
 LOOKS = (AHEAD, VIEWER)
+
+
+@dataclass(frozen=True)
+class Around:
+    """Args:
+    places: the names of the places of an environment.
+    things: the names of its things.
+    """
+
+    places: tuple[str, ...]
+    things: tuple[str, ...]
+
+
+NOTHING = Around((), ())
+
+
+@dataclass(frozen=True)
+class Use:
+    """Args:
+    path: where the project file uses a name.
+    name: the name.
+    known: the names that are known there.
+    own: the number of the element that uses it; None for the camera.
+    """
+
+    path: str
+    name: str
+    known: tuple[str, ...]
+    own: int | None
 
 
 def name_of(element: Element) -> str | None:
@@ -45,49 +75,78 @@ def id_problems(path: str, scene: Scene) -> list[Problem]:
     return problems
 
 
-def target_problems(
-    path: str,
-    target: Face | Look | None,
-    directions: Collection[str],
-    names: dict[str, list[int]],
-    own: int,
-) -> list[Problem]:
-    """Args:
-    path: where the target is in the project file.
-    target: a direction, the name of an element, or a place; None names nothing.
-    directions: the directions that are known there.
-    names: the numbers of the elements of the scene by their name.
-    own: the number of the element that turns.
-    """
-    if not isinstance(target, str) or target in directions:
-        return []
-    if target not in names:
-        return unknown(path, "name", target, [*directions, *names])
-    if len(names[target]) > 1:
-        return [Problem(path, f"{target!r} names more than one element, so give them an id")]
-    return [Problem(path, f"{target!r} is the character itself")] if names[target] == [own] else []
+def uses(path: str, scene: Scene, around: Around) -> Iterator[Use]:
+    """Returns every name that the characters and the camera of a scene use."""
+    names = (*named(scene), *around.places, *around.things)
+    for index, element in enumerate(scene.elements):
+        if not isinstance(element, CharacterElement):
+            continue
+        at = f"{path}.elements[{index}]"
+        if element.place is not None:
+            yield Use(f"{at}.place", element.place, around.places, index)
+        for number, act in enumerate(element.acts):
+            for field, target, known in (
+                ("go", act.go, around.places),
+                ("face", act.face, (*FACES, *names)),
+                ("look", act.look, (*LOOKS, *names)),
+            ):
+                if isinstance(target, str):
+                    yield Use(f"{at}.acts[{number}].{field}", target, known, index)
+    for number, shot in enumerate(scene.camera):
+        for place, name in enumerate(shot.show):
+            yield Use(f"{path}.camera[{number}].show[{place}]", name, names, None)
 
 
-def act_problems(path: str, act: Act, scene: Scene, own: int) -> list[Problem]:
+def unclear(use: Use, names: dict[str, list[int]]) -> list[Problem]:
+    """Returns what is wrong with a name that may stand for an element of the scene."""
+    if len(names.get(use.name, ())) > 1:
+        message = f"{use.name!r} names more than one element, so give them an id"
+        return [Problem(use.path, message)]
+    if names.get(use.name) == [use.own]:
+        return [Problem(use.path, f"{use.name!r} is the character itself")]
+    return []
+
+
+def line_problems(path: str, scene: Scene) -> list[Problem]:
+    lines = [line.id for line in scene.lines]
+    asked = [
+        (f"{path}.elements[{index}].acts[{number}].line", act.line)
+        for index, element in enumerate(scene.elements)
+        if isinstance(element, CharacterElement)
+        for number, act in enumerate(element.acts)
+    ]
+    asked += [
+        (f"{path}.camera[{number}].line", shot.line) for number, shot in enumerate(scene.camera)
+    ]
+    return [problem for at, line in asked for problem in unknown(at, "line", line, lines)]
+
+
+def name_problems(path: str, scene: Scene, around: Around) -> list[Problem]:
     """Args:
-    path: where the act is in the project file.
-    act: something that a character does.
-    scene: the scene of the character.
-    own: the number of its element.
+    path: where the scene is in the project file.
+    scene: the scene.
+    around: the names of its environment.
+
+    Returns every name that nothing in the scene has, and every one that has two meanings.
     """
-    names = named(scene)
     return [
-        *unknown(f"{path}.line", "line", act.line, [line.id for line in scene.lines]),
-        *target_problems(f"{path}.face", act.face, FACES, names, own),
-        *target_problems(f"{path}.look", act.look, LOOKS, names, own),
+        Problem(f"{path}.elements[{index}]", f"{name!r} is also the name of a {kind}")
+        for name, numbers in named(scene).items()
+        for index in numbers
+        for kind, known in (("place", around.places), ("thing", around.things))
+        if name in known
+    ] + [
+        problem
+        for use in uses(path, scene, around)
+        for problem in unknown(use.path, "name", use.name, use.known)
     ]
 
 
 def acting(path: str, scene: Scene) -> list[Problem]:
-    return id_problems(path, scene) + [
-        problem
-        for index, element in enumerate(scene.elements)
-        if isinstance(element, CharacterElement)
-        for number, act in enumerate(element.acts)
-        for problem in act_problems(f"{path}.elements[{index}].acts[{number}]", act, scene, index)
-    ]
+    """Returns what is wrong without a look into the environment of the scene."""
+    names = named(scene)
+    problems = id_problems(path, scene) + line_problems(path, scene)
+    problems += [problem for use in uses(path, scene, NOTHING) for problem in unclear(use, names)]
+    if scene.environment is None:
+        problems += name_problems(path, scene, NOTHING)
+    return problems

@@ -8,17 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from animonio import __version__, textfile
-from animonio.assistant.client import AssistantError
-from animonio.assistant.describe import (
-    SUGGESTION,
-    Description,
-    GenerationKind,
-    RecipeKind,
-    accept,
-    dump,
-    ollama,
-)
-from animonio.assistant.describe import describe as describe_character
 from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.figure import sheet as figure_sheet
@@ -29,6 +18,19 @@ from animonio.character.figure.kinds import load_any
 from animonio.character.freeze import freeze
 from animonio.character.recipe import RECIPE, random_recipe, write_recipe
 from animonio.character.recipe import build as build_character
+from animonio.environment.frozen import freeze as freeze_world
+from animonio.environment.load import load_world
+from animonio.generation.assistant.client import AssistantError
+from animonio.generation.assistant.describe import (
+    SUGGESTION,
+    Description,
+    GenerationKind,
+    RecipeKind,
+    accept,
+    dump,
+    ollama,
+)
+from animonio.generation.assistant.describe import describe as describe_character
 from animonio.generation.client import GenerationError, Progress, Stepped
 from animonio.generation.generate import Request as GenerationRequest
 from animonio.generation.generate import generate
@@ -49,9 +51,9 @@ from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.audio.mix import MixError, describe, mix
 from animonio.stages.captions.build import build
 from animonio.stages.compose import clips
-from animonio.stages.compose.acting import casting
+from animonio.stages.compose.acting import rehearse
 from animonio.stages.compose.build import compose
-from animonio.stages.compose.inputs import ComposeError
+from animonio.stages.compose.inputs import ComposeError, Stores
 from animonio.stages.lipsync.rhubarb import LipSyncError
 from animonio.stages.lipsync.sync import sync
 from animonio.stages.qa import probe
@@ -73,6 +75,9 @@ if TYPE_CHECKING:
     from animonio.spec.engines import Assistant, Generation
 
 DESCRIPTION = "Render animated videos with text-to-speech narration from a project file."
+# Exception: every other directory has to be named, but only a project with an environment needs
+# this one, and one without the environment that it names fails with the path it looked for.
+ENVIRONMENTS = Path("environments")
 KIND_OPTIONS = {"recipe": ("parts",), "generation": ("canvas", "candidates")}
 
 
@@ -141,6 +146,7 @@ def add_render_command(commands: argparse._SubParsersAction[argparse.ArgumentPar
         metavar="STAGE",
         help=f"run this stage and every later one even when unchanged: {', '.join(STAGE_NAMES)}",
     )
+    add_environments(renderer)
     renderer.add_argument("project", type=Path, help="the project file")
 
 
@@ -461,6 +467,30 @@ def add_action_commands(commands: argparse._SubParsersAction[argparse.ArgumentPa
         )
 
 
+def add_environments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--environments",
+        type=Path,
+        default=ENVIRONMENTS,
+        metavar="DIR",
+        help=f"the directory that holds the environments ({ENVIRONMENTS}/ when left out)",
+    )
+
+
+def add_environment_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    environment = commands.add_parser(
+        "environment", help="validate and freeze the environments of scenes"
+    )
+    actions = environment.add_subparsers(dest="action", metavar="ACTION", required=True)
+    for name, text in (
+        ("validate", "check an environment, its files, and the records of what made them"),
+        ("freeze", "store the next immutable environment version"),
+    ):
+        parser = strict(actions.add_parser(name, help=text))
+        add_environments(parser)
+        parser.add_argument("id", metavar="ID", help="the environment id")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="animonio", description=DESCRIPTION, allow_abbrev=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -477,6 +507,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="the directory that holds the characters",
     )
+    add_environments(validate)
     validate.add_argument("project", type=Path, help="the project file")
     export = strict(
         commands.add_parser("schema", help="write the JSON Schema of the project file format")
@@ -562,6 +593,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="the work directory that holds the timeline, the cues, and the composition",
     )
+    add_environments(composer)
     composer.add_argument("project", type=Path, help="the project file")
     video = strict(
         commands.add_parser("video", help="render the composition into a silent H.264 video")
@@ -629,6 +661,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_render_command(commands)
     add_character_commands(commands)
     add_action_commands(commands)
+    add_environment_commands(commands)
     add_generate_command(commands)
     return parser
 
@@ -647,10 +680,11 @@ def validate(arguments: argparse.Namespace) -> int:
     unreadable = clips.problems(loaded, project.parent, probe.run)
     if unreadable:
         return report(project, SpecError(unreadable))
-    unfrozen = casting.unfrozen(loaded, arguments.characters)
+    stores = Stores(arguments.characters, arguments.environments)
+    unfrozen = rehearse.unfrozen(loaded, stores)
     if unfrozen:
         return character_problems(CharacterError(unfrozen))
-    wrong = casting.problems(loaded, casting.cast(loaded, arguments.characters))
+    wrong = rehearse.problems(loaded, stores)
     if wrong:
         return report(project, SpecError(wrong))
     sys.stdout.write(f"{project}: valid\n")
@@ -748,10 +782,9 @@ def lip_sync(arguments: argparse.Namespace) -> int:
 def composition(arguments: argparse.Namespace) -> int:
     project = arguments.project
     tools = clips.Tools(ffmpeg.run, probe.run)
+    stores = Stores(arguments.characters, arguments.environments)
     try:
-        composed = compose(
-            load(project), project.parent, arguments.characters, arguments.work, tools
-        )
+        composed = compose(load(project), project.parent, stores, arguments.work, tools)
     except SpecError as error:
         return report(project, error)
     except CharacterError as error:
@@ -847,9 +880,8 @@ def produce(arguments: argparse.Namespace) -> int:
 
     renderer = HyperFrames(arguments.workers, work / CACHE)
     tools = PipelineTools(ffmpeg.run, probe.run, renderer, capture, ffmpeg.version)
-    request = Request(
-        project, arguments.engines, arguments.characters, work, arguments.output, arguments.start
-    )
+    stores = Stores(arguments.characters, arguments.environments)
+    request = Request(project, arguments.engines, stores, work, arguments.output, arguments.start)
     succeeded = render_project(request, tools, Console(say, warn, progress), time.monotonic, STAGES)
     return 0 if succeeded else 1
 
@@ -924,6 +956,22 @@ def character(arguments: argparse.Namespace) -> int:
         sys.stdout.write(f"{version}: frozen as {found.id}@{version.name}\n")
     else:
         sys.stdout.write(f"{found.directory}: valid\n")
+    return 0
+
+
+def surroundings(arguments: argparse.Namespace) -> int:
+    try:
+        world = load_world(arguments.environments, arguments.id)
+    except CharacterError as error:
+        return character_problems(error)
+    unreadable = clips.footage_problems(world, probe.run)
+    if unreadable:
+        return character_problems(CharacterError(unreadable))
+    if arguments.action == "freeze":
+        version = freeze_world(world)
+        sys.stdout.write(f"{version}: frozen as {world.id}@{version.name}\n")
+    else:
+        sys.stdout.write(f"{world.directory}: valid\n")
     return 0
 
 
@@ -1112,6 +1160,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "render": produce,
     "character": character,
     "action": movement,
+    "environment": surroundings,
     "generate": generate_images,
 }
 

@@ -33,15 +33,16 @@ RENDER_WORKERS := 2
 RENDER_NAME = $(subst /,-,$(patsubst %/,%,$(dir $(PROJECT))))
 RENDER_INPUT = $(RENDER_ROOT)/input/$(RENDER_NAME)
 RENDER_OUTPUT = $(RENDER_ROOT)/output/$(RENDER_NAME)
-RENDER_VERSIONS = $(call frozen_versions,(companions/)?[^/]+)
+RENDER_VERSIONS = $(strip $(call frozen_versions,characters,(companions/)?[^/]+) $(call frozen_versions,environments,[^/]+))
 BLENDER := 5.3.1
 BLENDER_PYTHON := 3.13
 BLENDER_PACKAGES_BEFORE := 2026-12-09T00:00:00Z
 BLENDER_RESOURCES := $(CURDIR)/build/blender
 CHARACTER_DIRECTORY = characters/$(CHARACTER)
 CHARACTER_MODEL = $(CHARACTER_DIRECTORY)/model
+ENVIRONMENT_MODELS = environments/$(ENVIRONMENT)/models
 CHARACTER_FILE = find $(CHARACTER_DIRECTORY) -mindepth 1 ! -type d ! -path $(CHARACTER_DIRECTORY)/.gitignore -print -quit
-CHARACTER_VERSIONS = $(call frozen_versions,$(CHARACTER))
+CHARACTER_VERSIONS = $(call frozen_versions,characters,$(CHARACTER))
 CHARACTER_VERSIONS_JSON = [$(subst $(space),$(comma) ,$(patsubst characters/%,"%",$(CHARACTER_VERSIONS)))]
 UP_FILES = $(if $(filter true,$(GPU))$(CACHE),--file compose.yml $(if $(filter true,$(GPU)),--file compose-gpu.yml) \
 	$(if $(CACHE),--file cache/controller.yml))
@@ -108,10 +109,17 @@ define require_character
 	$(if $(shell printf '%s' '$(CHARACTER)' | grep -xE '[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?'),,$(error CHARACTER must be a folder below characters/ such as dummy or companions/dummy; got $(CHARACTER)))
 endef
 
-# Param: $(1) the folder below characters/ whose frozen versions are listed, as an extended regular expression.
+# Param: $(1) characters or environments, $(2) the folder below it whose frozen versions are listed, as an extended regular expression.
 define frozen_versions
-$(shell test ! -d characters || find characters -regextype posix-extended -type f \
-	-regex 'characters/$(1)/v[1-9][0-9]*/manifest\.yml' -printf '%h\n' | sort --version-sort)
+$(shell test ! -d $(1) || find $(1) -regextype posix-extended -type f \
+	-regex '$(1)/$(2)/v[1-9][0-9]*/manifest\.yml' -printf '%h\n' | sort --version-sort)
+endef
+
+# Param: $(1) the script that Blender's Python runs, and its arguments.
+define blender
+	BLENDER_USER_RESOURCES=$(BLENDER_RESOURCES) PYTHONDONTWRITEBYTECODE=1 \
+		uv run --no-project --python $(BLENDER_PYTHON) --exclude-newer $(BLENDER_PACKAGES_BEFORE) --with bpy==$(BLENDER) \
+		python $(1)
 endef
 
 # Param: $(1) the options of ansible-playbook besides the inventory, $(2) the playbook.
@@ -305,13 +313,14 @@ render: ## Render PROJECT through the running local stack into OUTPUT, with its 
 	$(call require_var,PROJECT)
 	$(call require_var,OUTPUT)
 	$(WORKER) rm -rf $(RENDER_INPUT) $(RENDER_OUTPUT)
-	$(WORKER) mkdir -p $(RENDER_INPUT)/project $(RENDER_INPUT)/characters $(RENDER_OUTPUT)
+	$(WORKER) mkdir -p $(RENDER_INPUT)/project $(RENDER_INPUT)/characters $(RENDER_INPUT)/environments $(RENDER_OUTPUT)
 	tar --create --file - --directory $(dir $(PROJECT)) . \
 		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT)/project
 	$(if $(RENDER_VERSIONS),tar --create --file - $(RENDER_VERSIONS) \
 		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT))
 	status=0; $(WORKER) animonio render --engines /etc/animonio/engines.yml \
-		--characters $(RENDER_INPUT)/characters --work $(RENDER_ROOT)/work/$(RENDER_NAME) \
+		--characters $(RENDER_INPUT)/characters --environments $(RENDER_INPUT)/environments \
+		--work $(RENDER_ROOT)/work/$(RENDER_NAME) \
 		--workers $(RENDER_WORKERS) --output $(RENDER_OUTPUT)/$(notdir $(OUTPUT)) \
 		$(RENDER_INPUT)/project/$(notdir $(PROJECT)) || status=$$?; \
 	mkdir -p $(dir $(OUTPUT)); \
@@ -323,9 +332,14 @@ render: ## Render PROJECT through the running local stack into OUTPUT, with its 
 character-build: ## Build a 3D character's model/character.glb from its model/build.py with the pinned Blender package (CHARACTER)
 	$(call require_character)
 	$(if $(wildcard $(CHARACTER_MODEL)/build.py),,$(error $(CHARACTER_MODEL)/build.py is missing: only a 3D character has a model to build))
-	BLENDER_USER_RESOURCES=$(BLENDER_RESOURCES) PYTHONDONTWRITEBYTECODE=1 \
-		uv run --no-project --python $(BLENDER_PYTHON) --exclude-newer $(BLENDER_PACKAGES_BEFORE) --with bpy==$(BLENDER) \
-		python $(CHARACTER_MODEL)/build.py $(CHARACTER_MODEL)/character.glb
+	$(call blender,$(CHARACTER_MODEL)/build.py $(CHARACTER_MODEL)/character.glb)
+
+.PHONY: environment-build
+environment-build: ## Build every model of an environment from its models/build.py with the pinned Blender package (ENVIRONMENT)
+	$(call require_var,ENVIRONMENT)
+	$(if $(shell printf '%s' '$(ENVIRONMENT)' | grep -xE '[a-z0-9]+(-[a-z0-9]+)*'),,$(error ENVIRONMENT must be a folder below environments/ such as forest; got $(ENVIRONMENT)))
+	$(if $(wildcard $(ENVIRONMENT_MODELS)/build.py),,$(error $(ENVIRONMENT_MODELS)/build.py is missing))
+	$(call blender,$(ENVIRONMENT_MODELS)/build.py $(ENVIRONMENT_MODELS))
 
 .PHONY: character-sheet
 character-sheet: ## Write the contact sheet of a character to OUTPUT inside the app image (CHARACTER, OUTPUT)

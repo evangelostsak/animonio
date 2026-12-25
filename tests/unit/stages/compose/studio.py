@@ -12,6 +12,7 @@ from animonio.character.layers import REQUIRED
 from animonio.character.load import load as load_character
 from animonio.spec.load import load
 from animonio.spec.models import Project
+from animonio.stages.compose.inputs import Stores
 from tests.repository import ROOT
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, png, svg, write_character
 
@@ -129,6 +130,7 @@ class Studio:
             root / "characters",
             root / "work",
         )
+        self.stores = Stores(self.characters, root / "environments")
         self.source.mkdir()
         (self.work / "cues").mkdir(parents=True)
         (self.source / "paper.svg").write_bytes(PAPER)

@@ -14,7 +14,7 @@ from animonio.spec.checks import (
 )
 from animonio.spec.models import Project
 from animonio.spec.problems import Problem
-from tests.unit.documents import LINE, minimal, with_scene
+from tests.unit.pipeline.documents import LINE, minimal, with_scene
 
 NONE = "expected one of: (none declared)"
 

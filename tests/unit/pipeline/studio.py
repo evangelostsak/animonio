@@ -15,6 +15,7 @@ from animonio.pipeline.run import Console, Request
 from animonio.pipeline.stages import Tools
 from animonio.stages.audio.loudness import EBUR128, Loudness
 from animonio.stages.captions.align import script_words
+from animonio.stages.compose.inputs import Stores
 from animonio.stages.render.port import Progress
 from animonio.stages.speech import audio
 from tests.unit.character.samples.drawings import definition, svg, write_character
@@ -157,6 +158,7 @@ class Studio:
         self.workspace = tempfile.TemporaryDirectory()
         root = Path(self.workspace.name)
         self.source, self.characters = root / "project", root / "characters"
+        self.stores = Stores(self.characters, root / "environments")
         self.work = root / "build" / "work"
         self.output = root / "out" / "renders" / "intro.mp4"
         self.project = self.source / "project.yml"
@@ -207,7 +209,7 @@ class Studio:
         )
 
     def request(self, start: str | None) -> Request:
-        return Request(self.project, self.engines, self.characters, self.work, self.output, start)
+        return Request(self.project, self.engines, self.stores, self.work, self.output, start)
 
     def report(self) -> dict[str, Any]:
         text = self.output.with_suffix(".render.json").read_text(encoding="utf-8")

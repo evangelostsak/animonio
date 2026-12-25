@@ -17,6 +17,8 @@ def validate(project: Path) -> subprocess.CompletedProcess[str]:
             "validate",
             "--characters",
             str(ROOT / "characters"),
+            "--environments",
+            str(ROOT / "environments"),
             str(project),
         ],
         capture_output=True,
@@ -37,7 +39,8 @@ class ExamplesTest(unittest.TestCase):
                 self.assertEqual(result.stdout, f"{project}: valid\n")
 
     def test_an_invalid_project_exits_non_zero_and_prints_every_error_with_its_path(self) -> None:
-        text = (EXAMPLES[0]).read_text(encoding="utf-8")
+        example = ROOT / "examples" / "narrated-explainer" / "project.yml"
+        text = example.read_text(encoding="utf-8")
         broken = text.replace("fps: 30", "fps: 0").replace(
             "{id: intro-1, voice: narrator,", "{id: intro-1, voice: narrator, speaker: max,"
         )
