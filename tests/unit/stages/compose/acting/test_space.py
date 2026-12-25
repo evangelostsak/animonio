@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 
+from animonio.spec.models import Place
 from animonio.stages.compose.acting.space import NEAR, VIEW, VIEWER, Space
 from tests.unit.character.figure.action.test_rig import CloseTest
 
@@ -41,6 +42,11 @@ class SpaceTest(CloseTest):
                 self.assertAlmostEqual(space.distance(depth), far)
                 self.assertAlmostEqual(space.height(depth), 2 * far * math.tan(math.radians(13)))
         self.assertGreater(WIDE.height(3), 1.9 * WIDE.height(0))
+
+    def test_a_place_is_across_the_picture_or_in_metres(self) -> None:
+        self.assertEqual(WIDE.stand(Place(x=0.8), 2), WIDE.ground(0.8, 2))
+        self.assertEqual(WIDE.stand(Place(across=-3), 2), (-3, -2))
+        self.assertEqual(WIDE.stand(Place(across=0), 2), (0, -2))
 
     def test_a_point_behind_the_picture_is_seen_there(self) -> None:
         for x, y, depth in ((0.5, 0.5, 0), (0.1, 0.8, 2), (0.9, 0.2, -1)):
