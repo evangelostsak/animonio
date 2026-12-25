@@ -9,6 +9,7 @@ from pydantic_core import ErrorDetails
 from animonio.spec.models import (
     CHARACTER_REF_PATTERN,
     ID_PATTERN,
+    Act,
     Alignment,
     Captions,
     CharacterElement,
@@ -16,15 +17,17 @@ from animonio.spec.models import (
     ImageElement,
     Loudness,
     Music,
+    Place,
     Project,
     Speech,
+    Spot,
     TextElement,
     Timeline,
     Turn,
     Verification,
     VideoElement,
 )
-from tests.unit.spec.documents import errors, minimal, with_line, with_scene
+from tests.unit.documents import errors, minimal, with_line, with_scene
 
 IDS = st.from_regex(ID_PATTERN, fullmatch=True)
 
@@ -488,6 +491,9 @@ class ElementTest(unittest.TestCase):
                 exit=None,
                 from_line=None,
                 until_line=None,
+                id=None,
+                depth=0,
+                acts=[],
             ),
         )
 
@@ -578,6 +584,43 @@ class ElementTest(unittest.TestCase):
             ],
         )
 
+    def test_a_character_may_stand_beside_the_frame_and_behind_the_front_line(self) -> None:
+        character: dict[str, object] = {"type": "character", "character": "max"}
+        nearest: dict[str, object] = {"x": -1, "depth": -1.5}
+        farthest: dict[str, object] = {"x": 2, "depth": 20}
+        for fields in (nearest, farthest):
+            with self.subTest(fields=fields):
+                self.assertEqual(errors(with_element(character | fields)), [])
+        place = ("scenes", 0, "elements", 0, "character")
+        self.assertEqual(
+            errors(with_element(character | {"x": -1.1, "depth": -1.6})),
+            [((*place, "x"), "greater_than_equal"), ((*place, "depth"), "greater_than_equal")],
+        )
+        self.assertEqual(
+            errors(with_element(character | {"x": 2.1, "depth": 20.1})),
+            [((*place, "x"), "less_than_equal"), ((*place, "depth"), "less_than_equal")],
+        )
+
+    def test_every_element_may_have_a_name(self) -> None:
+        elements: list[dict[str, object]] = [
+            {"type": "character", "character": "max"},
+            {"type": "image", "asset": "logo"},
+            {"type": "video", "asset": "forest"},
+            {"type": "text", "text": "Hello"},
+        ]
+        for element in elements:
+            with self.subTest(element=element):
+                self.assertEqual(errors(with_element(element | {"id": "sign-2"})), [])
+                self.assertEqual(
+                    errors(with_element(element | {"id": "Sign"})),
+                    [
+                        (
+                            ("scenes", 0, "elements", 0, element["type"], "id"),
+                            "string_pattern_mismatch",
+                        )
+                    ],
+                )
+
     def test_unknown_or_missing_type_is_rejected(self) -> None:
         self.assertEqual(
             errors(with_element({"type": "sound"})),
@@ -592,6 +635,100 @@ class ElementTest(unittest.TestCase):
         self.assertEqual(
             errors(with_element({"type": "text", "text": " \t"})),
             [(("scenes", 0, "elements", 0, "text", "text"), "string_pattern_mismatch")],
+        )
+
+
+class ActTest(unittest.TestCase):
+    def errors(self, document: object) -> list[tuple[object, ...]]:
+        try:
+            Act.model_validate(document)
+        except ValidationError as error:
+            return [(*details["loc"], details["type"]) for details in error.errors()]
+        return []
+
+    def test_an_act_starts_with_the_scene_and_does_only_what_it_says(self) -> None:
+        self.assertEqual(
+            Act.model_validate({"action": "wave"}),
+            Act(
+                line=None,
+                after=0,
+                action="wave",
+                go=None,
+                face=None,
+                look=None,
+                expression=None,
+                hands={},
+            ),
+        )
+
+    def test_an_act_does_something(self) -> None:
+        for field, value in (
+            ("action", "wave"),
+            ("go", {"x": 0.5}),
+            ("face", "viewer"),
+            ("look", "ahead"),
+            ("expression", "happy"),
+            ("hands", {"left": None}),
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(self.errors({field: value}), [])
+        empty: list[dict[str, object]] = [{}, {"line": "l01", "after": 2}, {"hands": {}}]
+        for nothing in empty:
+            with self.subTest(nothing=nothing):
+                self.assertEqual(self.errors(nothing), [("empty_act",)])
+        with self.assertRaises(ValidationError) as caught:
+            Act()
+        self.assertEqual(
+            caught.exception.errors()[0]["msg"],
+            "needs an action, go, face, look, expression, or hands",
+        )
+
+    def test_an_act_never_starts_before_its_line(self) -> None:
+        self.assertEqual(self.errors({"action": "wave", "after": 0}), [])
+        self.assertEqual(
+            self.errors({"action": "wave", "after": -0.1}), [("after", "greater_than_equal")]
+        )
+
+    def test_a_place_is_across_and_a_look_also_up(self) -> None:
+        act = Act.model_validate(
+            {"go": {"x": 2, "depth": 1}, "face": {"x": -1}, "look": {"x": 0, "y": 1}}
+        )
+        self.assertEqual(act.go, Place(x=2, depth=1))
+        self.assertEqual(act.face, Place(x=-1, depth=None))
+        self.assertEqual(act.look, Spot(x=0, depth=None, y=1))
+        self.assertEqual(Act(face=Place(x=1), look=Spot(x=1)).look, Spot(x=1, y=None))
+        for name, tag in (("go", ()), ("face", ("[place]",)), ("look", ("[place]",))):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.errors({name: {"x": 2.5, "depth": -2}}),
+                    [
+                        (name, *tag, "x", "less_than_equal"),
+                        (name, *tag, "depth", "greater_than_equal"),
+                    ],
+                )
+                self.assertEqual(self.errors({name: {}}), [(name, *tag, "x", "missing")])
+        self.assertEqual(
+            self.errors({"face": {"x": 0, "y": 0}}), [("face", "[place]", "y", "extra_forbidden")]
+        )
+        self.assertEqual(
+            self.errors({"look": {"x": 0, "y": 1.1}}), [("look", "[place]", "y", "less_than_equal")]
+        )
+
+    def test_whatever_is_no_place_is_a_name(self) -> None:
+        self.assertEqual(Act(face="half-left", look="max").face, "half-left")
+        for name in ("face", "look"):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.errors({name: "Left"}), [(name, "[name]", "string_pattern_mismatch")]
+                )
+                self.assertEqual(self.errors({name: 5}), [(name, "[name]", "string_type")])
+
+    def test_hands_are_the_left_and_the_right_one(self) -> None:
+        act = Act.model_validate({"hands": {"left": "open", "right": None}})
+        self.assertEqual(act.hands, {"left": "open", "right": None})
+        self.assertEqual(
+            self.errors({"hands": {"both": "open"}}),
+            [("hands", "both", "[key]", "literal_error")],
         )
 
 
