@@ -11,11 +11,10 @@ from animonio.spec.checks import (
     duplicates,
     first_use,
     references,
-    unknown,
 )
 from animonio.spec.models import Project
 from animonio.spec.problems import Problem
-from tests.unit.spec.documents import LINE, minimal, with_scene
+from tests.unit.documents import LINE, minimal, with_scene
 
 NONE = "expected one of: (none declared)"
 
@@ -26,24 +25,6 @@ def project(document: dict[str, Any]) -> Project:
 
 def messages(problems: list[Problem]) -> list[str]:
     return [str(problem) for problem in problems]
-
-
-class UnknownTest(unittest.TestCase):
-    def test_an_unset_or_known_name_is_fine(self) -> None:
-        self.assertEqual(unknown("a.voice", "voice", None, []), [])
-        self.assertEqual(unknown("a.voice", "voice", "narrator", ["narrator"]), [])
-
-    def test_an_unknown_name_lists_the_known_ones_sorted(self) -> None:
-        self.assertEqual(
-            messages(unknown("a.voice", "voice", "narator", ["narrator", "host"])),
-            ["a.voice: unknown voice 'narator', expected one of: host, narrator"],
-        )
-
-    def test_an_unknown_name_says_when_nothing_is_declared(self) -> None:
-        self.assertEqual(
-            messages(unknown("a.asset", "asset", "logo", {})),
-            ["a.asset: unknown asset 'logo', expected one of: (none declared)"],
-        )
 
 
 class ReferencesTest(unittest.TestCase):
@@ -211,6 +192,26 @@ class ReferencesTest(unittest.TestCase):
             [
                 f"scenes[0].background: unknown asset 'paper', {NONE}",
                 "scenes[0].elements[0].turns.l07: unknown line 'l07', expected one of: l01",
+            ],
+        )
+
+    def test_acts_are_checked_after_the_other_references_of_a_scene(self) -> None:
+        document = with_scene(
+            background="paper",
+            elements=[
+                {"type": "character", "character": "max", "acts": [{"line": "l09", "look": "sun"}]}
+            ],
+        )
+        document["characters"] = {"max": {"ref": "max@v1", "voice": "narrator"}}
+        self.assertEqual(
+            messages(references(project(document))),
+            [
+                f"scenes[0].background: unknown asset 'paper', {NONE}",
+                "scenes[0].elements[0].acts[0].line: unknown line 'l09', expected one of: l01",
+                (
+                    "scenes[0].elements[0].acts[0].look: unknown name 'sun', "
+                    "expected one of: ahead, max, viewer"
+                ),
             ],
         )
 
