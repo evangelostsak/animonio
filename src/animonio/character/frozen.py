@@ -18,6 +18,7 @@ from animonio.spec.models import CHARACTER_REF_PATTERN
 from animonio.spec.problems import SpecError, from_validation_error
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from animonio.character.errors import FileProblem
@@ -31,6 +32,29 @@ def read_manifest(path: Path) -> tuple[Manifest | None, list[FileProblem]]:
         return None, located(path, error.problems)
     except ValidationError as error:
         return None, located(path, from_validation_error(error))
+
+
+def altered(directory: Path, files: Mapping[str, str]) -> list[FileProblem]:
+    """Args:
+    directory: the folder of a frozen version.
+    files: the digest of every file that its manifest lists, by its path.
+
+    Returns every file that is missing, changed, or not listed.
+    """
+    problems: list[FileProblem] = []
+    for relative, expected in files.items():
+        frozen_file = directory / relative
+        if not frozen_file.is_file():
+            problems.append(file_problem(frozen_file, "is missing"))
+        elif digest(frozen_file.read_bytes()) != expected:
+            problems.append(file_problem(frozen_file, f"no longer matches its hash in {MANIFEST}"))
+    return problems + [
+        file_problem(extra, f"is not listed in {MANIFEST}")
+        for extra in sorted(directory.rglob("*"))
+        if extra.is_file()
+        and extra != directory / MANIFEST
+        and extra.relative_to(directory).as_posix() not in files
+    ]
 
 
 def verify(store: Path, ref: str) -> list[FileProblem]:
@@ -47,20 +71,7 @@ def verify(store: Path, ref: str) -> list[FileProblem]:
     if (manifest.character, manifest.version) != (character_id, int(number)):
         frozen = f"{manifest.character}@v{manifest.version}"
         problems.append(file_problem(path, f"describes {frozen}, not {ref}"))
-    for relative, expected in manifest.files.items():
-        frozen_file = directory / relative
-        if not frozen_file.is_file():
-            problems.append(file_problem(frozen_file, "is missing"))
-        elif digest(frozen_file.read_bytes()) != expected:
-            problems.append(file_problem(frozen_file, f"no longer matches its hash in {MANIFEST}"))
-    problems += [
-        file_problem(extra, f"is not listed in {MANIFEST}")
-        for extra in sorted(directory.rglob("*"))
-        if extra.is_file()
-        and extra != path
-        and extra.relative_to(directory).as_posix() not in manifest.files
-    ]
-    return problems
+    return problems + altered(directory, manifest.files)
 
 
 def load_version(store: Path, ref: str) -> Character | Figure:
