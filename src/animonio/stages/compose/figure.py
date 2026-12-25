@@ -15,6 +15,8 @@ MODULES = {
 }
 THREE = (
     "figure.js",
+    "paint.js",
+    "world.js",
     "three/gltf-loader.js",
     "three/mit.txt",
     "three/outline-effect.js",
