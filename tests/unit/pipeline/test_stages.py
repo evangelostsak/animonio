@@ -11,6 +11,7 @@ from animonio.pipeline.run import render_project
 from animonio.pipeline.stages import STAGES, Job, Stage, drawn_assets
 from animonio.pipeline.validate import validate
 from animonio.spec.models import Project
+from tests.unit.environment.worlds import frozen_world
 from tests.unit.pipeline.studio import (
     FFMPEG_VERSION,
     KOKORO,
@@ -57,7 +58,7 @@ class StagesTest(unittest.TestCase):
         valid = validate(
             studio.project,
             studio.engines,
-            studio.characters,
+            studio.stores,
             studio.ffprobe,
             lambda: FFMPEG_VERSION,
         )
@@ -65,7 +66,7 @@ class StagesTest(unittest.TestCase):
             valid.project,
             studio.project,
             valid.engines,
-            studio.characters,
+            studio.stores,
             studio.work,
             studio.tools(),
             FFMPEG_VERSION,
@@ -215,6 +216,7 @@ class InputsTest(StagesTest):
             "captions": CAPTIONS,
             "scenes": [scene.model_dump(mode="json") for scene in job.project.scenes],
             "characters": self.frozen(),
+            "environments": {},
             "assets": {
                 "paper": {
                     "path": "paper.svg",
@@ -248,6 +250,20 @@ class InputsTest(StagesTest):
                 },
             },
         )
+        self.assertEqual(inputs["ffmpeg"], FFMPEG_VERSION)
+
+    def test_compose_keys_on_the_frozen_environments_and_the_ffmpeg_that_cuts_their_clips(
+        self,
+    ) -> None:
+        store = self.studio.stores.environments
+        frozen_world(store, "meadow")
+        self.addCleanup(shutil.rmtree, store)
+        scenes = document()["scenes"]
+        scenes[1] |= {"environment": "meadow@v1", "camera": [{"show": ["oak"]}]}
+        inputs = self.stage("compose").inputs(self.job(scenes=scenes))
+        manifest = store / "meadow" / "v1" / "manifest.yml"
+        self.assertEqual(inputs["environments"], {"meadow@v1": digest(manifest)})
+        self.assertIsNotNone(digest(manifest))
         self.assertEqual(inputs["ffmpeg"], FFMPEG_VERSION)
 
     def test_compose_cuts_its_clips_and_logs_the_command(self) -> None:
