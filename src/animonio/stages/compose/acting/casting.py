@@ -67,7 +67,7 @@ def figure_problems(
     }
     problems = misused(path, used, f"{ref} is a 3D character, which has no {{field}}")
     if element.y != ON_THE_GROUND:
-        message = f"{ref} is a 3D character, which stands on the ground where x and depth say"
+        message = f"{ref} is a 3D character, which stands on the ground"
         problems.append(Problem(f"{path}.y", message))
     expressions, hands = figure.definition.expressions, figure.definition.hands
     for number, act in enumerate(element.acts):
@@ -91,7 +91,12 @@ def flat_problems(
     path: str, element: CharacterElement, ref: str, character: Character
 ) -> list[Problem]:
     kind = character.definition.kind
-    used = {"depth": element.depth != 0, "acts": bool(element.acts)}
+    used = {
+        "across": element.across is not None,
+        "depth": element.depth != 0,
+        "place": element.place is not None,
+        "acts": bool(element.acts),
+    }
     message = f"{ref} is a {kind} character, and only a 3D character has {{field}}"
     problems = misused(path, used, message)
     if not 0 <= element.x <= 1:
