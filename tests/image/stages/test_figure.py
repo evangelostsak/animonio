@@ -27,7 +27,12 @@ FACE = (248, 80, 472, 272)
 LEGS = (248, 500, 472, 680)
 TUNIC = (320, 320, 400, 400)
 GROUND = (0, 472, 248, 680)
-TIMES = (0.0, 1.2, 1.7, 2.9)
+COAT = (660, 320, 780, 460)
+BESIDE = (560, 200, 880, 460)
+LEFT = (0, 0, 440, HEIGHT)
+RIGHT = (1000, 0, 2 * HEIGHT, HEIGHT)
+TIMES = (0.0, 1.2, 1.7, 2.9, 3.0, 4.9, 6.9)
+CROSSING = 4
 PROJECT = {
     "format": {"width": 2 * HEIGHT, "height": HEIGHT, "fps": 10},
     "seed": 5,
@@ -46,14 +51,33 @@ PROJECT = {
                 {"type": "character", "character": "winter", "x": 0.75},
             ],
             "lines": [{"id": "l1", "speaker": "plain", "text": "Hello there."}],
-        }
+        },
+        {
+            "id": "cross",
+            "background": "paper",
+            "min_duration": 4.0,
+            "elements": [
+                {"type": "character", "character": "winter", "x": 0.5},
+                {
+                    "type": "character",
+                    "character": "plain",
+                    "x": 0.1,
+                    "depth": 1,
+                    "acts": [
+                        {"face": "right"},
+                        {"after": 0.3, "action": "run", "go": {"x": 0.9, "depth": 1}},
+                    ],
+                },
+            ],
+        },
     ],
 }
 TIMELINE = {
     "fps": 10,
-    "frames": 30,
+    "frames": 70,
     "scenes": [
-        {"id": "talk", "start": 0, "end": 30, "lines": [{"id": "l1", "start": 4, "end": 24}]}
+        {"id": "talk", "start": 0, "end": 30, "lines": [{"id": "l1", "start": 4, "end": 24}]},
+        {"id": "cross", "start": 30, "end": 70, "lines": []},
     ],
 }
 CUES = [
@@ -72,6 +96,16 @@ def tones(image: Image.Image) -> Counter[tuple[int, ...]]:
     return Counter(
         tone for tone in zip(data[0::3], data[1::3], data[2::3], strict=True) if tone != WHITE
     )
+
+
+def share(found: Counter[tuple[int, ...]], tone: tuple[int, ...]) -> float:
+    """Returns how much of the drawn part has nearly that tone."""
+    near = sum(
+        count
+        for other, count in found.items()
+        if max(abs(one - two) for one, two in zip(tone, other, strict=True)) <= 6
+    )
+    return near / found.total()
 
 
 class FigureRenderTest(unittest.TestCase):
@@ -137,19 +171,14 @@ class FigureRenderTest(unittest.TestCase):
                 self.assertEqual(forward.read_bytes(), backward.read_bytes())
 
     def test_any_number_of_workers_renders_the_same_frames(self) -> None:
-        self.assertEqual(len(self.digests[1]), 30)
+        self.assertEqual(len(self.digests[1]), 70)
         self.assertEqual(self.digests[2], self.digests[1])
 
     def test_it_is_drawn_in_flat_tones_with_a_dark_outline(self) -> None:
         plain = half(self.forward[0], 0)
         cloth = tones(plain.crop(TUNIC))
         [(flat, _)] = cloth.most_common(1)
-        near = sum(
-            count
-            for tone, count in cloth.items()
-            if max(abs(one - other) for one, other in zip(tone, flat, strict=True)) <= 6
-        )
-        self.assertGreater(near, 0.95 * sum(cloth.values()))
+        self.assertGreater(share(cloth, flat), 0.95)
         legs = tones(plain.crop(LEGS))
         self.assertGreater(sum(count for tone, count in legs.items() if max(tone) < 130), 200)
 
@@ -160,11 +189,27 @@ class FigureRenderTest(unittest.TestCase):
         self.assertEqual(tone, (184, 184, 184))
 
     def test_only_the_speaker_opens_its_mouth(self) -> None:
-        speaker = [half(path, 0).crop(FACE) for path in self.forward]
-        listener = [half(path, 1).crop(FACE) for path in self.forward]
+        speaker = [half(path, 0).crop(FACE) for path in self.forward[:CROSSING]]
+        listener = [half(path, 1).crop(FACE) for path in self.forward[:CROSSING]]
         self.assertGreater(different(speaker[0], speaker[1]), 20)
         self.assertGreater(different(speaker[0], speaker[1]), different(listener[0], listener[1]))
 
     def test_each_one_wears_its_own_outfit(self) -> None:
         plain, winter = (half(self.forward[0], number) for number in (0, 1))
         self.assertGreater(different(plain, winter), 5000)
+
+    def test_a_character_runs_from_one_side_to_the_other(self) -> None:
+        before, _, after = (picture(path) for path in self.forward[CROSSING:])
+        for name, side, there, gone in (
+            ("left", LEFT, before, after),
+            ("right", RIGHT, after, before),
+        ):
+            with self.subTest(side=name):
+                self.assertGreater(tones(there.crop(side)).total(), 10000)
+                self.assertEqual(tones(gone.crop(side)).total(), 0)
+
+    def test_a_nearer_character_covers_the_one_that_runs_behind_it(self) -> None:
+        alone, behind, _ = (picture(path) for path in self.forward[CROSSING:])
+        self.assertGreater(different(alone.crop(BESIDE), behind.crop(BESIDE)), 1000)
+        [(coat, _)] = tones(alone.crop(COAT)).most_common(1)
+        self.assertGreater(share(tones(behind.crop(COAT)), coat), 0.95)
