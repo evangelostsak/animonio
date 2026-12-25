@@ -7,6 +7,7 @@ from typing import Any
 
 import yaml
 
+from animonio.environment.definition import Making
 from animonio.generation.client import GenerationError, Progress, Started
 from animonio.generation.generate import Generated, Request, generate, stored
 from animonio.generation.workflow import load_workflow
@@ -110,6 +111,32 @@ class GenerateTest(unittest.TestCase):
         self.assertEqual(submitted["prompt"]["1"]["inputs"], {"image": STORED})
         self.assertEqual(submitted["prompt"]["4"]["inputs"], {"text": "a fox"})
         self.assertEqual(submitted["prompt"]["7"]["inputs"], {"noise_seed": 42})
+
+    def test_a_record_beside_the_images_says_what_made_them(self) -> None:
+        outputs = {
+            "13": {"images": [image("x_00001_.png")]},
+            "14": {"images": [image("y_00001_.png")]},
+        }
+        fake = FakeComfyUI(
+            events=succeeded(event("executing", node="13")),
+            histories={PROMPT_ID: Reply(200, history(outputs))},
+            files={"x_00001_.png": b"one", "y_00001_.png": b"mask"},
+        )
+        self.run_with(fake)
+        graph = (self.directory / "draw.json").read_bytes()
+        record = yaml.safe_load((self.output / "made.yml").read_text(encoding="utf-8"))
+        self.assertEqual(
+            Making.model_validate(record).model_dump(exclude_none=True),
+            {
+                "generated": {
+                    "workflow": "draw.yml",
+                    "sha256": hashlib.sha256(graph).hexdigest(),
+                    "models": self.workflow.declaration.models,
+                    "seed": 42,
+                    "inputs": {"prompt": "a fox", "reference": STORED},
+                }
+            },
+        )
 
     def test_a_new_run_replaces_the_images_of_an_earlier_run(self) -> None:
         self.output.mkdir(parents=True)
