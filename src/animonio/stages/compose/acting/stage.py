@@ -11,18 +11,22 @@ from animonio.character.figure.action.rig import rig
 from animonio.character.figure.contract import RELAXED
 from animonio.character.figure.definition import bent
 from animonio.character.figure.files import read_model, read_surface
+from animonio.stages.compose.acting.camera import check, path
+from animonio.stages.compose.acting.direct import Sights
 from animonio.stages.compose.acting.face import Mood, faces
 from animonio.stages.compose.acting.gaze import carried, gaze
 from animonio.stages.compose.acting.space import VIEW
 from animonio.stages.compose.figure import published
+from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.compose.tracks import Video, motion, steps
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Callable, Collection, Iterable, Mapping
 
     from animonio.character.figure.action.play import Shown
     from animonio.character.figure.contract import Turn
     from animonio.character.figure.glb import Point
+    from animonio.stages.compose.acting.camera import Filmed
     from animonio.stages.compose.acting.direct import Role, Scenery
     from animonio.stages.compose.acting.gaze import Aims, Head
     from animonio.stages.compose.tracks import Keys
@@ -43,12 +47,16 @@ class Played:
     aims: when it means to turn and where to, from the seconds since it came on screen.
     shown: where it is and how it stands in each frame of its window.
     heads: its head in each of them.
+    height: how high it is at rest with everything that it wears, in metres.
+    hair: how far that reaches above the place where its head begins, in metres.
     """
 
     role: Role
     aims: Aims
     shown: tuple[Shown, ...]
     heads: tuple[Head, ...]
+    height: float
+    hair: float
 
     def head(self, time: float) -> Point:
         """Returns where its head is, or where it is first or last when it is not on screen."""
@@ -63,11 +71,14 @@ def play(scenery: Scenery, number: int) -> Played:
     number: the number of the element of a 3D character.
     """
     role = scenery.roles[number]
-    bones = read_model(role.figure.model).bones
+    model = read_model(role.figure.model)
+    bones = model.bones
     performer = scenery.performer(number, rig(bones, read_surface(role.figure, role.outfit)))
     start, end = role.window
     shown = tuple(performer.at(frame / role.fps) for frame in range(end - start))
-    return Played(role, performer.plan.aims, shown, tuple(carried(bones, one) for one in shown))
+    heads = tuple(carried(bones, one) for one in shown)
+    height = max(model.boxes[group].high[1] for group in role.figure.wardrobe.worn(role.outfit))
+    return Played(role, performer.plan.aims, shown, heads, height, height - bones["head"][1])
 
 
 def rounded(values: Iterable[float], places: int) -> list[float]:
@@ -113,18 +124,22 @@ def entrance(scenery: Scenery, played: Played) -> Keys[list[float]]:
     return enters[:-1] + [key for key in leaves if key[0] > start]
 
 
-def member(scenery: Scenery, number: int, cast: Mapping[int, Played]) -> Node:
+def member(
+    scenery: Scenery, number: int, cast: Mapping[int, Played], moved: Callable[[float], Point]
+) -> Node:
     """Args:
     scenery: the scene.
     number: the number of the element of the character.
     cast: every 3D character of the scene by the number of its element.
+    moved: how far the camera is from where it stands at rest, at a time of the video.
 
     Returns what the browser needs to draw it, with a value from each frame on that changes one.
     """
     played = cast[number]
     role = played.role
     start, _ = role.window
-    glances = scenery.glances(number, {other: one.head for other, one in cast.items()})
+    heads = {other: one.head for other, one in cast.items()}
+    glances = scenery.glances(number, Sights(heads, moved))
     expressions = role.figure.definition.expressions
     moods = [
         Mood(one.starts - role.enters, expressions.get(one.act.expression))
@@ -176,9 +191,13 @@ def reach(cast: Collection[Played]) -> list[float]:
     return rounded((x, z, most + MARGIN), PLACES)
 
 
+def still(_: float) -> Point:
+    return 0.0, 0.0, 0.0
+
+
 def stage(scenery: Scenery, width: int, height: int) -> Node:
     """Args:
-    scenery: the scene.
+    scenery: the scene, without an environment.
     width, height: the size of the video, in pixels.
 
     Returns what the browser needs to draw the 3D characters of the scene in one picture.
@@ -188,5 +207,36 @@ def stage(scenery: Scenery, width: int, height: int) -> Node:
         "view": VIEW,
         "size": [width, height],
         "reach": reach(cast.values()),
-        "cast": [member(scenery, number, cast) for number in cast],
+        "cast": [member(scenery, number, cast, still) for number in cast],
+    }
+
+
+def filmed_stage(filmed: Filmed, video: Video, world: Node) -> Node:
+    """Args:
+    filmed: a scene in an environment.
+    video: the size of the video.
+    world: what the browser needs to draw the environment.
+
+    Returns what the browser needs to draw the scene in one picture as its camera sees it.
+    """
+    scenery, start = filmed.scenery, filmed.timed.start
+    ways = path(filmed)
+    wrong = check(filmed, ways)
+    if wrong is not None:
+        raise ComposeError(wrong)
+
+    def moved(time: float) -> Point:
+        across, up, back = ways[filmed.index(time)].tolist()
+        return across, up, back
+
+    cast = filmed.cast
+    return {
+        "view": VIEW,
+        "size": [video.width, video.height],
+        "reach": reach(cast.values()) if cast else [0, 0, MARGIN],
+        "cast": [member(scenery, number, cast, moved) for number in cast],
+        "camera": steps(
+            (start + index, rounded(way, PLACES)) for index, way in enumerate(ways.tolist())
+        ),
+        "world": world,
     }
