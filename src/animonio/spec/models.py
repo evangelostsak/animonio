@@ -1,6 +1,6 @@
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 from pydantic_core import PydanticCustomError
 
 ID_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -17,7 +17,11 @@ Fraction = Annotated[float, Field(ge=0, le=1)]
 Pixels = Annotated[int, Field(gt=0, le=8192, multiple_of=2)]
 HeadAngle = Annotated[float, Field(ge=-30, le=30)]
 BodyAngle = Annotated[float, Field(ge=-10, le=10)]
+Across = Annotated[float, Field(ge=-1, le=2)]
+Depth = Annotated[float, Field(ge=-1.5, le=20)]
 AfterEnd = Literal["hold", "loop"]
+NAMED = "[name]"
+PLACED = "[place]"
 
 
 class Strict(BaseModel):
@@ -208,6 +212,15 @@ class Verification(Strict):
 
 
 class Placement(Strict):
+    id: Annotated[
+        Id | None,
+        Field(
+            description=(
+                "Name that a face or a look of the same scene uses; null leaves a character the "
+                "id of its character, and other elements without one."
+            )
+        ),
+    ] = None
     x: Annotated[
         Fraction,
         Field(description="Horizontal centre of the element, 0 at the left edge, 1 at the right."),
@@ -253,9 +266,113 @@ class Turn(Strict):
     ] = 0.0
 
 
+class Place(Strict):
+    x: Annotated[
+        Across,
+        Field(description="How far across the video it is, 0 at the left edge, 1 at the right."),
+    ]
+    depth: Annotated[
+        Depth | None,
+        Field(description="Metres behind the front line; null means the depth of the character."),
+    ] = None
+
+
+class Spot(Place):
+    y: Annotated[
+        Fraction | None,
+        Field(
+            description=(
+                "How far down the video it is, 0 at the top edge, 1 at the bottom; null means "
+                "the height of the character's eyes."
+            )
+        ),
+    ] = None
+
+
+def named_or_placed(value: object) -> str:
+    return PLACED if isinstance(value, dict | Place) else NAMED
+
+
+Face = Annotated[
+    Annotated[Id, Tag(NAMED)] | Annotated[Place, Tag(PLACED)], Discriminator(named_or_placed)
+]
+Look = Annotated[
+    Annotated[Id, Tag(NAMED)] | Annotated[Spot, Tag(PLACED)], Discriminator(named_or_placed)
+]
+
+
+class Act(Strict):
+    line: Annotated[
+        Id | None,
+        Field(description="Scene line from whose start it counts; null means the scene start."),
+    ] = None
+    after: Annotated[Seconds, Field(description="Seconds from there until it starts.")] = 0.0
+    action: Annotated[
+        Id | None,
+        Field(
+            description="Action of the library that the character plays; walk or run only with go."
+        ),
+    ] = None
+    go: Annotated[
+        Place | None,
+        Field(description="Place that the character goes to; it walks unless action is run."),
+    ] = None
+    face: Annotated[
+        Face | None,
+        Field(
+            description=(
+                "Where the body turns: viewer, left, half-left, half-right, right, away, the name "
+                "of an element, or a place; with go, once it is there."
+            )
+        ),
+    ] = None
+    look: Annotated[
+        Look | None,
+        Field(
+            description=(
+                "Where the head and the eyes turn: ahead, viewer, the name of an element, or a "
+                "place."
+            )
+        ),
+    ] = None
+    expression: Annotated[
+        Id | None,
+        Field(description="Expression of the character; neutral takes it off again."),
+    ] = None
+    hands: Annotated[
+        dict[Literal["left", "right"], Id | None],
+        Field(description="Hand shape of each hand; null leaves the hand to the action again."),
+    ] = {}
+
+    @model_validator(mode="after")
+    def _says_what_to_do(self) -> Self:
+        said = (self.action, self.go, self.face, self.look, self.expression)
+        if not self.hands and all(field is None for field in said):
+            raise PydanticCustomError(
+                "empty_act", "needs an action, go, face, look, expression, or hands"
+            )
+        return self
+
+
 class CharacterElement(Placement):
+    x: Annotated[
+        Across,
+        Field(
+            description=(
+                "Horizontal centre of the character, 0 at the left edge, 1 at the right; beyond "
+                "them it is outside the video."
+            )
+        ),
+    ] = 0.5
+    depth: Annotated[
+        Depth,
+        Field(description="Metres that a 3D character stands behind the front line."),
+    ] = 0.0
     type: Annotated[Literal["character"], Field(description="Always character.")]
     character: Annotated[Id, Field(description="Id of the character.")]
+    acts: Annotated[
+        list[Act], Field(description="What a 3D character does during the scene, in any order.")
+    ] = []
     pose: Annotated[
         Id | None, Field(description="Pose the character starts in; null means its default pose.")
     ] = None
