@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from animonio.character.figure.glb import Point
+    from animonio.spec.models import CharacterElement, Place
 
     type Ground = tuple[float, float]
 
@@ -46,6 +47,15 @@ class Space:
         Returns where it stands, in metres to the right and towards the viewer.
         """
         return (x - 0.5) * self.aspect * self.height(depth), -depth
+
+    def stand(self, spot: Place | CharacterElement, depth: float) -> Ground:
+        """Args:
+        spot: a place of the project, across the video or in metres.
+        depth: how far behind the front line it is, in metres.
+        """
+        if spot.across is not None:
+            return spot.across, -depth
+        return self.ground(cast("float", spot.x), depth)  # pragma: no mutate
 
     def ray(self, x: float, y: float) -> Point:
         """Returns the way from the camera to a point of the picture, 1 m along its axis."""
