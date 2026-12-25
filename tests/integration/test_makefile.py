@@ -367,6 +367,7 @@ class MakefileBehaviourTest(unittest.TestCase):
         self.assertIn(
             f"{worker} animonio render --engines /etc/animonio/engines.yml "
             "--characters /var/lib/animonio/input/examples-a/characters "
+            "--environments /var/lib/animonio/input/examples-a/environments "
             "--work /var/lib/animonio/work/examples-a --workers 2 "
             "--output /var/lib/animonio/output/examples-a/a.mp4 "
             "/var/lib/animonio/input/examples-a/project/project.yml || status=$?;",
