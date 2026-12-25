@@ -42,14 +42,23 @@
         "go": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Place"
+              "oneOf": [
+                {
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/Place"
+                }
+              ]
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "description": "Place that the character goes to; it walks unless action is run."
+          "description": "Place that the character goes to, or the name of a place of the environment; it walks unless action is run.",
+          "title": "Go"
         },
         "face": {
           "anyOf": [
@@ -69,7 +78,7 @@
             }
           ],
           "default": null,
-          "description": "Where the body turns: viewer, left, half-left, half-right, right, away, the name of an element, or a place; with go, once it is there.",
+          "description": "Where the body turns: viewer, left, half-left, half-right, right, away, the name of an element or of a place or thing of the environment, or a place; with go, once it is there.",
           "title": "Face"
         },
         "look": {
@@ -90,7 +99,7 @@
             }
           ],
           "default": null,
-          "description": "Where the head and the eyes turn: ahead, viewer, the name of an element, or a place.",
+          "description": "Where the head and the eyes turn: ahead, viewer, the name of an element or of a place or thing of the environment, or a place.",
           "title": "Look"
         },
         "expression": {
@@ -276,7 +285,7 @@
         },
         "x": {
           "default": 0.5,
-          "description": "Horizontal centre of the character, 0 at the left edge, 1 at the right; beyond them it is outside the video.",
+          "description": "Horizontal centre of the character before the camera moves, 0 at the left edge, 1 at the right; beyond them it is outside the video.",
           "maximum": 2,
           "minimum": -1,
           "title": "X",
@@ -346,6 +355,21 @@
           "description": "Scene line whose end hides the element; null means the scene end.",
           "title": "Until Line"
         },
+        "across": {
+          "anyOf": [
+            {
+              "maximum": 40,
+              "minimum": -40,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Metres that a 3D character stands to the right of the middle; null means x.",
+          "title": "Across"
+        },
         "depth": {
           "default": 0.0,
           "description": "Metres that a 3D character stands behind the front line.",
@@ -353,6 +377,20 @@
           "minimum": -1.5,
           "title": "Depth",
           "type": "number"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Place of the environment where a 3D character stands; null means x or across, and depth.",
+          "title": "Place"
         },
         "type": {
           "const": "character",
@@ -733,11 +771,34 @@
       "additionalProperties": false,
       "properties": {
         "x": {
-          "description": "How far across the video it is, 0 at the left edge, 1 at the right.",
-          "maximum": 2,
-          "minimum": -1,
-          "title": "X",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 2,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How far across the video it is before the camera moves, 0 at the left edge, 1 at the right; set it or across, not both.",
+          "title": "X"
+        },
+        "across": {
+          "anyOf": [
+            {
+              "maximum": 40,
+              "minimum": -40,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How far across it is, in metres to the right of the middle.",
+          "title": "Across"
         },
         "depth": {
           "anyOf": [
@@ -755,9 +816,6 @@
           "title": "Depth"
         }
       },
-      "required": [
-        "x"
-      ],
       "title": "Place",
       "type": "object"
     },
@@ -769,6 +827,29 @@
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
           "title": "Id",
           "type": "string"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*@v[1-9][0-9]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Frozen environment version around the scene, such as forest@v2; null means none.",
+          "title": "Environment"
+        },
+        "camera": {
+          "default": [],
+          "description": "What the camera does in the environment, in any order; it stands still before the first shot.",
+          "items": {
+            "$ref": "#/$defs/Shot"
+          },
+          "title": "Camera",
+          "type": "array"
         },
         "background": {
           "anyOf": [
@@ -794,7 +875,7 @@
             }
           ],
           "default": null,
-          "description": "Clip behind the scene; set it or background, not both."
+          "description": "Clip behind the scene; set it, background, or environment, only one."
         },
         "min_duration": {
           "default": 0.0,
@@ -850,6 +931,76 @@
       "title": "Scene",
       "type": "object"
     },
+    "Shot": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line from whose start it counts; null means the scene start.",
+          "title": "Line"
+        },
+        "after": {
+          "default": 0.0,
+          "description": "Seconds from there until it starts.",
+          "minimum": 0,
+          "title": "After",
+          "type": "number"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "enum": [
+                "wide",
+                "medium",
+                "close"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How much of its characters it shows: wide from the hair to the feet, medium from the hair to the hips, close from the hair to the chest; null keeps the frame of the shot before, and wide for the first.",
+          "title": "Frame"
+        },
+        "show": {
+          "default": [],
+          "description": "What it shows: names of 3D characters, and of places and things of the environment; empty keeps those of the shot before, and every 3D character for the first.",
+          "items": {
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Show",
+          "type": "array"
+        },
+        "follow": {
+          "default": false,
+          "description": "Whether the camera moves along with what it shows.",
+          "title": "Follow",
+          "type": "boolean"
+        },
+        "seconds": {
+          "default": 1.5,
+          "description": "Seconds that the camera takes to get there; 0 cuts to it.",
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Seconds",
+          "type": "number"
+        }
+      },
+      "title": "Shot",
+      "type": "object"
+    },
     "Speech": {
       "additionalProperties": false,
       "properties": {
@@ -877,11 +1028,34 @@
       "additionalProperties": false,
       "properties": {
         "x": {
-          "description": "How far across the video it is, 0 at the left edge, 1 at the right.",
-          "maximum": 2,
-          "minimum": -1,
-          "title": "X",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 2,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How far across the video it is before the camera moves, 0 at the left edge, 1 at the right; set it or across, not both.",
+          "title": "X"
+        },
+        "across": {
+          "anyOf": [
+            {
+              "maximum": 40,
+              "minimum": -40,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How far across it is, in metres to the right of the middle.",
+          "title": "Across"
         },
         "depth": {
           "anyOf": [
@@ -910,13 +1084,10 @@
             }
           ],
           "default": null,
-          "description": "How far down the video it is, 0 at the top edge, 1 at the bottom; null means the height of the character's eyes.",
+          "description": "How far down the video it is before the camera moves, 0 at the top edge, 1 at the bottom; null means the height of the character's eyes.",
           "title": "Y"
         }
       },
-      "required": [
-        "x"
-      ],
       "title": "Spot",
       "type": "object"
     },
