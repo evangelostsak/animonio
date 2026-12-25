@@ -5,8 +5,15 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+import yaml
+
+from animonio import textfile
+from animonio.character.freeze import digest
+from animonio.environment.definition import Generated as Run
+from animonio.environment.definition import Making
+from animonio.environment.load import MADE
 from animonio.generation.client import GenerationError, download, run, upload
-from animonio.generation.workflow import bind, values
+from animonio.generation.workflow import GRAPH_SUFFIX, bind, values
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -61,4 +68,15 @@ def generate(
             path = output / f"{name}-{index}{PurePosixPath(file.filename).suffix}"
             path.write_bytes(download(engine, file))
             images[name].append(path)
+    record = Making(
+        generated=Run(
+            workflow=workflow.path.name,
+            sha256=digest(workflow.path.with_suffix(GRAPH_SUFFIX).read_bytes()),
+            models=workflow.declaration.models,
+            seed=request.seed,
+            inputs=bound,
+        )
+    )
+    text = yaml.safe_dump(record.model_dump(), sort_keys=False)  # pragma: no mutate
+    textfile.write(output / MADE, text)
     return Generated(images)
