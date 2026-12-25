@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -38,6 +39,10 @@ def steps[V](keys: Iterable[tuple[int, V]]) -> Keys[V]:
         if not kept or kept[-1][1] != latest[frame]:
             kept.append((frame, latest[frame]))
     return kept
+
+
+def at[V](keys: Keys[V], frame: int) -> V:
+    return keys[bisect_right(keys, frame, key=lambda key: key[0]) - 1][1]
 
 
 def placed(state: State, video: Video) -> list[float]:
