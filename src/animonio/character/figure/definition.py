@@ -31,6 +31,12 @@ class Expression(Strict):
         ),
     ] = None
 
+    @property
+    def shapes(self) -> tuple[str, ...]:
+        eyes = None if self.eyes == "open" else self.eyes
+        named = {"brows": self.brows, "eyes": eyes, "mouth": self.mouth}
+        return tuple(f"{field}/{name}" for field, name in named.items() if name is not None)
+
 
 class Hand(Strict):
     thumb: Annotated[ThumbAngle, Field(description="Degrees the thumb turns across the palm.")]
