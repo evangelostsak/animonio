@@ -48,6 +48,9 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Lines": models.Line,
         "Common Element Fields": models.Placement,
         "Character Elements": models.CharacterElement,
+        "Acts": models.Act,
+        "Places": models.Place,
+        "Spots": models.Spot,
         "Turns": models.Turn,
         "Image Elements": models.ImageElement,
         "Video Elements": models.VideoElement,
@@ -180,7 +183,11 @@ def subclasses(model: type[BaseModel]) -> set[type[BaseModel]]:
 
 def documented_fields(model: type[BaseModel]) -> dict[str, FieldInfo]:
     inherited = models.Placement.model_fields if model in ELEMENTS else {}
-    return {name: field for name, field in model.model_fields.items() if name not in inherited}
+    return {
+        name: field
+        for name, field in model.model_fields.items()
+        if name not in inherited or field.description != inherited[name].description
+    }
 
 
 def documented_default(field: FieldInfo) -> str:
