@@ -10,6 +10,9 @@ from animonio.stages.compose.schedule import Schedule, breath
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from animonio.spec.models import Element
+    from animonio.stages.timeline.layout import SceneTime
+
 type Keys[V] = list[tuple[int, V]]
 
 BODY = "body"
@@ -30,6 +33,27 @@ class Spoken:
     start: int
     end: int
     shapes: tuple[tuple[float, str], ...]
+
+
+def window(element: Element, timed: SceneTime) -> tuple[int, int]:
+    """Returns the first frame that shows an element, and the one after the last."""
+    lines = {line.id: line for line in timed.lines}
+    start = timed.start if element.from_line is None else lines[element.from_line].start
+    end = timed.end if element.until_line is None else lines[element.until_line].end
+    return start, end
+
+
+def moment(timed: SceneTime, line: str | None, after: float, fps: int) -> float:
+    """Args:
+    timed: when the scene and its lines start and end.
+    line: the line from whose start it counts, or None for the start of the scene.
+    after: how many seconds after that.
+    fps: the frame rate of the video.
+
+    Returns the time in seconds of the video.
+    """
+    starts = {one.id: one.start for one in timed.lines}
+    return (timed.start if line is None else starts[line]) / fps + after
 
 
 def steps[V](keys: Iterable[tuple[int, V]]) -> Keys[V]:
