@@ -13,8 +13,9 @@ from animonio.spec.problems import (
     describe,
     from_validation_error,
     location,
+    unknown,
 )
-from tests.unit.spec.documents import minimal, with_line, with_scene
+from tests.unit.documents import minimal, with_line, with_scene
 
 ID_MESSAGE = "must be lowercase letters and digits joined by single hyphens, such as intro-2"
 REF_MESSAGE = "must name a frozen character version as <id>@v<N>, such as max@v2"
@@ -36,6 +37,25 @@ class ProblemTest(unittest.TestCase):
         self.assertEqual(str(Problem("", "is not UTF-8 text")), "is not UTF-8 text")
 
 
+class UnknownTest(unittest.TestCase):
+    def test_an_unset_or_known_name_is_fine(self) -> None:
+        self.assertEqual(unknown("a.voice", "voice", None, []), [])
+        self.assertEqual(unknown("a.voice", "voice", "narrator", ["narrator"]), [])
+
+    def test_an_unknown_name_lists_the_known_ones_sorted(self) -> None:
+        message = "unknown voice 'narator', expected one of: host, narrator"
+        self.assertEqual(
+            unknown("a.voice", "voice", "narator", ["narrator", "host"]),
+            [Problem("a.voice", message)],
+        )
+
+    def test_an_unknown_name_says_when_nothing_is_declared(self) -> None:
+        self.assertEqual(
+            unknown("a.asset", "asset", "logo", {}),
+            [Problem("a.asset", "unknown asset 'logo', expected one of: (none declared)")],
+        )
+
+
 class SpecErrorTest(unittest.TestCase):
     def test_the_error_carries_and_prints_every_problem(self) -> None:
         problems = [Problem("format", "is required"), Problem("", "must be a mapping")]
@@ -53,6 +73,23 @@ class LocationTest(unittest.TestCase):
 
     def test_the_key_marker_is_dropped(self) -> None:
         self.assertEqual(location(("voices", "Narrator", "[key]")), "voices.Narrator")
+
+    def test_a_name_or_a_place_is_not_part_of_the_path(self) -> None:
+        self.assertEqual(location(("acts", 1, "face", "[name]")), "acts[1].face")
+        self.assertEqual(location(("acts", 1, "look", "[place]", "y")), "acts[1].look.y")
+        acts = [{"face": "Left"}, {"look": {"x": 3}}, {"line": "l01"}]
+        element = {"type": "character", "character": "max", "acts": acts}
+        self.assertEqual(
+            problems(with_scene(elements=[element])),
+            [
+                f"scenes[0].elements[0].acts[0].face: {ID_MESSAGE}",
+                ("scenes[0].elements[0].acts[1].look.x: Input should be less than or equal to 2"),
+                (
+                    "scenes[0].elements[0].acts[2]: "
+                    "needs an action, go, face, look, expression, or hands"
+                ),
+            ],
+        )
 
     def test_the_element_type_tag_is_dropped(self) -> None:
         self.assertEqual(location(("elements", 0, "text", "x")), "elements[0].x")
