@@ -10,8 +10,8 @@ from animonio.character.load import load as load_character
 from animonio.spec.models import Project
 from animonio.stages.compose.acting.casting import cast, problems, unfrozen
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
-from tests.unit.documents import minimal
 from tests.unit.generation.puppet.puppets import write_puppet
+from tests.unit.pipeline.documents import minimal
 from tests.unit.stages.compose.acting.roles import DUMMY, character
 from tests.unit.stages.compose.studio import write_dummy
 
@@ -145,7 +145,7 @@ class FigureTest(CastingTest):
                 self.assertEqual(
                     self.doll(**{field: value}), [f"scenes[0].elements[1].{field}: {message}"]
                 )
-        message = "doll@v1 is a 3D character, which stands on the ground where x and depth say"
+        message = "doll@v1 is a 3D character, which stands on the ground"
         self.assertEqual(self.doll(y=0.6), [f"scenes[0].elements[1].y: {message}"])
 
     def test_a_3d_character_wears_the_outfits_it_has(self) -> None:
@@ -191,6 +191,13 @@ class FlatTest(CastingTest):
                     ],
                 )
         self.assertEqual(len(self.found(character(character="max", x=-0.1))), 1)
+        only = "max@v1 is a recipe character, and only a 3D character has"
+        for field, value in (("across", 0), ("place", "gate")):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    self.found(character(character="max", **{field: value})),
+                    [f"scenes[0].elements[0].{field}: {only} {field}"],
+                )
 
     def test_a_character_of_pictures_has_the_poses_it_was_drawn_in(self) -> None:
         shown = character(character="max", pose="wave", poses={"l01": "wave", "l02": None})
