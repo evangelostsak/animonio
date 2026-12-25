@@ -20,7 +20,7 @@ from tests.unit.pipeline.studio import (
     Studio,
     document,
 )
-from tests.unit.stages.compose.fakes import FakeClips
+from tests.unit.stages.fakes import FakeClips
 from tests.unit.stages.speech.fakes import FakeEngine, closed_port
 
 NAMES = [
