@@ -12,6 +12,7 @@ from animonio.character.figure import definition as figure
 from animonio.character.figure.action import definition as action
 from animonio.character.figure.action.files import action_problems, library, load_action
 from animonio.character.figure.contract import LIMBS, SHAPES, TRUNK, Bone, Span
+from animonio.environment import definition as environment
 from animonio.generation.puppet import brief as puppet
 from animonio.spec import character, checks, engines, generation, models, recipe, workflow
 from tests.repository import ROOT, files_with_suffix, relative
@@ -26,6 +27,7 @@ CHARACTER_FORMAT = ROOT / "docs" / "reference" / "character-format.md"
 SPEECH = ROOT / "docs" / "reference" / "speech.md"
 WORKFLOWS = ROOT / "workflows" / "README.md"
 ACTIONS = ROOT / "docs" / "guides" / "writing-actions.md"
+ENVIRONMENTS = ROOT / "docs" / "guides" / "building-environments.md"
 SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 ROW = re.compile(
     r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
@@ -45,6 +47,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Captions": models.Captions,
         "Verification": models.Verification,
         "Scenes": models.Scene,
+        "Shots": models.Shot,
         "Lines": models.Line,
         "Common Element Fields": models.Placement,
         "Character Elements": models.CharacterElement,
@@ -107,6 +110,18 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Shift": action.Shift,
         "Angles": action.Angles,
         "Contact": action.Contact,
+    },
+    ENVIRONMENTS: {
+        "Environment": environment.Environment,
+        "Edges": environment.Edges,
+        "Ground": environment.Ground,
+        "Backdrop": environment.Backdrop,
+        "Light": environment.Light,
+        "Places": environment.Spot,
+        "Things": environment.Thing,
+        "Records": environment.Making,
+        "Generated Records": environment.Generated,
+        "Manifest": environment.Manifest,
     },
 }
 ELEMENTS = (
@@ -309,6 +324,10 @@ class FormatReferenceTest(unittest.TestCase):
         self.assertEqual(unset_fields(wardrobe, {title: tables[title] for title in titles}), [])
         committed = ROOT / "characters" / "dummy" / "model" / "outfits.json"
         self.assertEqual(document, json.loads(committed.read_text(encoding="utf-8")))
+
+    def test_the_environment_example_is_valid(self) -> None:
+        made = environment.Environment.model_validate(example(ENVIRONMENTS, "Environment"))
+        self.assertTrue(made.places and made.things)
 
     def test_the_bones_and_shape_keys_are_the_ones_of_the_contract(self) -> None:
         sections = reference_sections(CHARACTER_FORMAT)
