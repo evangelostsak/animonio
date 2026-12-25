@@ -1,0 +1,54 @@
+format: {width: 1280, height: 720, fps: 25}
+seed: 7
+voices:
+  host: {engine: speech, model: kokoro, voice: am_puck}
+  guest: {engine: speech, model: kokoro, voice: af_heart}
+characters:
+  plain: {ref: dummy@v1, voice: host}
+  winter: {ref: dummy@v1, voice: guest, outfit: winter}
+assets:
+  park: assets/park.svg
+captions: {burn_in: true}
+scenes:
+  - id: meet
+    background: park
+    elements:
+      - type: character
+        character: plain
+        x: 0.3
+        acts:
+          - {face: half-right, look: winter}
+          - {after: 0.5, action: wave, expression: happy, hands: {right: open}}
+      - type: character
+        character: winter
+        x: 1.05
+        depth: 3
+        acts:
+          - {action: run, go: {x: 0.66, depth: 0}, face: half-left, look: plain}
+          - {line: meet-2, expression: happy}
+    lines:
+      - {id: meet-1, speaker: plain, text: "There you are! I have waited all morning.", hold: 0.4}
+      - {id: meet-2, speaker: winter, text: "I ran the whole way.", hold: 0.4}
+  - id: leave
+    background: park
+    elements:
+      - {type: text, id: sign, text: "To the lake", x: 0.84, y: 0.07}
+      - type: character
+        character: plain
+        x: 0.3
+        acts:
+          - {face: half-right, look: winter}
+          - {line: leave-1, action: point, face: right, look: sign}
+          - {line: leave-2, go: {x: 0.8, depth: -0.2}, look: ahead}
+      - type: character
+        character: winter
+        x: 0.6
+        depth: 0.5
+        acts:
+          - {face: half-left, look: plain}
+          - {line: leave-1, after: 0.5, look: sign, expression: surprised}
+          - {line: leave-2, look: viewer, expression: determined}
+          - {line: leave-2, after: 1, go: {x: 0.65, depth: 4}, face: away, look: ahead}
+    lines:
+      - {id: leave-1, speaker: plain, text: "Look, the lake is over there."}
+      - {id: leave-2, speaker: winter, text: "Then let us go before it rains.", hold: 1.5}
