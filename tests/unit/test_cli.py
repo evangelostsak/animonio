@@ -27,6 +27,7 @@ from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
 from animonio.character.load import load
 from animonio.character.recipe import random_recipe
+from animonio.environment import frozen
 from animonio.generation.client import GenerationError, Progress, Started
 from animonio.generation.workflow import Workflow
 from animonio.pipeline.run import Console, Request
@@ -38,17 +39,20 @@ from animonio.spec.models import Voice
 from animonio.stages.audio import ffmpeg
 from animonio.stages.audio.ffmpeg import FFmpeg, FFmpegError
 from animonio.stages.audio.loudness import Loudness
+from animonio.stages.compose.inputs import Stores
 from animonio.stages.qa import probe
 from animonio.stages.qa.probe import ProbeError
 from animonio.stages.render.hyperframes import HyperFrames
 from animonio.stages.render.port import RenderError
 from tests.repository import ROOT
-from tests.unit.assistant.test_describe import PARTS, PROMPTS
-from tests.unit.assistant.test_describe import TEXT as ASKED
 from tests.unit.character.figure.glbs import write_figure
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.character.samples.kit import recipe, write_style
 from tests.unit.character.samples.kit import write_recipe as write_document
+from tests.unit.environment.worlds import definition as definition_of_world
+from tests.unit.environment.worlds import frozen_world, write_world
+from tests.unit.generation.assistant.test_describe import PARTS, PROMPTS
+from tests.unit.generation.assistant.test_describe import TEXT as ASKED
 from tests.unit.generation.fakes import PROMPT_ID, FakeComfyUI, event, history, image, succeeded
 from tests.unit.generation.fakes import Reply as ComfyReply
 from tests.unit.generation.painter import Painter
@@ -75,6 +79,9 @@ CHARACTERS = ROOT / "characters"
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 WHISPER = "Systran/faster-whisper-tiny.en"
 RESERVED_ARGUMENTS = {"--", "--help", "--version"}
+ENVIRONMENTS_HELP = (
+    "--environments DIR the directory that holds the environments (environments/ when left out)"
+)
 SPEECH = Loudness(-22.2, -5.0)
 MUSIC = Loudness(-8.5, -0.5)
 FINAL = Loudness(-16.0, -1.5)
@@ -184,6 +191,7 @@ class MainTest(unittest.TestCase):
             "character describe, build, generate, validate, review, and freeze characters", listed
         )
         self.assertIn("action validate and review the actions of 3D characters", listed)
+        self.assertIn("environment validate and freeze the environments of scenes", listed)
         self.assertIn(
             "generate run an image generation workflow on ComfyUI and download its images", listed
         )
@@ -194,9 +202,10 @@ class MainTest(unittest.TestCase):
         self.assertTrue(
             described.startswith(
                 "usage: animonio render [-h] --engines FILE --characters DIR --work DIR "
-                "--workers N --output FILE [--from STAGE] project "
+                "--workers N --output FILE [--from STAGE] [--environments DIR] project "
             )
         )
+        self.assertIn(ENVIRONMENTS_HELP, described)
         self.assertIn("project the project file", described)
         self.assertIn("--engines FILE the engines file", described)
         self.assertIn("--characters DIR the directory that holds the characters", described)
@@ -223,8 +232,11 @@ class MainTest(unittest.TestCase):
         _, schema, _ = run_main(["schema", "--help"])
         described = words(validate)
         self.assertTrue(
-            described.startswith("usage: animonio validate [-h] --characters DIR project ")
+            described.startswith(
+                "usage: animonio validate [-h] --characters DIR [--environments DIR] project "
+            )
         )
+        self.assertIn(ENVIRONMENTS_HELP, described)
         self.assertIn("project the project file", described)
         self.assertIn("--characters DIR the directory that holds the characters", described)
         self.assertTrue(words(schema).startswith("usage: animonio schema [-h] --output OUTPUT "))
@@ -273,9 +285,11 @@ class MainTest(unittest.TestCase):
         described = words(composer)
         self.assertTrue(
             described.startswith(
-                "usage: animonio compose [-h] --characters DIR --work DIR project "
+                "usage: animonio compose [-h] --characters DIR --work DIR [--environments DIR] "
+                "project "
             )
         )
+        self.assertIn(ENVIRONMENTS_HELP, described)
         self.assertIn("project the project file", described)
         self.assertIn("--characters DIR the directory that holds the characters", described)
         self.assertIn(
@@ -649,6 +663,27 @@ class ValidateTest(unittest.TestCase):
             fake.codecs["forest.mp4"] = "h264"
             self.assertEqual(self.validate(path), (0, f"{path}: valid\n", ""))
         self.assertEqual(fake.probed[0][-1], str(self.directory / "forest.mp4"))
+
+    def test_a_camera_that_shows_more_than_the_environment_is_reported(self) -> None:
+        worlds = self.directory / "worlds"
+        path = self.project(
+            f"{VALID}    environment: meadow@v1\n    camera: [{{show: [mill], frame: close}}]\n"
+        )
+        argv = ["validate", "--characters", str(self.directory), "--environments", str(worlds)]
+        missing = f"{worlds / 'meadow' / 'v1'}: is missing, so meadow@v1 is not frozen\n"
+        self.assertEqual(run_main([*argv, str(path)]), (1, "", missing))
+        frozen_world(worlds, "meadow")
+        self.assertEqual(run_main([*argv, str(path)]), (0, f"{path}: valid\n", ""))
+        edges = {"left": 2.5, "right": 3.5, "back": 5, "front": 1.5, "top": 5}
+        frozen_world(worlds, "yard", definition_of_world(edges=edges))
+        self.project(path.read_text("utf-8").replace("meadow", "yard"))
+        code, stdout, stderr = run_main([*argv, str(path)])
+        self.assertEqual((code, stdout), (1, ""))
+        self.assertRegex(
+            stderr,
+            rf"^{path}: scenes\[0\]\.camera: scene intro: 0\.00 s after its start the camera shows "
+            r"\d\.\d\d m beyond the right edge of yard@v1\n$",
+        )
 
     def test_validate_needs_the_characters_and_a_project_and_rejects_abbreviations(self) -> None:
         for argv, missing in (
@@ -1035,7 +1070,7 @@ class ComposeCommandTest(unittest.TestCase):
         self.studio.project(document())
         self.project = self.studio.source / "project.yml"
 
-    def command(self) -> tuple[object, str, str]:
+    def command(self, *options: str) -> tuple[object, str, str]:
         return run_main(
             [
                 "compose",
@@ -1043,9 +1078,19 @@ class ComposeCommandTest(unittest.TestCase):
                 str(self.studio.characters),
                 "--work",
                 str(self.studio.work),
+                *options,
                 str(self.project),
             ]
         )
+
+    def test_environments_are_looked_for_where_the_command_says(self) -> None:
+        value = document()
+        value["scenes"][1]["environment"] = "moor@v3"
+        self.studio.project(value)
+        for options, store in (((), "environments"), (("--environments", "worlds"), "worlds")):
+            with self.subTest(store=store):
+                missing = f"{store}/moor/v3: is missing, so moor@v3 is not frozen\n"
+                self.assertEqual(self.command(*options), (1, "", missing))
 
     def test_the_composition_is_written_with_its_length(self) -> None:
         directory = self.studio.work / "composition"
@@ -1495,7 +1540,7 @@ class RenderCommandTest(unittest.TestCase):
             Request(
                 self.project,
                 self.directory / "engines.yml",
-                self.directory / "characters",
+                Stores(self.directory / "characters", Path("environments")),
                 self.work,
                 self.output,
                 None,
@@ -1510,6 +1555,12 @@ class RenderCommandTest(unittest.TestCase):
             self.snapshots, [(self.work / "composition", [0.5], self.work / "verify", cache)]
         )
         self.assertEqual((clock, stages), (time.monotonic, STAGES))
+
+    def test_the_environments_may_be_somewhere_else(self) -> None:
+        self.command("--environments", "worlds")
+        self.assertEqual(
+            self.calls[0][0].stores, Stores(self.directory / "characters", Path("worlds"))
+        )
 
     def test_a_failed_render_exits_with_one(self) -> None:
         self.succeeds = False
@@ -1732,6 +1783,81 @@ class ActionCommandTest(unittest.TestCase):
                 code, _, stderr = run_main(argv)
                 self.assertEqual(code, 2)
                 self.assertIn(f"the following arguments are required: {missing}\n", stderr)
+
+
+class EnvironmentCommandTest(unittest.TestCase):
+    store: Path
+    clips: FakeClips
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.store = Path(workspace.name)
+        self.clips = FakeClips({"brook.mp4": "h264", "mill-%d.png": "png"})
+
+    def command(self, action: str, environment_id: str) -> tuple[object, str, str]:
+        with mock.patch.object(probe, "run", self.clips.ffprobe):
+            return run_main(
+                ["environment", action, "--environments", str(self.store), environment_id]
+            )
+
+    def test_a_valid_environment_is_reported_and_frozen(self) -> None:
+        directory = write_world(self.store, "meadow")
+        self.assertEqual(self.command("validate", "meadow"), (0, f"{directory}: valid\n", ""))
+        self.assertFalse((directory / "v1").exists())
+        self.assertEqual(
+            self.command("freeze", "meadow"),
+            (0, f"{directory / 'v1'}: frozen as meadow@v1\n", ""),
+        )
+        self.assertEqual(frozen.verify(self.store, "meadow@v1"), [])
+
+    def test_every_problem_is_printed_and_nothing_is_frozen(self) -> None:
+        directory = write_world(self.store, "meadow")
+        self.clips.codecs["brook.mp4"] = None
+        problem = f"{directory / 'clips' / 'brook.mp4'}: holds no video\n"
+        for action in ("validate", "freeze"):
+            with self.subTest(action=action):
+                self.assertEqual(self.command(action, "meadow"), (1, "", problem))
+        (directory / "pictures" / "sky.yml").unlink()
+        (directory / "models" / "build.py").unlink()
+        self.assertEqual(
+            self.command("freeze", "meadow"),
+            (
+                1,
+                "",
+                (
+                    f"{directory / 'models' / 'build.py'}: is missing\n"
+                    f"{directory / 'pictures' / 'sky.yml'}: is missing: it says what made the "
+                    "picture or clip next to it\n"
+                ),
+            ),
+        )
+        self.assertFalse((directory / "v1").exists())
+
+    def test_help_describes_the_actions(self) -> None:
+        _, described, _ = run_main(["environment", "--help"])
+        listed = words(described)
+        self.assertIn(
+            "validate check an environment, its files, and the records of what made them", listed
+        )
+        self.assertIn("freeze store the next immutable environment version", listed)
+        _, described, _ = run_main(["environment", "freeze", "--help"])
+        listed = words(described)
+        self.assertIn(ENVIRONMENTS_HELP, listed)
+        self.assertIn("ID the environment id", listed)
+
+    def test_an_action_and_an_id_are_required_and_written_out(self) -> None:
+        for argv, missing in (
+            (["environment"], "ACTION"),
+            (["environment", "validate"], "ID"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}\n", stderr)
+        code, _, stderr = run_main(["environment", "freeze", "--env", "x"])
+        self.assertEqual(code, 2)
+        self.assertIn("unrecognized arguments: --env\n", stderr)
 
 
 class RecipeCommandTest(unittest.TestCase):
