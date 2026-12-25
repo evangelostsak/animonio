@@ -1,0 +1,42 @@
+environment: forest
+version: 1
+animonio: 0.1.0
+models:
+  tree:
+    blender: 5.3.1
+    scripts:
+      build.py: ab03a2efc82489931e9dd6cfacc26ec3daf929d91e7ce0e7348ffcca9e31751e
+  pine:
+    blender: 5.3.1
+    scripts:
+      build.py: ab03a2efc82489931e9dd6cfacc26ec3daf929d91e7ce0e7348ffcca9e31751e
+  fence:
+    blender: 5.3.1
+    scripts:
+      build.py: ab03a2efc82489931e9dd6cfacc26ec3daf929d91e7ce0e7348ffcca9e31751e
+  rock:
+    blender: 5.3.1
+    scripts:
+      build.py: ab03a2efc82489931e9dd6cfacc26ec3daf929d91e7ce0e7348ffcca9e31751e
+  bush:
+    blender: 5.3.1
+    scripts:
+      build.py: ab03a2efc82489931e9dd6cfacc26ec3daf929d91e7ce0e7348ffcca9e31751e
+made:
+  pictures/path.yml:
+    generated: null
+    drawn: By hand for animonio, as an SVG drawing.
+  pictures/hills.yml:
+    generated: null
+    drawn: By hand for animonio, as an SVG drawing.
+files:
+  environment.yml: d5cc727a7b5d4184078df287fdfb8854b80cea00e1136e95043efe84e2c5b01e
+  models/tree.glb: a1f364819d0fea98d34a294d496d22b4fa84ae7eeb2f130519d90eb5505d36e8
+  models/pine.glb: ac8bc3007d3dbeb749d4719fef3fcf3bc0c3b8b4ad43a778f868fe9f4e20993f
+  models/fence.glb: 1f19da43b32d94e4a53ebaaefc3a8302954b700ab2cfc500fca808594e9384e1
+  models/rock.glb: b3d195496fbafebd189bf00fcf213c26af95aa534ccea7ebc843d14f4a4ebf44
+  models/bush.glb: aff49c9012e271e37fc107a29025d2167ef3a3a760fc186019e81e6bbdf79112
+  pictures/path.svg: f41f1cbd48caedb6c3c2e6cd742a5f471bd37c3c0cb29c28a027927243723c11
+  pictures/hills.svg: b5831daeb22f2dfb839c6dfae3fd625e11f89dcc048e7a0bc6c1d5e625e68af6
+  pictures/path.yml: 21a5e101f3c438dcd6b139000c846a33f316ac3cfe1f10bf19a20fd64174030d
+  pictures/hills.yml: 21a5e101f3c438dcd6b139000c846a33f316ac3cfe1f10bf19a20fd64174030d
