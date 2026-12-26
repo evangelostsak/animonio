@@ -32,6 +32,7 @@ ENGINES = {
 }
 EXAMPLES = sorted(path.parent.name for path in (ROOT / "examples").glob("*/project.yml"))
 CHANGED = "narrated-explainer"
+HEARD = "forest-walk"
 STAGES = ["validate", "speak", "align", "lip-sync", "timeline", "compose", "mix"]
 LATER = ["render", "mux", "verify"]
 STARTUP_SECONDS = 180
@@ -140,6 +141,17 @@ class RenderTest(unittest.TestCase):
         cls.edit(example, {"verification": {}})
         cls.reword(example)
         cls.runs["offline"] = cls.render(example, "offline", "none")
+        for sound in ("ambience", "sounds"):
+            cls.quieten(HEARD, sound)
+            cls.runs[sound] = cls.render(HEARD, sound, "none")
+
+    @classmethod
+    def quieten(cls, example: str, sound: str) -> None:
+        project = yaml.safe_load(cls.project(example).read_text(encoding="utf-8"))
+        scene = next(scene for scene in project["scenes"] if scene.get(sound))
+        heard = scene[sound][0] if isinstance(scene[sound], list) else scene[sound]
+        heard["gain"] = 0.1
+        cls.edit(example, {"scenes": project["scenes"]})
 
     @classmethod
     def sampled(cls, example: str) -> list[Path]:
@@ -314,6 +326,19 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(music.returncode, 0, music.stderr[-4000:])
         ran = [name for name, status in self.statuses("music").items() if status == "ran"]
         self.assertEqual(ran, ["validate", "mix", "mux", "verify"])
+
+    def test_a_change_to_an_ambience_or_a_sound_alone_does_not_render_the_picture(self) -> None:
+        for sound in ("ambience", "sounds"):
+            with self.subTest(sound=sound):
+                changed = self.runs[sound]
+                self.assertEqual(changed.returncode, 0, changed.stderr[-4000:])
+                ran = [name for name, status in self.statuses(sound).items() if status == "ran"]
+                self.assertEqual(ran, ["validate", "mix", "mux", "verify"])
+        stems = self.root / "work" / HEARD / "stems"
+        self.assertEqual(
+            sorted(stem.name for stem in stems.iterdir()),
+            ["ambience.wav", "effects.wav", "voice.wav"],
+        )
 
     def test_from_forces_that_stage_and_every_later_one(self) -> None:
         forced = self.runs["from"]
