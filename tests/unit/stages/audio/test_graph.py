@@ -3,30 +3,23 @@ import unittest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from animonio.spec.models import Loudness
 from animonio.stages.audio.graph import (
     ALONE,
-    DUCKED,
     bed,
     conformed,
+    ducked,
     exact,
-    first_pass,
+    limited,
     measuring,
     outside,
     samples,
-    second_pass,
     selecting,
     speech,
+    summed,
     voice_alone,
-    voice_and_music,
     within,
 )
-from animonio.stages.audio.loudness import Measured
 
-TARGETS = Loudness(integrated_lufs=-16.0, true_peak_dbtp=-1.5)
-FOUND = Measured(
-    input_i=-22.98, input_tp=-6.49, input_lra=2.4, input_thresh=-33.75, target_offset=0.26
-)
 CHAIN = (
     "highpass=f=80,acompressor=threshold=0.125:ratio=3:attack=5:release=50,deesser=i=0.4,"
     "aformat=channel_layouts=stereo"
@@ -62,30 +55,35 @@ class SpeechTest(unittest.TestCase):
 
 
 class MusicTest(unittest.TestCase):
-    def test_the_music_is_conformed_to_48_khz_stereo_at_its_gain(self) -> None:
+    def test_the_music_is_conformed_to_48_khz_stereo_and_loops_at_its_gain(self) -> None:
         self.assertEqual(conformed("[2:a]"), "[2:a]aresample=48000,aformat=channel_layouts=stereo")
         self.assertEqual(
-            bed("[2:a]", -26.4912),
-            "[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=-26.49dB",
+            bed("[2:a]", -26.4912, 9600),
+            "[2:a]aresample=48000,aformat=channel_layouts=stereo,"
+            "aloop=loop=-1:size=9600,atrim=end_sample=9600,volume=-26.49dB",
         )
 
     def test_the_voice_alone_is_only_levelled(self) -> None:
         self.assertEqual(voice_alone("VOICE", -0.844), "VOICE,volume=-0.84dB[voice]")
 
-    def test_the_music_is_ducked_under_the_voice_trimmed_and_faded_out(self) -> None:
+    def test_a_bed_is_ducked_under_the_voice_trimmed_and_faded_out(self) -> None:
         self.assertEqual(
-            voice_and_music("VOICE", -0.84, "MUSIC", 662400),
-            "VOICE,volume=-0.84dB,asplit=2[voice][speech];[speech]apad[key];MUSIC[bed];"
+            ducked("MUSIC", 662400),
+            "[0:a]apad[key];MUSIC[bed];"
             "[bed][key]sidechaincompress=threshold=0.04:ratio=6:attack=20:release=400,"
-            "atrim=end_sample=662400,afade=t=out:start_sample=566400:nb_samples=96000[music]",
+            "atrim=end_sample=662400,afade=t=out:start_sample=566400:nb_samples=96000[out]",
         )
 
     def test_a_mix_shorter_than_the_fade_fades_out_from_its_start(self) -> None:
         self.assertTrue(
-            voice_and_music("VOICE", 0.0, "MUSIC", 48000).endswith(
-                "atrim=end_sample=48000,afade=t=out:start_sample=0:nb_samples=48000[music]"
+            ducked("MUSIC", 48000).endswith(
+                "atrim=end_sample=48000,afade=t=out:start_sample=0:nb_samples=48000[out]"
             )
         )
+
+    def test_the_stems_are_added_up_as_long_as_the_voice(self) -> None:
+        self.assertEqual(summed(1), "[0:a]anull")
+        self.assertEqual(summed(3), "[0:a][1:a][2:a]amix=inputs=3:normalize=0:duration=first")
 
 
 class LoudnessTest(unittest.TestCase):
@@ -94,26 +92,15 @@ class LoudnessTest(unittest.TestCase):
             measuring("[0:a]anull"), "[0:a]anull,ebur128=peak=true:framelog=quiet[out]"
         )
 
-    def test_the_first_pass_measures_the_mix_against_the_targets(self) -> None:
+    def test_the_mix_is_played_at_one_gain_and_its_true_peaks_are_limited(self) -> None:
         self.assertEqual(
-            first_pass(DUCKED, TARGETS),
-            "[0:a][1:a]amix=inputs=2:normalize=0:duration=first,"
-            "loudnorm=I=-16.0:TP=-1.5:LRA=50:print_format=json[out]",
-        )
-
-    def test_the_second_pass_normalises_with_the_first_pass_measurements(self) -> None:
-        self.assertEqual(
-            second_pass(ALONE, Loudness(integrated_lufs=-20.0, true_peak_dbtp=-3.0), FOUND, 9600),
-            "[0:a]anull,loudnorm=I=-20.0:TP=-3.0:LRA=50:measured_I=-22.98:measured_TP=-6.49"
-            ":measured_LRA=2.4:measured_thresh=-33.75:offset=0.26:linear=true,"
+            limited(summed(2), 6.984, -1.5, 9600),
+            "[0:a][1:a]amix=inputs=2:normalize=0:duration=first,volume=6.98dB,aresample=192000,"
+            "alimiter=limit=0.8222:level=false:attack=5:release=100:latency=true,"
             "aresample=48000,apad=whole_len=9600,atrim=end_sample=9600[out]",
         )
-
-    def test_silence_is_kept_to_the_length_without_normalising(self) -> None:
-        self.assertEqual(
-            second_pass(ALONE, TARGETS, None, 9600),
-            "[0:a]anull,apad=whole_len=9600,atrim=end_sample=9600[out]",
-        )
+        self.assertIn(",volume=-0.50dB,", limited(ALONE, -0.5, -20.0, 9600))
+        self.assertIn("limit=0.0977:", limited(ALONE, -0.5, -20.0, 9600))
 
 
 class SelectingTest(unittest.TestCase):
