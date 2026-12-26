@@ -60,7 +60,7 @@ from tests.unit.generation.puppet.rigging import PARTS as RIG_PARTS
 from tests.unit.generation.puppet.rigging import FakeRigger, layered, write_brief
 from tests.unit.generation.test_studio import WORKFLOWS
 from tests.unit.spec.test_generation import brief
-from tests.unit.stages.audio.fakes import BROKEN, Recorder, first_pass
+from tests.unit.stages.audio.fakes import BROKEN, Recorder
 from tests.unit.stages.compose.studio import TIMELINE, Studio, document
 from tests.unit.stages.fakes import FakeClips
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
@@ -174,7 +174,9 @@ class MainTest(unittest.TestCase):
             "compose write the HTML composition that the renderer turns into frames", listed
         )
         self.assertIn("video render the composition into a silent H.264 video", listed)
-        self.assertIn("mix mix the takes and the music into one loudness-normalised track", listed)
+        self.assertIn(
+            "mix mix the takes and all other sounds into one track at the target loudness", listed
+        )
         self.assertIn(
             "verify check a rendered video against its project and report every finding", listed
         )
@@ -663,6 +665,19 @@ class ValidateTest(unittest.TestCase):
             fake.codecs["forest.mp4"] = "h264"
             self.assertEqual(self.validate(path), (0, f"{path}: valid\n", ""))
         self.assertEqual(fake.probed[0][-1], str(self.directory / "forest.mp4"))
+
+    def test_a_sound_that_cannot_be_heard_is_reported_with_its_asset(self) -> None:
+        (self.directory / "wind.ogg").write_bytes(b"OggS")
+        path = self.project(f"{VALID}    ambience: {{asset: wind}}\nassets: {{wind: wind.ogg}}\n")
+        fake = FakeClips({"wind.ogg": None})
+        with mock.patch.object(probe, "run", fake.ffprobe):
+            self.assertEqual(
+                self.validate(path),
+                (1, "", f"{path}: assets.wind: 'wind.ogg' holds no sound\n"),
+            )
+            fake.codecs["wind.ogg"] = "vorbis"
+            self.assertEqual(self.validate(path), (0, f"{path}: valid\n", ""))
+        self.assertEqual(fake.probed[0][-1], str(self.directory / "wind.ogg"))
 
     def test_a_camera_that_shows_more_than_the_environment_is_reported(self) -> None:
         worlds = self.directory / "worlds"
@@ -1251,16 +1266,16 @@ class MixCommandTest(unittest.TestCase):
             return run_main(["mix", "--work", str(self.work), str(self.project)])
 
     def test_the_mix_is_reported_with_its_loudness_and_the_voice_over_the_music(self) -> None:
-        recorder = Recorder([SPEECH, MUSIC, FINAL, VOICE, UNDER, BETWEEN])
+        recorder = Recorder([SPEECH, MUSIC, VOICE, FINAL, VOICE, UNDER, BETWEEN])
         reported = (
             f"{self.work / 'mix.wav'}: 90 frames at 30 fps, -16.0 LUFS, -1.5 dBTP; "
             "voice above the music: 17.5 dB while speaking, 14.0 dB between lines\n"
         )
         self.assertEqual(self.command(recorder), (0, reported, ""))
-        self.assertEqual(recorder.calls[1][1], str(self.directory / "bed.mp3"))
+        self.assertEqual(recorder.calls[2][1], str(self.directory / "bed.mp3"))
 
     def test_an_unmeasurable_margin_and_a_voice_only_mix_say_so(self) -> None:
-        recorder = Recorder([SPEECH, MUSIC, FINAL, VOICE, SILENCE, BETWEEN])
+        recorder = Recorder([SPEECH, MUSIC, VOICE, FINAL, VOICE, SILENCE, BETWEEN])
         mixed = self.work / "mix.wav"
         _, stdout, _ = self.command(recorder)
         self.assertTrue(
@@ -1268,16 +1283,15 @@ class MixCommandTest(unittest.TestCase):
         )
         self.write(VALID, lines=True)
         self.assertEqual(
-            self.command(Recorder([SPEECH, FINAL])),
+            self.command(Recorder([SPEECH, VOICE, FINAL])),
             (0, f"{mixed}: 90 frames at 30 fps, -16.0 LUFS, -1.5 dBTP\n", ""),
         )
 
     def test_a_silent_mix_is_reported_as_silent(self) -> None:
         spoken = '    lines:\n      - {id: l01, voice: narrator, text: "Hi."}\n'
         self.write(VALID.replace(spoken, "    min_duration: 3.0\n"), lines=False)
-        silent = first_pass(input_i="-inf", input_tp="-inf", target_offset="inf")
         self.assertEqual(
-            self.command(Recorder([SILENCE], first=silent)),
+            self.command(Recorder([SILENCE, SILENCE])),
             (0, f"{self.work / 'mix.wav'}: 90 frames at 30 fps, silent\n", ""),
         )
 
