@@ -34,6 +34,14 @@ def make(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def up(*arguments: str) -> subprocess.CompletedProcess[str]:
+    result = make("up", *arguments)
+    if result.returncode != 0:
+        message = f"{' '.join(result.args)} failed:\n{result.stdout[-4000:]}"
+        raise RuntimeError(message)
+    return result
+
+
 def run(*command: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command, cwd=ROOT, env=environment(), capture_output=True, check=False, text=True
