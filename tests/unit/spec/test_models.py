@@ -11,15 +11,18 @@ from animonio.spec.models import (
     ID_PATTERN,
     Act,
     Alignment,
+    Ambience,
     Captions,
     CharacterElement,
     Clip,
+    Footsteps,
     ImageElement,
     Loudness,
     Music,
     Place,
     Project,
     Shot,
+    Sound,
     Speech,
     Spot,
     TextElement,
@@ -773,6 +776,41 @@ class ActTest(unittest.TestCase):
         self.assertEqual(
             self.errors({"hands": {"both": "open"}}),
             [("hands", "both", "[key]", "literal_error")],
+        )
+
+
+class SoundTest(unittest.TestCase):
+    def test_a_scene_is_quiet_unless_it_names_sounds(self) -> None:
+        scene = Project.model_validate(minimal()).scenes[0]
+        self.assertEqual((scene.ambience, scene.footsteps, scene.sounds), (None, None, []))
+
+    def test_only_the_asset_of_a_sound_is_required(self) -> None:
+        bark = {"asset": "bark"}
+        document = with_scene(ambience=bark, footsteps=bark, sounds=[bark])
+        scene = Project.model_validate(document).scenes[0]
+        self.assertEqual(scene.ambience, Ambience(asset="bark", gain=0.15))
+        self.assertEqual(scene.footsteps, Footsteps(asset="bark", gain=0.25))
+        self.assertEqual(scene.sounds, [Sound(line=None, after=0.0, asset="bark", gain=0.5)])
+        self.assertEqual(
+            errors(with_scene(ambience={}, footsteps={}, sounds=[{}])),
+            [
+                (("scenes", 0, "ambience", "asset"), "missing"),
+                (("scenes", 0, "footsteps", "asset"), "missing"),
+                (("scenes", 0, "sounds", 0, "asset"), "missing"),
+            ],
+        )
+
+    def test_every_gain_is_above_0_and_at_most_1(self) -> None:
+        for gain, kinds in ((1, []), (0, ["greater_than"] * 3), (1.01, ["less_than_equal"] * 3)):
+            with self.subTest(gain=gain):
+                bark = {"asset": "bark", "gain": gain}
+                document = with_scene(ambience=bark, footsteps=bark, sounds=[bark])
+                self.assertEqual([kind for _, kind in errors(document)], kinds)
+
+    def test_a_sound_never_starts_before_its_scene_or_line(self) -> None:
+        self.assertEqual(
+            errors(with_scene(sounds=[{"asset": "bark", "after": -0.1}])),
+            [(("scenes", 0, "sounds", 0, "after"), "greater_than_equal")],
         )
 
 
