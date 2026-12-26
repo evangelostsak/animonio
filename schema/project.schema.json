@@ -172,6 +172,30 @@
       "title": "Alignment",
       "type": "object"
     },
+    "Ambience": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "description": "Id of the audio asset.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Asset",
+          "type": "string"
+        },
+        "gain": {
+          "default": 0.15,
+          "description": "Linear level of the ambience relative to the voice, before ducking under it.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Gain",
+          "type": "number"
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "title": "Ambience",
+      "type": "object"
+    },
     "Captions": {
       "additionalProperties": false,
       "properties": {
@@ -501,6 +525,30 @@
         "asset"
       ],
       "title": "Clip",
+      "type": "object"
+    },
+    "Footsteps": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "description": "Id of the audio asset with one step.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Asset",
+          "type": "string"
+        },
+        "gain": {
+          "default": 0.25,
+          "description": "Linear level of a step; 1 is about as high as the voice at its loudest.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Gain",
+          "type": "number"
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "title": "Footsteps",
       "type": "object"
     },
     "Format": {
@@ -923,6 +971,39 @@
           },
           "title": "Lines",
           "type": "array"
+        },
+        "ambience": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ambience"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sound of the place, looped through the scene; null means none."
+        },
+        "footsteps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Footsteps"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Step that every 3D character makes when a foot comes down on its way; null means none."
+        },
+        "sounds": {
+          "default": [],
+          "description": "Sound effects of the scene, in any order.",
+          "items": {
+            "$ref": "#/$defs/Sound"
+          },
+          "title": "Sounds",
+          "type": "array"
         }
       },
       "required": [
@@ -999,6 +1080,51 @@
         }
       },
       "title": "Shot",
+      "type": "object"
+    },
+    "Sound": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line from whose start it counts; null means the scene start.",
+          "title": "Line"
+        },
+        "after": {
+          "default": 0.0,
+          "description": "Seconds from there until it plays.",
+          "minimum": 0,
+          "title": "After",
+          "type": "number"
+        },
+        "asset": {
+          "description": "Id of the audio asset.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Asset",
+          "type": "string"
+        },
+        "gain": {
+          "default": 0.5,
+          "description": "Linear level of the sound; 1 is about as high as the voice at its loudest.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Gain",
+          "type": "number"
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "title": "Sound",
       "type": "object"
     },
     "Speech": {
