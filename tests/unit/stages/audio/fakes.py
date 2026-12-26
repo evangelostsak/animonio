@@ -40,18 +40,6 @@ SUMMARY = """\
     Peak:       {true_peak:.1f} dBFS
 [out#0/null @ 0x5d763cbf5d80] video:0KiB audio:375KiB subtitle:0KiB other streams:0KiB
 """
-FIRST_PASS = {
-    "input_i": "-22.98",
-    "input_tp": "-6.49",
-    "input_lra": "2.40",
-    "input_thresh": "-33.75",
-    "output_i": "-16.26",
-    "output_tp": "-1.50",
-    "output_lra": "1.60",
-    "output_thresh": "-26.89",
-    "normalization_type": "dynamic",
-    "target_offset": "0.26",
-}
 BROKEN = "ffmpeg exited with status 183: Error opening input files: Invalid data"
 
 
@@ -59,18 +47,9 @@ def summary(loudness: Loudness) -> str:
     return SUMMARY.format(integrated=loudness.integrated, true_peak=loudness.true_peak)
 
 
-def first_pass(**values: str) -> str:
-    fields = {**FIRST_PASS, **values}
-    body = ",\n".join(f'\t"{name}" : "{value}"' for name, value in fields.items())
-    return f"[Parsed_loudnorm_1 @ 0x5f1c0a3c1b40] \n{{\n{body}\n}}\n[out#0/null @ 0x5d7] done\n"
-
-
 class Recorder:
-    def __init__(
-        self, levels: Sequence[Loudness], first: str = first_pass(), broken: str | None = None
-    ) -> None:
+    def __init__(self, levels: Sequence[Loudness], broken: str | None = None) -> None:
         self.levels = list(levels)
-        self.first = first
         self.broken = broken
         self.calls: list[list[str]] = []
 
@@ -78,14 +57,13 @@ class Recorder:
         self.calls.append(list(arguments))
         if self.broken in arguments:
             raise FFmpegError(BROKEN)
-        chain = arguments[arguments.index("-filter_complex") + 1]
+        chain = ""
+        if "-filter_complex" in arguments:
+            chain = arguments[arguments.index("-filter_complex") + 1]
         if chain.endswith(f"{EBUR128}[out]"):
             return summary(self.levels.pop(0))
-        if "print_format=json" in chain:
-            return self.first
-        for index, argument in enumerate(arguments):
-            if argument == "-c:a":
-                Path(arguments[index + 2]).write_bytes(b"RIFF")
+        written = Path(arguments[-1])
+        written.write_bytes(b"RIFF" if written.suffix == ".wav" else bytes(8))
         return ""
 
 
