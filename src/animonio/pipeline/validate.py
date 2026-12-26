@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
+from animonio.stages.audio import sounds
 from animonio.stages.captions.build import transcriber
 from animonio.stages.compose import clips
 from animonio.stages.compose.acting import rehearse
@@ -52,7 +53,7 @@ def validate(
     project_file: the project file to load and check.
     engines_file: the engines file whose engines speak and transcribe the lines.
     stores: the directories that hold the frozen characters and environments the project names.
-    ffprobe: runs ffprobe on every clip the project shows.
+    ffprobe: runs ffprobe on every clip the project shows and every sound it plays.
     ffmpeg_version: asks the installed FFmpeg for its version.
 
     Returns the project and the engines once every check passed, with the FFmpeg version.
@@ -61,7 +62,10 @@ def validate(
         project = load(project_file)
     except SpecError as error:
         raise located(project_file, error.problems) from None
-    unreadable = clips.problems(project, project_file.parent, ffprobe)
+    unreadable = [
+        *clips.problems(project, project_file.parent, ffprobe),
+        *sounds.problems(project, project_file.parent, ffprobe),
+    ]
     if unreadable:
         raise located(project_file, unreadable)
     try:
