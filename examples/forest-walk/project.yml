@@ -6,11 +6,17 @@ voices:
 characters:
   plain: {ref: dummy@v1, voice: host}
   winter: {ref: dummy@v1, voice: guest, outfit: winter}
+assets:
+  birds: sounds/forest.ogg
+  leaves: sounds/step.ogg
+  wonder: sounds/chime.ogg
 captions: {burn_in: true}
 scenes:
   - id: arrive
     environment: forest@v1
     min_duration: 6
+    ambience: {asset: birds}
+    footsteps: {asset: leaves}
     camera:
       - {frame: wide, show: [plain], follow: true}
       - {line: arrive-2, frame: medium, show: [plain, winter], seconds: 2}
@@ -34,6 +40,9 @@ scenes:
       - {id: arrive-2, speaker: winter, text: "Wait until you see the old tree.", hold: 0.6}
   - id: look
     environment: forest@v1
+    ambience: {asset: birds}
+    sounds:
+      - {line: look-2, after: 1.2, asset: wonder, gain: 0.3}
     camera:
       - {frame: close, show: [winter]}
       - {line: look-2, frame: close, show: [plain], seconds: 0}
