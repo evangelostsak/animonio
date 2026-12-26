@@ -20,6 +20,19 @@ def animations(path: str, enter: str | None, leave: str | None) -> list[Problem]
     )
 
 
+def sound_references(project: Project, path: str, scene: Scene) -> list[Problem]:
+    problems: list[Problem] = []
+    for field, played in (("ambience", scene.ambience), ("footsteps", scene.footsteps)):
+        if played is not None:
+            problems += unknown(f"{path}.{field}.asset", "asset", played.asset, project.assets)
+    order = [line.id for line in scene.lines]
+    for index, sound in enumerate(scene.sounds):
+        at = f"{path}.sounds[{index}]"
+        problems += unknown(f"{at}.asset", "asset", sound.asset, project.assets)
+        problems += unknown(f"{at}.line", "line", sound.line, order)
+    return problems
+
+
 def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]:
     if scene.background_video is None:
         problems = unknown(f"{path}.background", "asset", scene.background, project.assets)
@@ -49,7 +62,7 @@ def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]
         first, last = element.from_line, element.until_line
         if first in order and last in order and order.index(first) > order.index(last):
             problems.append(Problem(f"{at}.until_line", f"{last!r} comes before {first!r}"))
-    return problems + acting(path, scene)
+    return problems + acting(path, scene) + sound_references(project, path, scene)
 
 
 def references(project: Project) -> list[Problem]:
