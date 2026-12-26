@@ -13,6 +13,7 @@ map $host$uri $animonio_skip {
     "~^storage\.googleapis\.com/chrome-for-testing-public/" 0;
     "~^releases\.astral\.sh/github/python-build-standalone/releases/download/" 0;
     "~^huggingface\.co/api/resolve-cache/" 0;
+    "~^[^/]+/v2/.+/manifests/sha256:[0-9a-f]{64}$" 0;
     "~\.deb$" 0;
 }
 
