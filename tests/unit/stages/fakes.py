@@ -9,7 +9,8 @@ from animonio.stages.qa.probe import ProbeError
 class FakeClips:
     def __init__(self, codecs: dict[str, str | None], frames: int = 1000) -> None:
         """Args:
-        codecs: the codec of every video file by its name, None for a file without video.
+        codecs: the codec of every video file and sound by its name, None for a file that holds
+            nothing to show or to hear.
         frames: how many frames every clip has, at any frame rate.
         """
         self.codecs = codecs
@@ -32,6 +33,8 @@ class FakeClips:
             message = f"ffprobe exited with status 1: {name}: Invalid data found"
             raise ProbeError(message)
         codec = self.codecs[name]
+        if "a:0" in arguments:
+            return json.dumps({"frames": [] if codec is None else [{"nb_samples": 1024}]})
         return json.dumps({"streams": [] if codec is None else [{"codec_name": codec}]})
 
     def tools(self) -> Tools:
