@@ -19,7 +19,7 @@ from animonio.spec.problems import SpecError
 from animonio.stages.captions.build import milliseconds
 from animonio.stages.captions.cues import cues
 from animonio.stages.compose import figure, glyphs
-from animonio.stages.compose.acting import surround
+from animonio.stages.compose.acting import footsteps, surround
 from animonio.stages.compose.acting.camera import Filmed
 from animonio.stages.compose.acting.casting import PUPPET, cast
 from animonio.stages.compose.acting.direct import Role, Scenery, begun
@@ -553,7 +553,8 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
     project: the project to compose.
     source: the directory of the project file, which asset paths start from.
     stores: the directories that hold the frozen characters and environments.
-    work: the work directory that holds the timeline, the cues, and the words.
+    work: the work directory that holds the timeline, the cues, and the words, and receives the
+        composition and the times of the footsteps.
     tools: runs FFmpeg and ffprobe, only for a project that shows clips.
 
     Returns where the composition is, with its length and frame rate.
@@ -577,4 +578,7 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
     ]
     with tempfile.TemporaryDirectory(dir=work) as staged:
         clips = {cut.name: extract(tools, cut, Path(staged) / cut.name) for cut in cuts}
-        return publish(Context(project, source, work, video, flat, figures, clips, worlds), laid)
+        context = Context(project, source, work, video, flat, figures, clips, worlds)
+        composed = publish(context, laid)
+    footsteps.write(project, laid, actors, worlds, work)
+    return composed
