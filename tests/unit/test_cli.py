@@ -61,7 +61,7 @@ from tests.unit.generation.puppet.rigging import FakeRigger, layered, write_brie
 from tests.unit.generation.test_studio import WORKFLOWS
 from tests.unit.spec.test_generation import brief
 from tests.unit.stages.audio.fakes import BROKEN, Recorder
-from tests.unit.stages.compose.studio import TIMELINE, Studio, document
+from tests.unit.stages.compose.studio import TIMELINE, Studio, document, write_dummy
 from tests.unit.stages.fakes import FakeClips
 from tests.unit.stages.lipsync.fakes import FakeRhubarb, absent, answer
 from tests.unit.stages.qa.fakes import (
@@ -1165,6 +1165,113 @@ class ComposeCommandTest(unittest.TestCase):
         for argv, missing in (
             (["compose"], "--characters, --work, project"),
             (["compose", "--char", "c", "--work", "w", "p.yml"], "--characters"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}", stderr)
+
+
+class ActingCommandTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.studio = Studio()
+        self.addCleanup(self.studio.workspace.cleanup)
+        freeze(write_dummy(self.studio.characters))
+        self.value = document()
+        self.value["characters"]["max"]["ref"] = "dummy@v1"
+        self.value["scenes"][0]["elements"] = [{"type": "character", "character": "max"}]
+        self.value["scenes"][0]["sounds"] = [{"asset": "logo", "after": 3, "gain": 1}]
+        self.studio.project(self.value)
+        self.project = self.studio.source / "project.yml"
+
+    def command(self, *options: str) -> tuple[object, str, str]:
+        places = ("--characters", str(self.studio.characters), "--work", str(self.studio.work))
+        return run_main(["acting", *places, *options, str(self.project)])
+
+    def test_everything_a_character_does_on_its_own_is_listed_without_rendering(self) -> None:
+        before = sorted(self.studio.work.rglob("*"))
+        code, listed, problems = self.command()
+        self.assertEqual((code, problems), (0, ""))
+        self.assertEqual(sorted(self.studio.work.rglob("*")), before)
+        self.assertRegex(
+            listed, r"(?m)^intro, 3\.\d\d s: max plays startle for \d\.\d\d s because sound logo$"
+        )
+        self.assertRegex(listed, r"(?m)^intro, \d\.\d\d s: max [a-z -]+ for \d\.\d\d s$")
+        run_main(
+            [
+                "compose",
+                "--characters",
+                str(self.studio.characters),
+                "--work",
+                str(self.studio.work),
+                str(self.project),
+            ]
+        )
+        told = json.loads((self.studio.work / "acting.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            [line.split(" for ")[0] for line in listed.splitlines()],
+            [
+                f"intro, {deed['at']:.2f} s: {deed['character']} {deed['does']}"
+                for deed in told["intro"]
+            ],
+        )
+
+    def test_another_seed_is_tried_without_a_change_of_the_project(self) -> None:
+        own, other = self.command()[1], self.command("--seed", "4")[1]
+        self.assertEqual(self.command("--seed", "3")[1], own)
+        self.assertNotEqual(own, other)
+        self.studio.project(self.value | {"seed": 4})
+        self.assertEqual(self.command()[1], other)
+        code, _, refused = self.command("--seed", "x")
+        self.assertEqual(code, 2)
+        self.assertIn("argument --seed: 'x' is not a whole number of 0 or more", refused)
+
+    def test_environments_are_looked_for_where_the_command_says(self) -> None:
+        self.value["scenes"][1]["environment"] = "moor@v3"
+        self.studio.project(self.value)
+        for options, store in (((), "environments"), (("--environments", "worlds"), "worlds")):
+            with self.subTest(store=store):
+                missing = f"{store}/moor/v3: is missing, so moor@v3 is not frozen\n"
+                self.assertEqual(self.command(*options), (1, "", missing))
+
+    def test_problems_are_reported_with_the_project(self) -> None:
+        self.value["scenes"][0]["situations"] = [{"after": 60, "holds": ["cold"]}]
+        self.studio.project(self.value)
+        late = "scene intro: situations[0].after: starts 54.00 s after the scene has ended"
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {late}\n"))
+        self.value["scenes"][0]["situations"] = [{"holds": ["bored"]}]
+        self.studio.project(self.value)
+        code, listed, problems = self.command()
+        self.assertEqual((code, listed), (1, ""))
+        wrong = "scenes[0].situations[0].holds[0]: unknown situation 'bored'"
+        self.assertTrue(problems.startswith(f"{self.project}: {wrong}"))
+        timeline = self.studio.work / "timeline.json"
+        timeline.unlink()
+        missing = f"no timeline at {timeline}; run animonio timeline first"
+        self.assertEqual(self.command(), (1, "", f"{self.project}: {missing}\n"))
+
+    def test_help_describes_every_argument(self) -> None:
+        listed = words(run_main(["--help"])[1])
+        self.assertIn(
+            "acting list what every 3D character does on its own, without rendering", listed
+        )
+        described = words(run_main(["acting", "--help"])[1])
+        self.assertTrue(
+            described.startswith(
+                "usage: animonio acting [-h] [--seed N] --characters DIR --work DIR "
+                "[--environments DIR] project "
+            )
+        )
+        self.assertIn("project the project file", described)
+        self.assertIn("--seed N the seed to try instead of that of the project", described)
+        self.assertIn("--characters DIR the directory that holds the characters", described)
+        self.assertIn("--work DIR the work directory that holds the timeline", described)
+        self.assertIn(ENVIRONMENTS_HELP, described)
+
+    def test_characters_work_and_a_project_are_needed_and_nothing_is_abbreviated(self) -> None:
+        for argv, missing in (
+            (["acting"], "--characters, --work, project"),
+            (["acting", "--char", "c", "--work", "w", "p.yml"], "--characters"),
         ):
             with self.subTest(argv=argv):
                 code, _, stderr = run_main(argv)
