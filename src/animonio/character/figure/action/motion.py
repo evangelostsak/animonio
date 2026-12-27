@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from animonio.character.figure.action.rig import HIPS
@@ -107,6 +107,7 @@ class Motion:
     shifts: the track of every way in which a pose moves the hips, in leg lengths.
     touches: when each foot and the hips touch the ground, in the order of time, with those of the
         round before and the round after when it is a loop.
+    loose: the bones that the manner of a character may turn further.
     """
 
     length: float
@@ -117,6 +118,7 @@ class Motion:
     turns: dict[tuple[str, str], Track]
     shifts: dict[str, Track]
     touches: dict[str, tuple[Touch, ...]]
+    loose: frozenset[str] = frozenset()
 
     @property
     def lasting(self) -> bool:
@@ -194,6 +196,49 @@ def mirrored(name: str) -> str:
         if name.startswith(side):
             return OTHER[side] + name.removeprefix(side)
     return name
+
+
+def varied(motion: Motion, pace: float, size: float, *, swapped: bool = False) -> Motion:
+    """Args:
+    motion: the action.
+    pace: how many times as fast it plays.
+    size: how many times as far every turn and shift goes from where it is at the start.
+    swapped: whether left and right change places.
+    """
+
+    def changed(track: Track, name: str) -> Track:
+        sign = -1 if swapped and name in SWAPPED else 1
+        first = track.at(0)
+        return Track(
+            tuple(
+                (time / pace, sign * (value + (size - 1) * (value - first)))
+                for time, value in track.keys
+            ),
+            tuple(sign * size * pace * slope for slope in track.slopes),
+        )
+
+    def touched(touch: Touch) -> Touch:
+        times = (touch.starts, touch.flat, touch.rises, touch.ends)
+        starts, flat, rises, ends = (time / pace for time in times)
+        return Touch(starts, flat, rises, ends, -touch.left if swapped else touch.left, touch.ahead)
+
+    def side(name: str) -> str:
+        return mirrored(name) if swapped else name
+
+    return replace(
+        motion,
+        length=motion.length / pace,
+        speed=motion.speed * pace,
+        turns={
+            (side(bone), axis): changed(track, axis) for (bone, axis), track in motion.turns.items()
+        },
+        shifts={way: changed(track, way) for way, track in motion.shifts.items()},
+        touches={
+            side(bone): tuple(touched(touch) for touch in touches)
+            for bone, touches in motion.touches.items()
+        },
+        loose=frozenset(side(bone) for bone in motion.loose),
+    )
 
 
 def named(pose: Pose, hands: Mapping[str, Hand]) -> dict[tuple[str, str], float]:
