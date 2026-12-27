@@ -6,26 +6,26 @@ from pathlib import Path
 from typing import Any
 
 from animonio.spec.models import Project
+from animonio.stages.audio import ambience
 from animonio.stages.audio.graph import (
     ALONE,
-    DUCKED,
     bed,
     conformed,
-    first_pass,
+    ducked,
+    limited,
     measuring,
     outside,
-    second_pass,
     selecting,
     speech,
+    summed,
     voice_alone,
-    voice_and_music,
     within,
 )
-from animonio.stages.audio.loudness import Loudness, Measured
-from animonio.stages.audio.mix import Margins, Mixed, MixError, mix
-from animonio.stages.timeline.layout import TimelineError
+from animonio.stages.audio.loudness import Loudness
+from animonio.stages.audio.mix import Margins, Mixed, mix
+from animonio.stages.audio.sounds import MixError
+from animonio.stages.timeline.layout import TimelineError, read
 from tests.unit.stages.audio.fakes import BROKEN, Recorder
-from tests.unit.stages.audio.fakes import first_pass as printed_first_pass
 
 DISCARDED = ["-map", "[out]", "-f", "null", "-"]
 SPEECH = Loudness(-22.2, -5.0)
@@ -35,9 +35,7 @@ VOICE_LEVEL = Loudness(-23.0, -6.0)
 UNDER = Loudness(-40.5, -20.0)
 BETWEEN = Loudness(-37.0, -19.0)
 SILENCE = Loudness(-70.0, -math.inf)
-FOUND = Measured(
-    input_i=-22.98, input_tp=-6.49, input_lra=2.4, input_thresh=-33.75, target_offset=0.26
-)
+SUM = Loudness(-22.8, -8.3)
 LINES = {
     "id": "intro",
     "start": 0,
@@ -56,7 +54,12 @@ def document(*, lines: bool = True, music: bool = True) -> dict[str, Any]:
     return {
         "format": {"width": 64, "height": 48, "fps": 30},
         "voices": {"narrator": {"engine": "speech", "model": "kokoro", "voice": "af_heart"}},
-        "assets": {"bed": "music/bed.mp3"},
+        "assets": {
+            "bed": "music/bed.mp3",
+            "bark": "bark.wav",
+            "forest": "forest.ogg",
+            "river": "river.ogg",
+        },
         "music": {"asset": "bed", "gain": 0.25} if music else None,
         "scenes": [
             {"id": "intro", "lines": spoken if lines else [], "min_duration": 11.8},
@@ -77,12 +80,14 @@ class MixTest(unittest.TestCase):
         (self.work / "takes").mkdir(parents=True)
 
     def lay_out(self, *, lines: bool = True) -> None:
-        intro = LINES if lines else {**LINES, "lines": []}
-        timeline = {"fps": 30, "frames": 414, "scenes": [intro, OUTRO]}
-        (self.work / "timeline.json").write_text(json.dumps(timeline), encoding="utf-8")
+        self.lay_out_scenes(LINES if lines else {**LINES, "lines": []}, OUTRO)
         if lines:
             for line in ("l01", "l02"):
                 (self.work / "takes" / f"{line}.wav").write_bytes(b"RIFF")
+
+    def lay_out_scenes(self, *scenes: dict[str, Any]) -> None:
+        timeline = {"fps": 30, "frames": 414, "scenes": list(scenes)}
+        (self.work / "timeline.json").write_text(json.dumps(timeline), encoding="utf-8")
 
     def mix(self, recorder: Recorder, *, lines: bool = True, music: bool = True) -> Mixed:
         project = Project.model_validate(document(lines=lines, music=music))
@@ -95,48 +100,56 @@ class MixTest(unittest.TestCase):
     def takes(self) -> list[str]:
         return ["-i", self.path("takes", "l01.wav"), "-i", self.path("takes", "l02.wav")]
 
-    @property
-    def stems(self) -> list[str]:
-        return ["-i", self.path("stems", "voice.wav"), "-i", self.path("stems", "music.wav")]
+    def stems(self, *names: str) -> list[str]:
+        return [part for name in names for part in ("-i", self.path("stems", f"{name}.wav"))]
 
-    def normalised(self, sources: list[str], mixed: str, found: Measured | None) -> list[list[str]]:
-        targets = Project.model_validate(document()).loudness
+    def spoken(self, sources: list[str], voice: str, level: float) -> list[str]:
+        stem = self.path("stems", "voice.wav")
+        chain = voice_alone(voice, level)
         return [
-            [*sources, "-filter_complex", first_pass(mixed, targets), *DISCARDED],
-            [
-                *sources,
-                "-filter_complex",
-                second_pass(mixed, targets, found, 662400),
-                *("-map", "[out]", "-c:a", "pcm_s16le", self.path("mix.part.wav")),
-            ],
-            ["-i", self.path("mix.wav"), "-filter_complex", measuring(ALONE), *DISCARDED],
+            *(*sources, "-filter_complex", chain),
+            *("-map", "[voice]", "-c:a", "pcm_f32le", stem),
         ]
+
+    def looped(self, files: list[str], under: str, name: str) -> list[str]:
+        """Returns the run that ducks sounds which loop under the voice into a stem."""
+        sources = [part for file in files for part in ("-i", str(self.directory / file))]
+        return [
+            *(*self.stems("voice"), *sources, "-filter_complex", ducked(under, 662400)),
+            *("-map", "[out]", "-c:a", "pcm_f32le", self.path("stems", f"{name}.wav")),
+        ]
+
+    def normalised(self, sources: list[str], mixed: str, *levels: float) -> list[list[str]]:
+        """Returns the runs that measure the sum and write and measure the mix at every level."""
+        partial = self.path("mix.part.wav")
+        runs = [[*sources, "-filter_complex", measuring(mixed), *DISCARDED]]
+        for level in levels:
+            chain = limited(mixed, level, -1.5, 662400)
+            written = ("-map", "[out]", "-c:a", "pcm_s16le", partial)
+            runs += [
+                [*sources, "-filter_complex", chain, *written],
+                ["-i", partial, "-filter_complex", measuring(ALONE), *DISCARDED],
+            ]
+        return runs
 
     def test_takes_and_music_become_stems_a_normalised_mix_and_voice_margins(self) -> None:
         self.lay_out()
         (self.work / "mix.wav").write_bytes(b"previous")
-        recorder = Recorder([SPEECH, MUSIC, FINAL, VOICE_LEVEL, UNDER, BETWEEN])
+        recorder = Recorder([SPEECH, MUSIC, SUM, FINAL, VOICE_LEVEL, UNDER, BETWEEN])
         mixed = self.mix(recorder)
         self.assertEqual(mixed, Mixed(self.work / "mix.wav", 414, 30, FINAL, Margins(17.5, 14.0)))
         self.assertEqual((self.work / "mix.wav").read_bytes(), b"RIFF")
         self.assertFalse((self.work / "mix.part.wav").exists())
         voice = speech([24000, 262400], 662400)
         source = str(self.directory / "music" / "bed.mp3")
-        music = bed("[2:a]", -26.5412)
         self.assertEqual(
             recorder.calls,
             [
                 [*self.takes, "-filter_complex", measuring(voice), *DISCARDED],
+                self.spoken(self.takes, voice, -0.8),
                 ["-i", source, "-filter_complex", measuring(conformed("[0:a]")), *DISCARDED],
-                [
-                    *self.takes,
-                    *("-stream_loop", "-1", "-i", source),
-                    "-filter_complex",
-                    voice_and_music(voice, -0.8, music, 662400),
-                    *("-map", "[voice]", "-c:a", "pcm_f32le", self.path("stems", "voice.wav")),
-                    *("-map", "[music]", "-c:a", "pcm_f32le", self.path("stems", "music.wav")),
-                ],
-                *self.normalised(self.stems, DUCKED, FOUND),
+                self.looped(["music/bed.mp3"], bed("[1:a]", -26.5412, 662400), "music"),
+                *self.normalised(self.stems("voice", "music"), summed(2), 6.8),
                 [
                     *("-i", self.path("stems", "voice.wav"), "-filter_complex"),
                     measuring(selecting(within(SPANS))),
@@ -157,51 +170,107 @@ class MixTest(unittest.TestCase):
 
     def test_a_project_without_music_mixes_the_voice_alone(self) -> None:
         self.lay_out()
-        recorder = Recorder([SPEECH, FINAL])
+        recorder = Recorder([SPEECH, SUM, FINAL])
         mixed = self.mix(recorder, music=False)
         self.assertEqual(mixed, Mixed(self.work / "mix.wav", 414, 30, FINAL, None))
         voice = speech([24000, 262400], 662400)
-        voice_only = ["-i", self.path("stems", "voice.wav")]
         self.assertEqual(
             recorder.calls,
             [
                 [*self.takes, "-filter_complex", measuring(voice), *DISCARDED],
-                [
-                    *self.takes,
-                    "-filter_complex",
-                    voice_alone(voice, -0.8),
-                    *("-map", "[voice]", "-c:a", "pcm_f32le", self.path("stems", "voice.wav")),
-                ],
-                *self.normalised(voice_only, ALONE, FOUND),
+                self.spoken(self.takes, voice, -0.8),
+                *self.normalised(self.stems("voice"), ALONE, 6.8),
             ],
         )
-        self.assertFalse((self.work / "stems" / "music.wav").exists())
+        self.assertEqual([path.name for path in (self.work / "stems").iterdir()], ["voice.wav"])
+
+    def test_the_gain_changes_until_the_limited_mix_is_close_to_its_target(self) -> None:
+        self.lay_out()
+        for found, levels in (
+            ((-16.7, -16.3, -16.1), (6.8, 7.5, 7.8)),
+            ((-15.7, -15.9), (6.8, 6.5)),
+            ((-16.5,) * 8, tuple(6.8 + index / 2 for index in range(8))),
+        ):
+            with self.subTest(found=found):
+                measured = [Loudness(integrated, -1.7) for integrated in found]
+                recorder = Recorder([SPEECH, SUM, *measured])
+                self.assertEqual(self.mix(recorder, music=False).loudness, measured[-1])
+                runs = self.normalised(self.stems("voice"), ALONE, *levels)
+                self.assertEqual(recorder.calls[2:], runs)
+
+    def test_a_mix_an_eighth_of_a_unit_off_is_not_close_yet(self) -> None:
+        self.lay_out()
+        value = {**document(music=False), "loudness": {"integrated_lufs": -16.125}}
+        recorder = Recorder([SPEECH, SUM, FINAL, FINAL, Loudness(-16.1, -1.5)])
+        mixed = mix(Project.model_validate(value), self.directory, self.work, recorder)
+        self.assertEqual(mixed.loudness, Loudness(-16.1, -1.5))
+
+    def test_ambiences_loop_under_the_voice_and_effects_are_added_unducked(self) -> None:
+        self.lay_out()
+        value = document()
+        forest = {"asset": "forest", "gain": 0.25}
+        sounds = [{"asset": "bark"}, {"asset": "bark", "after": 1}]
+        value["scenes"][0] |= {"ambience": forest, "sounds": sounds}
+        value["scenes"][1]["ambience"] = {"asset": "river", "gain": 0.5}
+        value["scenes"].append({"id": "end", "min_duration": 1, "ambience": forest})
+        self.lay_out_scenes(LINES, {**OUTRO, "end": 384}, {**OUTRO, "id": "end", "start": 384})
+        project = Project.model_validate(value)
+        river, trees = Loudness(-20.0, -3.0), Loudness(-30.0, -9.0)
+        margins = (VOICE_LEVEL, UNDER, BETWEEN)
+        recorder = Recorder([SPEECH, MUSIC, trees, river, SUM, FINAL, *margins])
+        mixed = mix(project, self.directory, self.work, recorder)
+        self.assertEqual(mixed.margins, Margins(17.5, 14.0))
+        self.assertEqual(
+            [call[1] for call in recorder.calls[4:6]],
+            [str(self.directory / "forest.ogg"), str(self.directory / "river.ogg")],
+        )
+        beds = ambience.beds(project, read(project, self.work))
+        levels = (-5.0412, -9.0206, -5.0412)
+        chains = [
+            ambience.chain(f"[{index}:a]", level, one)
+            for index, level, one in zip((1, 2, 3), levels, beds, strict=True)
+        ]
+        self.assertEqual(
+            recorder.calls[6],
+            self.looped(
+                ["forest.ogg", "river.ogg", "forest.ogg"],
+                ambience.layered(chains, 662400),
+                "ambience",
+            ),
+        )
+        raw = self.path("stems", "effects.raw")
+        self.assertEqual([call[-1] for call in recorder.calls[7:8]], [raw])
+        self.assertEqual(recorder.calls[7][:2], ["-i", str(self.directory / "bark.wav")])
+        self.assertEqual(recorder.calls[8][-1], self.path("stems", "effects.wav"))
+        everything = self.stems("voice", "music", "ambience", "effects")
+        self.assertEqual(recorder.calls[9:12], self.normalised(everything, summed(4), 6.8))
+
+    def test_a_broken_ambience_is_named(self) -> None:
+        self.lay_out()
+        value = document(music=False)
+        value["scenes"][1]["ambience"] = {"asset": "river"}
+        source = self.directory / "river.ogg"
+        recorder = Recorder([SPEECH], broken=str(source))
+        with self.assertRaises(MixError) as raised:
+            mix(Project.model_validate(value), self.directory, self.work, recorder)
+        self.assertEqual(str(raised.exception), f"ambience {source}: {BROKEN}")
 
     def test_a_project_without_lines_mixes_the_music_over_silence(self) -> None:
         self.lay_out(lines=False)
-        recorder = Recorder([MUSIC, FINAL])
+        recorder = Recorder([MUSIC, SUM, FINAL])
         mixed = self.mix(recorder, lines=False)
         self.assertEqual(mixed, Mixed(self.work / "mix.wav", 414, 30, FINAL, None))
-        source = str(self.directory / "music" / "bed.mp3")
-        self.assertEqual(
-            recorder.calls[1],
-            [
-                *("-stream_loop", "-1", "-i", source, "-filter_complex"),
-                voice_and_music(speech([], 662400), 0.0, bed("[0:a]", -26.5412), 662400),
-                *("-map", "[voice]", "-c:a", "pcm_f32le", self.path("stems", "voice.wav")),
-                *("-map", "[music]", "-c:a", "pcm_f32le", self.path("stems", "music.wav")),
-            ],
-        )
-        self.assertEqual(len(recorder.calls), 5)
+        self.assertEqual(recorder.calls[0], self.spoken([], speech([], 662400), 0.0))
+        under = bed("[1:a]", -26.5412, 662400)
+        self.assertEqual(recorder.calls[2], self.looped(["music/bed.mp3"], under, "music"))
+        self.assertEqual(len(recorder.calls), 6)
 
     def test_a_silent_project_is_kept_silent_and_reported_without_loudness(self) -> None:
         self.lay_out(lines=False)
-        silent = printed_first_pass(input_i="-inf", input_tp="-inf", target_offset="inf")
-        recorder = Recorder([SILENCE], first=silent)
+        recorder = Recorder([SILENCE, SILENCE])
         mixed = self.mix(recorder, lines=False, music=False)
         self.assertEqual(mixed, Mixed(self.work / "mix.wav", 414, 30, None, None))
-        voice_only = ["-i", self.path("stems", "voice.wav")]
-        self.assertEqual(recorder.calls[1:], self.normalised(voice_only, ALONE, None))
+        self.assertEqual(recorder.calls[1:], self.normalised(self.stems("voice"), ALONE, 0.0))
         self.assertEqual(
             recorder.calls[0][1],
             voice_alone("anullsrc=r=48000:cl=stereo,atrim=end_sample=662400", 0.0),
@@ -209,14 +278,13 @@ class MixTest(unittest.TestCase):
 
     def test_unmeasurable_stems_keep_their_level_and_give_no_margins(self) -> None:
         self.lay_out()
-        recorder = Recorder([SILENCE, SILENCE, FINAL, VOICE_LEVEL, SILENCE, SILENCE])
+        recorder = Recorder([SILENCE, SILENCE, SUM, FINAL, VOICE_LEVEL, SILENCE, SILENCE])
         self.assertEqual(self.mix(recorder).margins, Margins(None, None))
-        music = bed("[2:a]", 0.0)
-        self.assertEqual(
-            recorder.calls[2][9],
-            voice_and_music(speech([24000, 262400], 662400), 0.0, music, 662400),
-        )
-        recorder = Recorder([SPEECH, MUSIC, FINAL, SILENCE, UNDER, BETWEEN])
+        voice = speech([24000, 262400], 662400)
+        self.assertEqual(recorder.calls[1], self.spoken(self.takes, voice, 0.0))
+        under = bed("[1:a]", 0.0, 662400)
+        self.assertEqual(recorder.calls[3], self.looped(["music/bed.mp3"], under, "music"))
+        recorder = Recorder([SPEECH, MUSIC, SUM, FINAL, SILENCE, UNDER, BETWEEN])
         self.assertEqual(self.mix(recorder).margins, Margins(None, None))
 
     def test_a_missing_take_is_named_before_ffmpeg_runs(self) -> None:

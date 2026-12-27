@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-from tests.deploy.controller import LOCAL_HOST, in_controller, in_stack, make, run, start_fresh
+from tests.deploy.controller import LOCAL_HOST, in_controller, in_stack, run, start_fresh, up
 from tests.repository import ROOT, cache_variable, recap
 
 NVIDIA = yaml.safe_load(
@@ -155,8 +155,8 @@ class LocalGpuEnvironmentTest(unittest.TestCase):
             )
             raise unittest.SkipTest(reason)
         start_fresh(cls.addClassCleanup)
-        cls.first = make("up", "GPU=true")
-        cls.second = make("up", "GPU=true")
+        cls.first = up("GPU=true")
+        cls.second = up("GPU=true")
         cls.toolkit = in_controller(
             "dpkg-query",
             "--show",

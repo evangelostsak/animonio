@@ -13,7 +13,7 @@ from animonio.pipeline.stages import STAGES, Job, Outcome
 from animonio.pipeline.validate import InvalidError, validate
 from animonio.spec.problems import SpecError
 from animonio.stages.audio.ffmpeg import FFmpegError
-from animonio.stages.audio.mix import MixError
+from animonio.stages.audio.sounds import MixError
 from animonio.stages.compose.inputs import ComposeError
 from animonio.stages.lipsync.rhubarb import LipSyncError
 from animonio.stages.mux.mux import OUTPUT, MuxError

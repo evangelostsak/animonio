@@ -5,9 +5,11 @@ import unittest
 from pathlib import Path
 
 from tests.repository import ROOT, relative
+from tests.unit.stages.qa.fakes import FakeFFprobe
 
 CONSOLE_SCRIPT = Path(sys.executable).parent / "animonio"
 EXAMPLES = sorted((ROOT / "examples").glob("*/project.yml"))
+HEARD = '{"frames": [{"nb_samples": 1024}]}'
 
 
 def validate(project: Path) -> subprocess.CompletedProcess[str]:
@@ -32,6 +34,10 @@ class ExamplesTest(unittest.TestCase):
         self.assertTrue(EXAMPLES)
 
     def test_every_example_project_validates(self) -> None:
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Exception: ffprobe ships only in the app image, where the end-to-end suite reads the
+        # sounds of the examples with the real one.
+        self.enterContext(FakeFFprobe(directory)).plan(HEARD, "", 0)
         for project in EXAMPLES:
             with self.subTest(project=relative(project)):
                 result = validate(project)

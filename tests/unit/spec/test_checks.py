@@ -215,6 +215,31 @@ class ReferencesTest(unittest.TestCase):
             ],
         )
 
+    def test_sounds_name_an_asset_and_a_line_of_their_scene(self) -> None:
+        document = with_scene(
+            background="paper",
+            ambience={"asset": "wind"},
+            footsteps={"asset": "step"},
+            sounds=[
+                {"asset": "bark", "line": "l01"},
+                {"asset": "howl", "line": "l02"},
+                {"asset": "bark"},
+            ],
+        )
+        document["assets"] = {"bark": "bark.wav"}
+        document["scenes"].append({"id": "next", "lines": [{**LINE, "id": "l02"}]})
+        expected = "expected one of: bark"
+        self.assertEqual(
+            messages(references(project(document))),
+            [
+                f"scenes[0].background: unknown asset 'paper', {expected}",
+                f"scenes[0].ambience.asset: unknown asset 'wind', {expected}",
+                f"scenes[0].footsteps.asset: unknown asset 'step', {expected}",
+                f"scenes[0].sounds[1].asset: unknown asset 'howl', {expected}",
+                "scenes[0].sounds[1].line: unknown line 'l02', expected one of: l01",
+            ],
+        )
+
     def test_animations_name_the_motion_library(self) -> None:
         enters = "enter animation {}, expected one of: fade-in, pop-in, rise, slide-in-left, "
         enters += "slide-in-right"

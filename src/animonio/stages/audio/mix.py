@@ -4,13 +4,15 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from animonio.stages.audio import graph
+from animonio.stages.audio import ambience, effects, graph, sounds
 from animonio.stages.audio.ffmpeg import FFmpegError
-from animonio.stages.audio.loudness import Loudness, measured, summary
+from animonio.stages.audio.loudness import Loudness, summary
+from animonio.stages.audio.sounds import MixError
 from animonio.stages.speech.speak import TAKES
 from animonio.stages.timeline.layout import read
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from animonio.spec.models import Loudness as Targets
@@ -23,14 +25,14 @@ PARTIAL = "mix.part.wav"
 STEMS = "stems"
 VOICE = "voice.wav"
 MUSIC = "music.wav"
+AMBIENCE = "ambience.wav"
+EFFECTS = "effects.wav"
 REFERENCE = -23.0
+PASSES = 8
+CLOSE = 0.125
 STEM_CODEC = ("-c:a", "pcm_f32le")
 MIX_CODEC = ("-c:a", "pcm_s16le")
 DISCARDED = ("-map", "[out]", "-f", "null", "-")
-
-
-class MixError(Exception):
-    pass
 
 
 @dataclass(frozen=True)
@@ -43,10 +45,13 @@ class Margins:
 class Stems:
     voice: Path
     music: Path | None
+    ambience: Path | None
+    effects: Path | None
 
     @property
-    def paths(self) -> tuple[Path, ...]:
-        return (self.voice,) if self.music is None else (self.voice, self.music)
+    def paths(self) -> list[Path]:
+        made = (self.voice, self.music, self.ambience, self.effects)
+        return [path for path in made if path is not None]
 
 
 @dataclass(frozen=True)
@@ -106,53 +111,125 @@ def placed(work: Path, laid: Layout) -> list[tuple[Path, int]]:
     return takes
 
 
-def music_level(ffmpeg: FFmpeg, source: Path, gain_factor: float) -> float:
+def heard(ffmpeg: FFmpeg, source: Path, kind: str) -> Loudness:
     try:
-        loudness = measure(ffmpeg, inputs(source), graph.conformed("[0:a]"))
+        return measure(ffmpeg, inputs(source), graph.conformed("[0:a]"))
     except FFmpegError as error:
-        message = f"music {source}: {error}"
+        message = f"{kind} {source}: {error}"
         raise MixError(message) from None
-    return gain(REFERENCE + 20 * math.log10(gain_factor), loudness)
 
 
-def stems(project: Project, directory: Path, work: Path, laid: Layout, ffmpeg: FFmpeg) -> Stems:
-    length = graph.samples(laid.frames, laid.fps)
-    takes = placed(work, laid)
-    sources = inputs(*(take for take, _ in takes))
-    voice = graph.speech([start for _, start in takes], length)
-    level = gain(REFERENCE, measure(ffmpeg, sources, voice)) if takes else 0.0
-    folder = work / STEMS
-    folder.mkdir(exist_ok=True)
-    spoken = ["-map", "[voice]", *STEM_CODEC, str(folder / VOICE)]
-    if project.music is None:
-        ffmpeg([*sources, "-filter_complex", graph.voice_alone(voice, level), *spoken])
-        return Stems(folder / VOICE, None)
-    source = directory / project.assets[project.music.asset]
-    music = graph.bed(f"[{len(takes)}:a]", music_level(ffmpeg, source, project.music.gain))
-    ffmpeg(
-        [
-            *sources,
-            *("-stream_loop", "-1", "-i", str(source)),
-            "-filter_complex",
-            graph.voice_and_music(voice, level, music, length),
-            *spoken,
-            *("-map", "[music]", *STEM_CODEC, str(folder / MUSIC)),
+def bed_gain(level: float, loudness: Loudness) -> float:
+    """Returns how much louder a bed is played, in dB, for its linear level in the project."""
+    return gain(REFERENCE + 20 * math.log10(level), loudness)
+
+
+@dataclass(frozen=True)
+class Studio:
+    """Args:
+    project: the project whose sounds are mixed.
+    directory: the directory of the project file, which asset paths are relative to.
+    work: the work directory.
+    laid: when its scenes and lines start and end.
+    ffmpeg: runs FFmpeg.
+    """
+
+    project: Project
+    directory: Path
+    work: Path
+    laid: Layout
+    ffmpeg: FFmpeg
+
+    @property
+    def length(self) -> int:
+        return graph.samples(self.laid.frames, self.laid.fps)
+
+    def source(self, asset: str) -> Path:
+        return self.directory / self.project.assets[asset]
+
+    def stem(self, name: str) -> Path:
+        return self.work / STEMS / name
+
+    def voice(self) -> Path:
+        takes = placed(self.work, self.laid)
+        sources = inputs(*(take for take, _ in takes))
+        spoken = graph.speech([start for _, start in takes], self.length)
+        level = gain(REFERENCE, measure(self.ffmpeg, sources, spoken)) if takes else 0.0
+        stem = self.stem(VOICE)
+        stem.parent.mkdir(exist_ok=True)
+        chain = graph.voice_alone(spoken, level)
+        self.ffmpeg([*sources, "-filter_complex", chain, "-map", "[voice]", *STEM_CODEC, str(stem)])
+        return stem
+
+    def ducked(self, assets: Sequence[str], bed: str, name: str) -> Path:
+        """Args:
+        assets: the sounds that loop, which are the inputs after the voice.
+        bed: the graph that makes one bed of them.
+        name: the stem that receives it, ducked under the voice.
+        """
+        sources = inputs(self.stem(VOICE), *(self.source(asset) for asset in assets))
+        chain = graph.ducked(bed, self.length)
+        stem = self.stem(name)
+        self.ffmpeg([*sources, "-filter_complex", chain, "-map", "[out]", *STEM_CODEC, str(stem)])
+        return stem
+
+    def music(self) -> Path | None:
+        music = self.project.music
+        if music is None:
+            return None
+        level = bed_gain(music.gain, heard(self.ffmpeg, self.source(music.asset), "music"))
+        return self.ducked([music.asset], graph.bed("[1:a]", level, self.length), MUSIC)
+
+    def ambience(self) -> Path | None:
+        beds = ambience.beds(self.project, self.laid)
+        if not beds:
+            return None
+        assets = [bed.ambience.asset for bed in beds]
+        loudness = {
+            asset: heard(self.ffmpeg, self.source(asset), "ambience") for asset in sorted({*assets})
+        }
+        chains = [
+            ambience.chain(
+                f"[{index}:a]", bed_gain(bed.ambience.gain, loudness[bed.ambience.asset]), bed
+            )
+            for index, bed in enumerate(beds, start=1)
         ]
-    )
-    return Stems(folder / VOICE, folder / MUSIC)
+        return self.ducked(assets, ambience.layered(chains, self.length), AMBIENCE)
+
+    def effects(self) -> Path | None:
+        used = sounds.effects(self.project)
+        if not used:
+            return None
+        strikes = effects.strikes(self.project, self.laid, self.work)
+        sources = {asset: self.source(asset) for asset in used}
+        stem = self.stem(EFFECTS)
+        effects.play(strikes, sources, self.length, stem, self.ffmpeg)
+        return stem
+
+    def stems(self) -> Stems:
+        return Stems(self.voice(), self.music(), self.ambience(), self.effects())
 
 
-def normalize(targets: Targets, work: Path, made: Stems, length: int, ffmpeg: FFmpeg) -> Path:
+def normalize(targets: Targets, work: Path, made: Stems, length: int, ffmpeg: FFmpeg) -> Loudness:
+    """Writes the mix at one gain under a limiter, which takes some loudness away, so the gain
+    rises until the mix is close to its target.
+
+    Returns the loudness of the mix.
+    """
     sources = inputs(*made.paths)
-    mixed = graph.ALONE if made.music is None else graph.DUCKED
-    first = graph.first_pass(mixed, targets)
-    found = measured(ffmpeg([*sources, "-filter_complex", first, *DISCARDED]))
-    second = graph.second_pass(
-        mixed, targets, found if math.isfinite(found.input_i) else None, length
-    )
+    mixed = graph.summed(len(made.paths))
     partial = work / PARTIAL
-    ffmpeg([*sources, "-filter_complex", second, "-map", "[out]", *MIX_CODEC, str(partial)])
-    return partial.replace(work / MIX)
+    found = measure(ffmpeg, sources, mixed)
+    level = 0.0
+    for _ in range(PASSES):
+        level += gain(targets.integrated_lufs, found)
+        chain = graph.limited(mixed, level, targets.true_peak_dbtp, length)
+        ffmpeg([*sources, "-filter_complex", chain, "-map", "[out]", *MIX_CODEC, str(partial)])
+        found = measure(ffmpeg, inputs(partial), graph.ALONE)
+        if abs(gain(targets.integrated_lufs, found)) < CLOSE:
+            break
+    partial.replace(work / MIX)
+    return found
 
 
 def margins(laid: Layout, voice: Path, music: Path, ffmpeg: FFmpeg) -> Margins:
@@ -169,21 +246,21 @@ def margins(laid: Layout, voice: Path, music: Path, ffmpeg: FFmpeg) -> Margins:
 
 def mix(project: Project, directory: Path, work: Path, ffmpeg: FFmpeg) -> Mixed:
     """Args:
-    project: the project whose takes and music are mixed.
+    project: the project whose takes, music, ambience, footsteps, and sound effects are mixed.
     directory: the directory of the project file, which asset paths are relative to.
-    work: the work directory that holds the takes and the timeline, and receives the stems
-        and the mix.
+    work: the work directory that holds the takes, the timeline, and the times of the
+        footsteps, and receives the stems and the mix.
     ffmpeg: runs FFmpeg with the given arguments and returns what it printed on standard error.
 
     Returns the mix with its measured loudness, None when it is silent, and the voice margins
     over the music, None without lines or without music.
     """
     laid = read(project, work)
-    length = graph.samples(laid.frames, laid.fps)
-    made = stems(project, directory, work, laid, ffmpeg)
-    path = normalize(project.loudness, work, made, length, ffmpeg)
-    final = measure(ffmpeg, inputs(path), graph.ALONE)
+    studio = Studio(project, directory, work, laid, ffmpeg)
+    made = studio.stems()
+    final = normalize(project.loudness, work, made, studio.length, ffmpeg)
     spoken = any(scene.lines for scene in laid.scenes)
     music = made.music
     found = margins(laid, made.voice, music, ffmpeg) if spoken and music is not None else None
-    return Mixed(path, laid.frames, laid.fps, final if final.measurable else None, found)
+    loudness = final if final.measurable else None
+    return Mixed(work / MIX, laid.frames, laid.fps, loudness, found)

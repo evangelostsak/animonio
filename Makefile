@@ -414,6 +414,7 @@ nvidia-toolkit-remove: ## Remove the NVIDIA Container Toolkit that nvidia-toolki
 test-image: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
 test-image: export ANIMONIO_CONTROLLER_IMAGE = $(CONTROLLER_IMAGE)
 test-image: export ANIMONIO_COMFYUI_IMAGE = $(COMFYUI_IMAGE)
+test-image: export ANIMONIO_CACHE_IMAGE = $(CACHE_IMAGE)
 test-image: ## Check the tools inside the images built by make build and make build-comfyui
 	$(call require_image,$(COMFYUI_IMAGE))
 	$(call require_cache)

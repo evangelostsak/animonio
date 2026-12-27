@@ -73,6 +73,22 @@ class StagesTest(unittest.TestCase):
             lambda *_: None,
         )
 
+    def sounding(self) -> Job:
+        """Returns a job without music whose second scene has every other sound."""
+        value = document()
+        names = ("bark", "step", "wind")
+        for name in names:
+            sound = self.studio.source / f"{name}.wav"
+            sound.write_bytes(name.encode())
+            self.addCleanup(sound.unlink)
+        value["scenes"][1] |= {
+            "ambience": {"asset": "wind"},
+            "footsteps": {"asset": "step"},
+            "sounds": [{"asset": "bark", "after": 0.5}],
+        }
+        assets = value["assets"] | {name: f"{name}.wav" for name in names}
+        return self.job(assets=assets, scenes=value["scenes"], music=None)
+
     def stage(self, name: str) -> Stage:
         (found,) = (stage for stage in STAGES if stage.name == name)
         return found
@@ -129,7 +145,7 @@ class OrderTest(StagesTest):
                 "align": [work / "words.json"],
                 "lip-sync": [work / "cues"],
                 "timeline": [work / "timeline.json"],
-                "compose": [work / "composition"],
+                "compose": [work / "composition", work / "steps.json"],
                 "mix": [work / "mix.wav", work / "stems/voice.wav", work / "stems/music.wav"],
                 "render": [work / "video.mp4"],
                 "mux": [
@@ -144,6 +160,13 @@ class OrderTest(StagesTest):
         silent = self.job(music=None)
         self.assertEqual(
             self.stage("mix").outputs(silent), [work / "mix.wav", work / "stems/voice.wav"]
+        )
+        self.assertEqual(
+            self.stage("mix").outputs(self.sounding()),
+            [
+                work / "mix.wav",
+                *(work / "stems" / f"{name}.wav" for name in ("voice", "ambience", "effects")),
+            ],
         )
 
 
@@ -214,7 +237,14 @@ class InputsTest(StagesTest):
             "format": FORMAT,
             "seed": 0,
             "captions": CAPTIONS,
-            "scenes": [scene.model_dump(mode="json") for scene in job.project.scenes],
+            "scenes": [
+                {
+                    name: value
+                    for name, value in scene.model_dump(mode="json").items()
+                    if name not in {"ambience", "footsteps", "sounds"}
+                }
+                for scene in job.project.scenes
+            ],
             "characters": self.frozen(),
             "environments": {},
             "assets": {
@@ -226,6 +256,7 @@ class InputsTest(StagesTest):
             "ffmpeg": None,
         }
         self.assertEqual(self.stage("compose").inputs(job), expected)
+        self.assertEqual(self.stage("compose").inputs(self.sounding()), expected)
         unburnt = self.job(captions={"burn_in": False})
         self.assertIsNone(self.stage("compose").inputs(unburnt)["words"])
 
@@ -280,18 +311,42 @@ class InputsTest(StagesTest):
             shutil.rmtree(composition)
             shutil.copytree(kept, composition)
 
-    def test_the_mix_keys_on_the_takes_the_music_and_the_loudness(self) -> None:
+    def test_the_mix_keys_on_the_takes_every_sound_and_the_loudness(self) -> None:
+        quiet: dict[str, object] = {"ambience": None, "footsteps": None, "sounds": []}
+        source = self.studio.source
         expected = {
             "timeline": self.digest("timeline.json"),
             "takes": self.takes(),
             "music": {"asset": "bed", "gain": 0.25, "bpm": None},
-            "music_file": digest(self.studio.source / "bed.wav"),
+            "scenes": [quiet, quiet],
+            "sounds": {"bed": digest(source / "bed.wav")},
+            "steps": None,
             "loudness": LOUDNESS,
             "ffmpeg": FFMPEG_VERSION,
         }
         self.assertEqual(self.stage("mix").inputs(self.job()), expected)
-        silent = self.stage("mix").inputs(self.job(music=None))
-        self.assertEqual((silent["music"], silent["music_file"]), (None, None))
+        self.assertEqual(
+            self.stage("mix").inputs(self.job(music=None)),
+            {**expected, "music": None, "sounds": {}},
+        )
+        heard = {
+            "ambience": {"asset": "wind", "gain": 0.15},
+            "footsteps": {"asset": "step", "gain": 0.25},
+            "sounds": [{"line": None, "after": 0.5, "asset": "bark", "gain": 0.5}],
+        }
+        self.assertIsNotNone(self.digest("steps.json"))
+        self.assertEqual(
+            self.stage("mix").inputs(self.sounding()),
+            {
+                **expected,
+                "music": None,
+                "scenes": [quiet, heard],
+                "sounds": {
+                    name: digest(source / f"{name}.wav") for name in ("bark", "step", "wind")
+                },
+                "steps": self.digest("steps.json"),
+            },
+        )
 
     def test_the_render_keys_on_the_composition_and_the_renderer(self) -> None:
         self.assertEqual(

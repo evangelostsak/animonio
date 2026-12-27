@@ -9,10 +9,12 @@ from animonio.character.freeze import MANIFEST as CHARACTER_MANIFEST
 from animonio.environment.frozen import folder
 from animonio.pipeline.cache import digest, tree
 from animonio.pipeline.log import logged
-from animonio.spec.models import ImageElement
-from animonio.stages.audio.mix import MIX, MUSIC, STEMS, VOICE, describe, mix
+from animonio.spec.models import HEARD, ImageElement
+from animonio.stages.audio import sounds
+from animonio.stages.audio.mix import AMBIENCE, EFFECTS, MIX, MUSIC, STEMS, VOICE, describe, mix
 from animonio.stages.captions.build import SRT, VTT, WORDS, align_takes, transcriber
 from animonio.stages.compose import clips
+from animonio.stages.compose.acting.footsteps import STEPS
 from animonio.stages.compose.acting.surround import refs
 from animonio.stages.compose.build import COMPOSITION, compose
 from animonio.stages.lipsync import rhubarb
@@ -253,7 +255,7 @@ def compose_inputs(job: Job) -> Material:
         "format": project.format.model_dump(),
         "seed": project.seed,
         "captions": project.captions.model_dump(),
-        "scenes": [scene.model_dump() for scene in project.scenes],
+        "scenes": [scene.model_dump(exclude=HEARD) for scene in project.scenes],
         "characters": frozen(job),
         "environments": surrounding(job),
         "assets": {
@@ -265,7 +267,7 @@ def compose_inputs(job: Job) -> Material:
 
 
 def compose_outputs(job: Job) -> list[Path]:
-    return [job.work / COMPOSITION]
+    return [job.work / COMPOSITION, job.work / STEPS]
 
 
 def compose_run(job: Job, log: Log) -> Outcome:
@@ -277,21 +279,29 @@ def compose_run(job: Job, log: Log) -> Outcome:
 def mix_inputs(job: Job) -> Material:
     project, source = job.project, job.path.parent
     music = project.music
+    walking = any(scene.footsteps is not None for scene in project.scenes)
     return {
         "timeline": digest(job.work / TIMELINE),
         "takes": take_files(job),
         "music": None if music is None else music.model_dump(),
-        "music_file": None if music is None else digest(source / project.assets[music.asset]),
+        "scenes": [scene.model_dump(include=HEARD) for scene in project.scenes],
+        "sounds": {name: digest(source / project.assets[name]) for name in sounds.used(project)},
+        "steps": digest(job.work / STEPS) if walking else None,
         "loudness": project.loudness.model_dump(),
         "ffmpeg": job.ffmpeg_version,
     }
 
 
 def mix_outputs(job: Job) -> list[Path]:
-    stems = [job.work / STEMS / VOICE]
-    if job.project.music is not None:
-        stems.append(job.work / STEMS / MUSIC)
-    return [job.work / MIX, *stems]
+    project = job.project
+    stems = [VOICE]
+    if project.music is not None:
+        stems.append(MUSIC)
+    if any(scene.ambience is not None for scene in project.scenes):
+        stems.append(AMBIENCE)
+    if sounds.effects(project):
+        stems.append(EFFECTS)
+    return [job.work / MIX, *(job.work / STEMS / name for name in stems)]
 
 
 def mix_run(job: Job, log: Log) -> Outcome:

@@ -26,6 +26,7 @@ Metres = Annotated[float, Field(ge=-40, le=40)]
 AfterEnd = Literal["hold", "loop"]
 NAMED = "[name]"
 PLACED = "[place]"
+HEARD = {"ambience", "footsteps", "sounds"}
 
 
 class Strict(BaseModel):
@@ -543,6 +544,51 @@ class Shot(Strict):
     ] = 1.5
 
 
+class Ambience(Strict):
+    asset: Annotated[Id, Field(description="Id of the audio asset.")]
+    gain: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=1,
+            description=(
+                "Linear level of the ambience relative to the voice, before ducking under it."
+            ),
+        ),
+    ] = 0.15
+
+
+class Footsteps(Strict):
+    asset: Annotated[Id, Field(description="Id of the audio asset with one step.")]
+    gain: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=1,
+            description="Linear level of a step; 1 is about as high as the voice at its loudest.",
+        ),
+    ] = 0.25
+
+
+class Sound(Strict):
+    line: Annotated[
+        Id | None,
+        Field(description="Scene line from whose start it counts; null means the scene start."),
+    ] = None
+    after: Annotated[Seconds, Field(description="Seconds from there until it plays.")] = 0.0
+    asset: Annotated[Id, Field(description="Id of the audio asset.")]
+    gain: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=1,
+            description=(
+                "Linear level of the sound; 1 is about as high as the voice at its loudest."
+            ),
+        ),
+    ] = 0.5
+
+
 class Scene(Strict):
     id: Annotated[Id, Field(description="Scene id, unique in the project.")]
     environment: Annotated[
@@ -578,6 +624,22 @@ class Scene(Strict):
         list[Element], Field(description="On-screen elements, the first drawn at the back.")
     ] = []
     lines: Annotated[list[Line], Field(description="Dialogue lines, spoken in order.")] = []
+    ambience: Annotated[
+        Ambience | None,
+        Field(description="Sound of the place, looped through the scene; null means none."),
+    ] = None
+    footsteps: Annotated[
+        Footsteps | None,
+        Field(
+            description=(
+                "Step that every 3D character makes when a foot comes down on its way; null "
+                "means none."
+            )
+        ),
+    ] = None
+    sounds: Annotated[
+        list[Sound], Field(description="Sound effects of the scene, in any order.")
+    ] = []
 
     @model_validator(mode="after")
     def _has_a_length(self) -> Self:

@@ -19,7 +19,7 @@ from animonio.stages.compose.inputs import Stores
 from animonio.stages.render.port import Progress
 from animonio.stages.speech import audio
 from tests.unit.character.samples.drawings import definition, svg, write_character
-from tests.unit.stages.audio.fakes import first_pass, summary
+from tests.unit.stages.audio.fakes import summary
 from tests.unit.stages.qa.fakes import FakeCapture, described
 from tests.unit.stages.qa.fakes import audio as audio_stream
 from tests.unit.stages.qa.fakes import video as video_stream
@@ -106,8 +106,6 @@ class FFmpeg:
         chain = arguments[arguments.index("-filter_complex") + 1]
         if chain.endswith(f"{EBUR128}[out]"):
             return summary(self.loudness)
-        if "print_format=json" in chain:
-            return first_pass()
         for index, part in enumerate(arguments):
             if part == "-c:a":
                 Path(arguments[index + 2]).write_bytes(written)
@@ -121,6 +119,8 @@ class FFprobe:
 
     def __call__(self, arguments: Sequence[str]) -> str:
         self.calls.append(list(arguments))
+        if "a:0" in arguments:
+            return json.dumps({"frames": [{"nb_samples": 1024}]})
         laid = json.loads((self.work / "timeline.json").read_text(encoding="utf-8"))
         seconds = f"{laid['frames'] / laid['fps']:.6f}"
         return described(

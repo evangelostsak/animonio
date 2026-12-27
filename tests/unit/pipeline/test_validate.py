@@ -15,7 +15,7 @@ class ValidateTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.studio = self.enterContext(Studio())
-        self.clips = FakeClips({})
+        self.clips = FakeClips({"bed.wav": "pcm_s16le"})
         self.asked: list[str] = []
 
     def version(self) -> str:
@@ -68,9 +68,34 @@ class ValidateTest(unittest.TestCase):
             self.problems(),
             [f"{self.studio.project}: assets.forest: 'forest.mp4' holds no video"],
         )
-        self.assertEqual([call[-1] for call in self.clips.probed], [str(clip)])
+        bed = self.studio.source / "bed.wav"
+        self.assertEqual([call[-1] for call in self.clips.probed], [str(clip), str(bed)])
         self.clips.codecs["forest.mp4"] = "h264"
         self.assertEqual(self.validate().project, load(self.studio.project))
+
+    def test_every_clip_and_sound_that_is_unreadable_is_reported_together(self) -> None:
+        value = document()
+        value["assets"] |= {"forest": "forest.mp4", "wind": "wind.ogg"}
+        value["scenes"][1] |= {
+            "background_video": {"asset": "forest"},
+            "ambience": {"asset": "wind"},
+        }
+        self.studio.write_project(value)
+        (self.studio.source / "forest.mp4").write_bytes(b"video")
+        (self.studio.source / "wind.ogg").write_bytes(b"OggS")
+        self.clips.codecs = {"forest.mp4": None, "bed.wav": None}
+        project = self.studio.project
+        self.assertEqual(
+            self.problems(),
+            [
+                f"{project}: assets.forest: 'forest.mp4' holds no video",
+                f"{project}: assets.bed: 'bed.wav' holds no sound",
+                (
+                    f"{project}: assets.wind: 'wind.ogg' is no readable sound: "
+                    "ffprobe exited with status 1: wind.ogg: Invalid data found"
+                ),
+            ],
+        )
 
     def test_engines_problems_carry_the_engines_file(self) -> None:
         self.studio.engines.write_text("engines: {}\n", encoding="utf-8")

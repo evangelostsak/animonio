@@ -46,9 +46,10 @@ from animonio.spec.generation import MOST_CANDIDATES, Frame
 from animonio.spec.load import load, load_engines
 from animonio.spec.models import TEXT_PATTERN, Voice
 from animonio.spec.problems import Problem, SpecError
-from animonio.stages.audio import ffmpeg
+from animonio.stages.audio import ffmpeg, sounds
 from animonio.stages.audio.ffmpeg import FFmpegError
-from animonio.stages.audio.mix import MixError, describe, mix
+from animonio.stages.audio.mix import describe, mix
+from animonio.stages.audio.sounds import MixError
 from animonio.stages.captions.build import build
 from animonio.stages.compose import clips
 from animonio.stages.compose.acting import rehearse
@@ -615,7 +616,7 @@ def build_parser() -> argparse.ArgumentParser:
     video.add_argument("project", type=Path, help="the project file")
     mixer = strict(
         commands.add_parser(
-            "mix", help="mix the takes and the music into one loudness-normalised track"
+            "mix", help="mix the takes and all other sounds into one track at the target loudness"
         )
     )
     mixer.add_argument(
@@ -677,7 +678,10 @@ def validate(arguments: argparse.Namespace) -> int:
         loaded = load(project)
     except SpecError as error:
         return report(project, error)
-    unreadable = clips.problems(loaded, project.parent, probe.run)
+    unreadable = [
+        *clips.problems(loaded, project.parent, probe.run),
+        *sounds.problems(loaded, project.parent, probe.run),
+    ]
     if unreadable:
         return report(project, SpecError(unreadable))
     stores = Stores(arguments.characters, arguments.environments)

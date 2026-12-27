@@ -15,6 +15,7 @@ from tests.deploy.controller import (
     make,
     project_resources,
     start_fresh,
+    up,
 )
 from tests.repository import ROOT, recap
 
@@ -37,8 +38,8 @@ class LocalEnvironmentTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         start_fresh(cls.addClassCleanup)
-        cls.first = make("up")
-        cls.second = make("up")
+        cls.first = up()
+        cls.second = up()
         cls.resources = project_resources()
         cls.engine = in_controller("docker", "version", "--format", "{{.Server.Version}}")
         cls.services = in_stack("config", "--services")
