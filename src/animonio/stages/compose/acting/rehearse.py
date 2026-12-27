@@ -9,6 +9,7 @@ from animonio.spec.problems import Problem
 from animonio.stages.compose.acting import casting, surround
 from animonio.stages.compose.acting.camera import Filmed, check, path
 from animonio.stages.compose.acting.direct import Role, Scenery, begun
+from animonio.stages.compose.acting.lively.life import life
 from animonio.stages.compose.acting.space import Space
 from animonio.stages.compose.acting.stage import play
 from animonio.stages.compose.schedule import schedule
@@ -20,10 +21,10 @@ if TYPE_CHECKING:
 
     from animonio.character.errors import FileProblem
     from animonio.environment.load import World
-    from animonio.spec.models import Act, Project, Scene, Shot
+    from animonio.spec.models import Act, Project, Scene, Setting, Shot
     from animonio.stages.compose.acting.casting import Cast
     from animonio.stages.compose.inputs import Stores
-    from animonio.stages.timeline.layout import SceneTime
+    from animonio.stages.timeline.layout import Layout, SceneTime
 
 CHARACTERS_PER_SECOND = 14
 
@@ -84,9 +85,10 @@ def guessed(project: Project) -> dict[str, float]:
 
 
 def shortened(scene: Scene, timed: SceneTime, fps: int) -> Scene:
-    """Returns the scene without the acts and shots that a guessed time puts after its end."""
+    """Returns the scene without the acts, situations, and shots that a guessed time puts after its
+    end."""
 
-    def kept[One: (Act, Shot)](ones: list[One], end: int) -> list[One]:
+    def kept[One: (Act, Setting, Shot)](ones: list[One], end: int) -> list[One]:
         return [one for one in ones if moment(timed, one.line, one.after, fps) < end / fps]
 
     elements = [
@@ -95,7 +97,10 @@ def shortened(scene: Scene, timed: SceneTime, fps: int) -> Scene:
         else element
         for element in scene.elements
     ]
-    return scene.model_copy(update={"elements": elements, "camera": kept(scene.camera, timed.end)})
+    situations, camera = kept(scene.situations, timed.end), kept(scene.camera, timed.end)
+    return scene.model_copy(
+        update={"elements": elements, "situations": situations, "camera": camera}
+    )
 
 
 def rehearsed(project: Project, scene: Scene, timed: SceneTime, actors: Cast) -> dict[int, Role]:
@@ -121,20 +126,46 @@ def rehearsed(project: Project, scene: Scene, timed: SceneTime, actors: Cast) ->
     return roles
 
 
+def directed(
+    project: Project, scene: Scene, timed: SceneTime, actors: Cast, worlds: Mapping[str, World]
+) -> Scenery:
+    """Returns a scene with everything that its 3D characters do but speak."""
+    roles = rehearsed(project, scene, timed, actors)
+    space = Space(project.format.width / project.format.height)
+    around = None if scene.environment is None else worlds[scene.environment].definition
+    return Scenery(
+        space, scene, roles, life(project.seed, scene, timed, project.format.fps), around
+    )
+
+
+def sceneries(
+    project: Project, laid: Layout, actors: Cast, worlds: Mapping[str, World]
+) -> dict[str, Scenery]:
+    """Args:
+    project: the project.
+    laid: when its scenes and lines start and end.
+    actors: the characters that it shows.
+    worlds: the environments that it names.
+
+    Returns every scene with everything that its 3D characters do but speak, by its id.
+    """
+    return {
+        scene.id: directed(project, scene, laid.scenes[index], actors, worlds)
+        for index, scene in enumerate(project.scenes)
+    }
+
+
 def edge_problems(project: Project, actors: Cast, worlds: Mapping[str, World]) -> list[Problem]:
     """Returns every scene whose camera shows something beyond its environment."""
     fps = project.format.fps
-    space = Space(project.format.width / project.format.height)
     laid = layout(project, guessed(project))
     problems = []
     for index, scene in enumerate(project.scenes):
         if scene.environment is None:
             continue
         timed, world = laid.scenes[index], worlds[scene.environment]
-        short = shortened(scene, timed, fps)
-        roles = rehearsed(project, short, timed, actors)
-        scenery = Scenery(space, short, roles, world.definition)
-        cast = {number: play(scenery, number) for number in roles}
+        scenery = directed(project, shortened(scene, timed, fps), timed, actors, worlds)
+        cast = {number: play(scenery, number) for number in scenery.roles}
         filmed = Filmed(scenery, cast, timed, fps, project.captions.burn_in, world)
         wrong = check(filmed, path(filmed))
         if wrong is not None:
