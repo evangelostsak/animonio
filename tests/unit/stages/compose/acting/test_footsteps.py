@@ -7,13 +7,13 @@ from unittest.mock import patch
 
 from animonio.character.figure.files import read_surface
 from animonio.spec.models import Project
-from animonio.stages.compose.acting import footsteps, surround
+from animonio.stages.compose.acting import direct, footsteps, surround
 from animonio.stages.compose.acting.casting import cast
 from animonio.stages.compose.acting.footsteps import walked, write
-from animonio.stages.compose.acting.rehearse import guessed
+from animonio.stages.compose.acting.rehearse import guessed, sceneries
 from animonio.stages.timeline.layout import layout
 from tests.unit.character.figure.action.test_rig import CloseTest
-from tests.unit.stages.compose.acting.roles import DUMMY, character, scenery
+from tests.unit.stages.compose.acting.lively.roles import DUMMY, character, scenery
 from tests.unit.stages.compose.acting.test_rehearse import RehearseTest, doll
 
 ACROSS = {"go": {"x": 0.7}}
@@ -53,7 +53,7 @@ class WalkedTest(CloseTest):
         worn = next(reversed(DUMMY.wardrobe.outfits))
         made.roles[0] = replace(made.roles[0], outfit=worn)
         self.assertNotEqual(worn, "plain")
-        with patch.object(footsteps, "read_surface", wraps=read_surface) as read:
+        with patch.object(direct, "read_surface", wraps=read_surface) as read:
             walked(made)
         read.assert_called_once_with(DUMMY, worn)
 
@@ -67,7 +67,8 @@ class WriteTest(RehearseTest):
         worlds = surround.worlds(project, self.stores.environments)
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            write(project, layout(project, guessed(project)), actors, worlds, work)
+            laid = layout(project, guessed(project))
+            write(sceneries(project, laid, actors, worlds), work)
             return (work / "steps.json").read_text(encoding="utf-8")
 
     def test_the_walk_is_planned_for_the_scene_and_the_shape_of_the_picture(self) -> None:
