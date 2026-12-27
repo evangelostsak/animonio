@@ -156,6 +156,7 @@ class FirstRenderTest(PipelineTest):
                     },
                     "lip_sync": "pocketSphinx",
                 },
+                "acting": {"intro": [], "outro": []},
                 "verification": {"measured": MEASURED, "warnings": [], "failures": []},
                 "failure": None,
                 "files": {
@@ -268,7 +269,7 @@ class CacheTest(PipelineTest):
         ran = [name for name, status in studio.statuses().items() if status == "ran"]
         self.assertEqual(ran, ["validate", "mix", "mux", "verify"])
 
-    def test_a_change_of_any_other_sound_reruns_only_mix_mux_and_verify(self) -> None:
+    def test_a_change_of_any_other_sound_reruns_the_mix_and_of_an_effect_the_acting(self) -> None:
         studio = self.studio
         wind = studio.source / "wind.wav"
         wind.write_bytes(b"RIFF wind")
@@ -277,13 +278,13 @@ class CacheTest(PipelineTest):
         studio.write_project(value)
         self.assertTrue(self.render())
         scene = value["scenes"][1]
-        for change in (
-            {"ambience": {"asset": "wind"}},
-            {"ambience": {"asset": "wind", "gain": 0.3}},
-            {"footsteps": {"asset": "wind"}},
-            {"sounds": [{"asset": "wind"}]},
-            {"sounds": [{"asset": "wind", "after": 0.5}]},
-            None,
+        for change, heard in (
+            ({"ambience": {"asset": "wind"}}, []),
+            ({"ambience": {"asset": "wind", "gain": 0.3}}, []),
+            ({"footsteps": {"asset": "wind"}}, []),
+            ({"sounds": [{"asset": "wind"}]}, ["compose"]),
+            ({"sounds": [{"asset": "wind", "after": 0.5}]}, ["compose"]),
+            (None, []),
         ):
             with self.subTest(change=change):
                 if change is None:
@@ -293,7 +294,7 @@ class CacheTest(PipelineTest):
                     studio.write_project(value)
                 self.assertTrue(self.render())
                 ran = [name for name, status in studio.statuses().items() if status == "ran"]
-                self.assertEqual(ran, ["validate", "mix", "mux", "verify"])
+                self.assertEqual(ran, ["validate", *heard, "mix", "mux", "verify"])
         self.assertEqual(len(studio.renderer.calls), 1)
 
     def test_from_forces_that_stage_and_every_later_one(self) -> None:
