@@ -15,6 +15,8 @@ from animonio.character.figure.contract import LIMBS, SHAPES, TRUNK, Bone, Span
 from animonio.environment import definition as environment
 from animonio.generation.puppet import brief as puppet
 from animonio.spec import character, checks, engines, generation, models, recipe, workflow
+from animonio.stages.compose.acting.lively import definition as lively
+from animonio.stages.compose.acting.lively import files
 from tests.repository import ROOT, files_with_suffix, relative
 
 LINK = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)\)")
@@ -28,6 +30,7 @@ SPEECH = ROOT / "docs" / "reference" / "speech.md"
 WORKFLOWS = ROOT / "workflows" / "README.md"
 ACTIONS = ROOT / "docs" / "guides" / "writing-actions.md"
 ENVIRONMENTS = ROOT / "docs" / "guides" / "building-environments.md"
+SITUATIONS = ROOT / "docs" / "guides" / "writing-situations.md"
 SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 ROW = re.compile(
     r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
@@ -51,6 +54,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Footsteps": models.Footsteps,
         "Sounds": models.Sound,
         "Shots": models.Shot,
+        "Situations": models.Setting,
         "Lines": models.Line,
         "Common Element Fields": models.Placement,
         "Character Elements": models.CharacterElement,
@@ -125,6 +129,13 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Records": environment.Making,
         "Generated Records": environment.Generated,
         "Manifest": environment.Manifest,
+    },
+    SITUATIONS: {
+        "Situation": lively.Situation,
+        "Posture": lively.Posture,
+        "Gait": lively.Gait,
+        "Glances": lively.Glances,
+        "Movements": lively.Movements,
     },
 }
 ELEMENTS = (
@@ -417,6 +428,33 @@ class FormatReferenceTest(unittest.TestCase):
             )
         }
         self.assertEqual(listed, expected)
+
+    def test_the_situation_example_is_a_valid_situation_that_sets_every_field(self) -> None:
+        shown = lively.Situation.model_validate(example(SITUATIONS, "Example"))
+        self.assertEqual(files.problems(shown), [])
+        self.assertEqual(unset_fields(shown, TABLES[SITUATIONS]), [])
+
+    def test_the_guide_lists_every_situation_with_its_small_movements(self) -> None:
+        rows = [
+            re.findall(r"`([\w-]+)`", row)
+            for row in reference_sections(SITUATIONS)["The Library"].splitlines()
+            if row.startswith("| `")
+        ]
+        listed = {name: named for name, *named in rows}
+        for name in files.names(files.SITUATIONS):
+            with self.subTest(situation=name):
+                kinds = files.situation(name).movements.kinds
+                self.assertEqual(listed.pop(name)[-len(kinds) :], list(kinds))
+        self.assertEqual(set(listed), files.names(files.MOVEMENTS))
+
+    def test_the_guide_lists_every_small_movement_with_its_length(self) -> None:
+        listed = re.findall(
+            r"^\| `([\w-]+)` \| ([\d.]+) \|",
+            reference_sections(SITUATIONS)["The Library"],
+            re.MULTILINE,
+        )
+        expected = {name: files.movement(name).length for name in files.names(files.MOVEMENTS)}
+        self.assertEqual({name: float(seconds) for name, seconds in listed}, expected)
 
     def test_the_manifest_example_is_a_valid_manifest(self) -> None:
         manifest = character.Manifest.model_validate(example(CHARACTER_FORMAT, "Frozen Versions"))
