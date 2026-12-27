@@ -9,6 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
+COLLECTIONS = ROOT / "requirements.yml"
 CACHE_HOSTS = ROOT / "cache" / "hosts.txt"
 SYSTEM_CERTIFICATES = "/etc/ssl/certs/ca-certificates.crt"
 STATIC = ROOT / "src" / "animonio" / "stages" / "compose" / "static"
@@ -42,6 +43,12 @@ RELEASES = {
 }
 PINNED_ACTION = re.compile(
     r"^(?P<repo>[\w.-]+/[\w.-]+)(?P<path>/[\w./-]+)?@(?P<sha>[0-9a-f]{40}) # (?P<tag>v[\w.-]+)$"
+)
+PINNED_COLLECTION = re.compile(
+    r"^  - name: https://github\.com/(?P<repo>[\w.-]+/[\w.-]+)\.git\n"
+    r"    type: git\n"
+    r"    version: (?P<sha>[0-9a-f]{40}) # (?P<tag>\d+\.\d+\.\d+)$",
+    re.MULTILINE,
 )
 RECAP = re.compile(
     r"^(?P<host>\S+)\s+: ok=(?P<ok>\d+)\s+changed=(?P<changed>\d+)\s+"

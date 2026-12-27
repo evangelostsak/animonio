@@ -3,7 +3,14 @@ import os
 import unittest
 import urllib.request
 
-from tests.repository import PINNED_ACTION, action_references, relative, workflow_files
+from tests.repository import (
+    COLLECTIONS,
+    PINNED_ACTION,
+    PINNED_COLLECTION,
+    action_references,
+    relative,
+    workflow_files,
+)
 
 API = "https://api.github.com"
 
@@ -32,3 +39,10 @@ class ActionPinTest(unittest.TestCase):
                     self.assertEqual(
                         commit_sha(match.group("repo"), match.group("tag")), match.group("sha")
                     )
+
+
+class CollectionPinTest(unittest.TestCase):
+    def test_every_pinned_commit_is_the_commit_of_its_release(self) -> None:
+        for match in PINNED_COLLECTION.finditer(COLLECTIONS.read_text(encoding="utf-8")):
+            with self.subTest(collection=match["repo"]):
+                self.assertEqual(commit_sha(match["repo"], match["tag"]), match["sha"])

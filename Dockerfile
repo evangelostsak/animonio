@@ -66,24 +66,30 @@ ENV UV_COMPILE_BYTECODE=1 \
 RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
     uv python install 3.12.15
 WORKDIR /src
-COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY pyproject.toml uv.lock ./
 
 FROM python AS app-build
 RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
     uv sync --frozen --no-dev --no-install-project
+COPY README.md LICENSE ./
 COPY src ./src
 RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
     uv sync --frozen --no-dev --no-editable
 
 FROM python AS controller-build
+# hadolint ignore=DL3008
+RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
+    apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
     uv sync --frozen --no-install-project
 COPY requirements.yml ./
-# Exception: --no-cache, because ansible-core retries a failed Galaxy call into the blank cache entry it wrote first
-# and fails with "Missing expected 'results' in ansible-galaxy cache" instead of asking Galaxy again.
+# Exception: Galaxy has outages that stop every build, so requirements.yml names the Git repository of every
+# collection, dependencies too, and --offline fails on one that is missing there instead of asking Galaxy.
 RUN --mount=type=secret,id=animonio-cache,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
     /opt/venv/bin/ansible-galaxy collection install --requirements-file requirements.yml \
-    --collections-path /usr/share/ansible/collections --no-cache
+    --collections-path /usr/share/ansible/collections --offline
 
 FROM base AS app
 # hadolint ignore=DL3008
