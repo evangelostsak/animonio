@@ -152,6 +152,35 @@ class ActTest(unittest.TestCase):
             ],
         )
 
+    def test_the_situations_name_lines_and_characters(self) -> None:
+        settings = [
+            {"holds": ["cold"]},
+            {"line": "l01", "holds": ["dark"], "who": ["max", "viewer", "ann"]},
+            {"line": "l07", "holds": ["dark"]},
+        ]
+        self.assertEqual(
+            problems(
+                character(),
+                character("ann"),
+                character("ann"),
+                environment="forest@v2",
+                situations=settings,
+            ),
+            [
+                "scenes[3].situations[2].line: unknown line 'l07', expected one of: l01",
+                (
+                    "scenes[3].situations[1].who[2]: 'ann' names more than one element, so give "
+                    "them an id"
+                ),
+            ],
+        )
+        self.assertEqual(
+            problems(character(), character("ann"), situations=settings[:2]),
+            [
+                "scenes[3].situations[1].who[1]: unknown name 'viewer', expected one of: ann, max",
+            ],
+        )
+
     def test_names_are_checked_before_acts(self) -> None:
         self.assertEqual(
             problems(character("max", {"face": "sun"}), text(id="left"))[0],
