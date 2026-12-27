@@ -18,24 +18,21 @@ BOOT_TIMEOUT_SECONDS = 300
 OUTPUT_TAIL = 4000
 SUPPORTED = {
     "debian-13": (
-        "debian:trixie-slim",
-        "62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad",
+        "debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad"
     ),
+    # Exception: image stays below 24.10, because it stands for servers that run Ubuntu 24.04.
     "ubuntu-24-04": (
-        "ubuntu:24.04",
-        "fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852",
+        "ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852"
     ),
+    # Exception: image stays below 26.10, because it stands for servers that run Ubuntu 26.04.
     "ubuntu-26-04": (
-        "ubuntu:26.04",
-        "6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c",
+        "ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c"
     ),
 }
-UNSUPPORTED = {
-    "debian-12": (
-        "debian:bookworm-slim",
-        "99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3",
-    ),
-}
+BOOKWORM = (
+    "debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3"
+)
+UNSUPPORTED = {"debian-12": BOOKWORM}
 GROUP_VARS = {
     "ansible_connection": "ssh",
     "ansible_user": "animonio",
