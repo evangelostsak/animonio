@@ -2,7 +2,7 @@ import unittest
 
 import yaml
 
-from animonio.inventory.schema import load_schema
+from animonio.maintenance.inventory.schema import load_schema
 from tests.repository import ROOT
 
 SCHEMA_PATH = ROOT / "inventories" / "schema.yml"

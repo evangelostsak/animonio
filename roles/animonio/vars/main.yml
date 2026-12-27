@@ -4,6 +4,7 @@ animonio_app_image: "{{ animonio_image_repository }}:{{ animonio_version }}"
 animonio_app_pull_policy:
   pull: missing
   load: never
+# Exception: image may be a prerelease, because speaches 0.9 exists only as release candidates.
 animonio_speech_image: >-
   ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu@sha256:2163775b6df5e451a71200e8f675fed68dbd8ab184fc604453d549e486f22fd2
 animonio_wait_timeout: 300

@@ -4,9 +4,9 @@ from pathlib import Path
 
 import yaml
 
-from animonio.inventory.check import KNOWN_HOSTS
-from animonio.inventory.scaffold import SCAFFOLD_HOST, scaffold
-from animonio.inventory.schema import MARKER, parse_schema
+from animonio.maintenance.inventory.check import KNOWN_HOSTS
+from animonio.maintenance.inventory.scaffold import SCAFFOLD_HOST, scaffold
+from animonio.maintenance.inventory.schema import MARKER, parse_schema
 
 SCHEMA = parse_schema(
     {

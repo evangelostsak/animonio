@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from animonio.inventory.check import (
+from animonio.maintenance.inventory.check import (
     KNOWN_HOSTS,
     check,
     check_hosts,
@@ -10,7 +10,7 @@ from animonio.inventory.check import (
     check_secrets,
     check_value,
 )
-from animonio.inventory.schema import MARKER, parse_schema
+from animonio.maintenance.inventory.schema import MARKER, parse_schema
 
 SCHEMA = parse_schema(
     {

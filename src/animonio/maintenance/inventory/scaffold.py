@@ -5,13 +5,13 @@ from typing import TYPE_CHECKING
 import yaml
 
 from animonio import textfile
-from animonio.inventory.check import KNOWN_HOSTS
+from animonio.maintenance.inventory.check import KNOWN_HOSTS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from animonio.inventory.schema import Variable
+    from animonio.maintenance.inventory.schema import Variable
 
 SCAFFOLD_HOST = "server"
 GROUPS = {

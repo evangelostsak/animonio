@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from animonio.inventory import cli
-from animonio.inventory.schema import MARKER
+from animonio.maintenance.inventory import cli
+from animonio.maintenance.inventory.schema import MARKER
 
 SCHEMA_YAML = (
     "variables:\n"
@@ -94,7 +94,7 @@ class CliTest(unittest.TestCase):
 
     def test_parser_identity(self) -> None:
         parser = cli.build_parser()
-        self.assertEqual(parser.prog, "python -m animonio.inventory")
+        self.assertEqual(parser.prog, "python -m animonio.maintenance.inventory")
         self.assertIsInstance(parser.allow_abbrev, bool)
         self.assertFalse(parser.allow_abbrev)
 
@@ -104,6 +104,6 @@ class CliTest(unittest.TestCase):
             contextlib.redirect_stdout(io.StringIO()),
             self.assertRaises(SystemExit) as raised,
         ):
-            runpy.run_module("animonio.inventory", run_name="__main__")
+            runpy.run_module("animonio.maintenance.inventory", run_name="__main__")
         self.assertEqual(raised.exception.code, 0)
         self.assertTrue((self.inventory / "hosts.yml").is_file())

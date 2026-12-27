@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from animonio.inventory.schema import (
+from animonio.maintenance.inventory.schema import (
     MARKER,
     SchemaError,
     Variable,

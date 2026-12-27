@@ -6,16 +6,18 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from animonio.inventory.check import check
-from animonio.inventory.scaffold import scaffold
-from animonio.inventory.schema import MARKER, load_schema
+from animonio.maintenance.inventory.check import check
+from animonio.maintenance.inventory.scaffold import scaffold
+from animonio.maintenance.inventory.schema import MARKER, load_schema
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m animonio.inventory", allow_abbrev=False)
+    parser = argparse.ArgumentParser(
+        prog="python -m animonio.maintenance.inventory", allow_abbrev=False
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "new"):
         command = commands.add_parser(name, allow_abbrev=False)  # pragma: no mutate

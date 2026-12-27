@@ -53,6 +53,34 @@ class WorkflowTest(unittest.TestCase):
             with self.subTest(workflow=relative(path)):
                 self.assertEqual(load_workflow(path).get("permissions"), {"contents": "read"})
 
+    def test_only_the_image_updates_may_write_and_a_variable_turns_them_off(self) -> None:
+        writing = {
+            relative(path): (job["permissions"], job.get("if"))
+            for path in workflow_files()
+            for job in load_workflow(path)["jobs"].values()
+            if "permissions" in job
+        }
+        permissions = {"contents": "write", "pull-requests": "write"}
+        self.assertEqual(
+            writing,
+            {
+                ".github/workflows/image-updates.yml": (
+                    permissions,
+                    "vars.IMAGE_UPDATES != 'off'",
+                )
+            },
+        )
+
+    def test_neither_a_workflow_nor_the_image_updater_merges(self) -> None:
+        updater = sorted((ROOT / "src/animonio/maintenance/images").glob("*.py"))
+        self.assertTrue(updater)
+        merging = [
+            relative(path)
+            for path in [*workflow_files(), *updater]
+            if "merge" in path.read_text(encoding="utf-8").lower()
+        ]
+        self.assertEqual(merging, [])
+
     def test_every_job_has_a_timeout(self) -> None:
         for path in workflow_files():
             for name, job in load_workflow(path)["jobs"].items():

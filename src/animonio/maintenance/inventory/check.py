@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from animonio import textfile
-from animonio.inventory.schema import MARKER, TYPES, Variable
+from animonio.maintenance.inventory.schema import MARKER, TYPES, Variable
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
