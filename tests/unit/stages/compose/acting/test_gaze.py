@@ -12,6 +12,7 @@ from animonio.stages.compose.acting.gaze import (
     ahead,
     aimed,
     carried,
+    current,
     gaze,
     towards,
 )
@@ -158,6 +159,28 @@ class AimedTest(CloseTest):
             with self.subTest(neck=neck, goal=goal):
                 turns = self.aimed(goal, goal, neck, head).turns
                 self.assert_close((turns["neck"][0], turns["head"][0]), expected)
+
+
+class CurrentTest(CloseTest):
+    def test_only_glances_that_still_move_the_head_count(self) -> None:
+        glances = [look(starts, 0) for starts in (0, 1, 1.25, 5)]
+        for time, first, last in (
+            (-1, 0, 1),
+            (0, 0, 1),
+            (0.9, 0, 1),
+            (1, 0, 2),
+            (1.3, 0, 3),
+            (1.47, 0, 3),
+            (1.49, 1, 3),
+            (1.74, 2, 3),
+            (5, 2, 4),
+            (9, 3, 4),
+        ):
+            with self.subTest(time=time):
+                self.assertEqual(current(glances, time), glances[first:last])
+        early = [look(starts, 0) for starts in (0, 0.25, 0.5)]
+        self.assertEqual(current(early, 0.6), early)
+        self.assertEqual(current(glances[1:], 0.5), [])
 
 
 class GazeTest(CloseTest):
