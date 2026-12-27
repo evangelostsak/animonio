@@ -69,6 +69,7 @@ ignore = [
 "src/animonio/spec/character.py" = ["RUF012"]
 "src/animonio/spec/generation.py" = ["RUF012"]
 "src/animonio/spec/recipe.py" = ["RUF012"]
+"src/animonio/stages/compose/acting/lively/definition.py" = ["RUF012"]
 
 [tool.mypy]
 python_version = "3.12"

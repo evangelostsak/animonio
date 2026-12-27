@@ -53,6 +53,7 @@ from animonio.stages.audio.sounds import MixError
 from animonio.stages.captions.build import build
 from animonio.stages.compose import clips
 from animonio.stages.compose.acting import rehearse
+from animonio.stages.compose.acting.lively import told
 from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import ComposeError, Stores
 from animonio.stages.lipsync.rhubarb import LipSyncError
@@ -492,6 +493,42 @@ def add_environment_commands(commands: argparse._SubParsersAction[argparse.Argum
         parser.add_argument("id", metavar="ID", help="the environment id")
 
 
+def add_compose_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    composer = strict(
+        commands.add_parser(
+            "compose", help="write the HTML composition that the renderer turns into frames"
+        )
+    )
+    teller = strict(
+        commands.add_parser(
+            "acting", help="list what every 3D character does on its own, without rendering"
+        )
+    )
+    teller.add_argument(
+        "--seed", type=seed, metavar="N", help="the seed to try instead of that of the project"
+    )
+    for parser, held in (
+        (composer, "the timeline, the cues, and the composition"),
+        (teller, "the timeline"),
+    ):
+        parser.add_argument(
+            "--characters",
+            type=Path,
+            required=True,
+            metavar="DIR",
+            help="the directory that holds the characters",
+        )
+        parser.add_argument(
+            "--work",
+            type=Path,
+            required=True,
+            metavar="DIR",
+            help=f"the work directory that holds {held}",
+        )
+        add_environments(parser)
+        parser.add_argument("project", type=Path, help="the project file")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="animonio", description=DESCRIPTION, allow_abbrev=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -575,27 +612,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="the work directory that holds the takes and the mouth cues",
     )
     lipsync.add_argument("project", type=Path, help="the project file")
-    composer = strict(
-        commands.add_parser(
-            "compose", help="write the HTML composition that the renderer turns into frames"
-        )
-    )
-    composer.add_argument(
-        "--characters",
-        type=Path,
-        required=True,
-        metavar="DIR",
-        help="the directory that holds the characters",
-    )
-    composer.add_argument(
-        "--work",
-        type=Path,
-        required=True,
-        metavar="DIR",
-        help="the work directory that holds the timeline, the cues, and the composition",
-    )
-    add_environments(composer)
-    composer.add_argument("project", type=Path, help="the project file")
+    add_compose_commands(commands)
     video = strict(
         commands.add_parser("video", help="render the composition into a silent H.264 video")
     )
@@ -797,6 +814,25 @@ def composition(arguments: argparse.Namespace) -> int:
         sys.stderr.write(f"{project}: {error}\n")
         return 1
     sys.stdout.write(f"{composed.directory}: {composed.frames} frames at {composed.fps} fps\n")
+    return 0
+
+
+def acting(arguments: argparse.Namespace) -> int:
+    project = arguments.project
+    stores = Stores(arguments.characters, arguments.environments)
+    try:
+        loaded = load(project)
+        if arguments.seed is not None:
+            loaded = loaded.model_copy(update={"seed": arguments.seed})
+        lines = told.lines(loaded, stores, arguments.work)
+    except SpecError as error:
+        return report(project, error)
+    except CharacterError as error:
+        return character_problems(error)
+    except (TimelineError, ComposeError) as error:
+        sys.stderr.write(f"{project}: {error}\n")
+        return 1
+    sys.stdout.writelines(f"{line}\n" for line in lines)
     return 0
 
 
@@ -1157,6 +1193,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "captions": caption,
     "lipsync": lip_sync,
     "compose": composition,
+    "acting": acting,
     "video": film,
     "mix": mixdown,
     "verify": check,

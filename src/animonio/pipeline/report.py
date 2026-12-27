@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from animonio import __version__, textfile
 from animonio.stages.captions.build import SRT, VTT, transcriber
+from animonio.stages.compose.acting.lively.told import ACTING
 from animonio.stages.lipsync import rhubarb
 from animonio.stages.mux.mux import OUTPUT, POSTER
 from animonio.stages.render import hyperframes
@@ -77,6 +78,16 @@ def models(valid: Validated) -> dict[str, object]:
     }
 
 
+def acting(summary: Summary) -> object:
+    """Returns what the 3D characters of each scene do on their own; None before the composition is
+    there."""
+    if not {("compose", "ran"), ("compose", "skipped")} & {
+        (step.name, step.status) for step in summary.steps
+    }:
+        return None
+    return json.loads(textfile.read(summary.work / ACTING))
+
+
 def document(summary: Summary) -> dict[str, object]:
     valid, verification, failure = summary.valid, summary.verification, summary.failure
     delivered = summary.delivered
@@ -101,6 +112,7 @@ def document(summary: Summary) -> dict[str, object]:
             "rhubarb": rhubarb.VERSION,
         },
         "models": None if valid is None else models(valid),
+        "acting": acting(summary),
         "verification": None
         if verification is None
         else {

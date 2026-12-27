@@ -10,6 +10,7 @@ from PIL import Image
 
 from animonio.character.freeze import freeze
 from animonio.spec.load import load
+from animonio.stages.compose.acting.lively.files import Library
 from animonio.stages.compose.build import COMPOSITION, compose
 from animonio.stages.compose.inputs import Stores
 from tests.image.containers import checked
@@ -57,6 +58,9 @@ PROJECT = {
             "id": "cross",
             "background": "paper",
             "min_duration": 4.0,
+            "situations": [
+                {"after": 2.0, "holds": ["cold", "unwell"], "who": ["winter"]},
+            ],
             "elements": [
                 {"type": "character", "character": "winter", "x": 0.5},
                 {
@@ -146,7 +150,8 @@ class FigureRenderTest(unittest.TestCase):
         (cls.root / "paper.svg").write_text(PAPER, encoding="utf-8")
         project = cls.root / "project.yml"
         project.write_text(yaml.safe_dump(PROJECT, sort_keys=False), encoding="utf-8")
-        compose(load(project), cls.root, Stores(characters, cls.root), work, TOOLS)
+        stores = Stores(characters, cls.root, Library(None))
+        compose(load(project), cls.root, stores, work, TOOLS)
         cls.composition = work / COMPOSITION
         cls.forward = cls.snapshots(TIMES, "forward")
         cls.backward = cls.snapshots(TIMES[::-1], "backward")[::-1]
@@ -208,6 +213,10 @@ class FigureRenderTest(unittest.TestCase):
             with self.subTest(side=name):
                 self.assertGreater(tones(there.crop(side)).total(), 10000)
                 self.assertEqual(tones(gone.crop(side)).total(), 0)
+
+    def test_a_situation_changes_how_a_character_stands(self) -> None:
+        still, before, after = (picture(path).crop(BESIDE) for path in self.forward[CROSSING:])
+        self.assertGreater(different(still, after), 2 * different(still, before))
 
     def test_a_nearer_character_covers_the_one_that_runs_behind_it(self) -> None:
         alone, behind, _ = (picture(path) for path in self.forward[CROSSING:])

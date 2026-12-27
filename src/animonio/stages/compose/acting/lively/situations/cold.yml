@@ -1,0 +1,37 @@
+stand:
+  hips: {up: -0.03}
+  turns:
+    spine: {x: 7}
+    chest: {x: 6}
+    neck: {x: 4}
+    leftShoulder: {z: 12}
+    rightShoulder: {z: -12}
+    leftUpperArm: {x: -10, y: -55, z: 2}
+    rightUpperArm: {x: -4, y: 55, z: -2}
+    leftLowerArm: {x: -58, z: -43}
+    rightLowerArm: {x: -78, z: 43}
+walk:
+  pace: 1.15
+  stride: 0.75
+  hips: {up: -0.03}
+  turns:
+    spine: {x: 9}
+    chest: {x: 7}
+    neck: {x: 4}
+    leftShoulder: {z: 12}
+    rightShoulder: {z: -12}
+    leftUpperArm: {x: -8, y: -40}
+    rightUpperArm: {x: -4, y: 40}
+    leftLowerArm: {x: -52, z: -36}
+    rightLowerArm: {x: -62, z: 36}
+tremble: 1.6
+face: {brows/sad: 0.5, eyes/half: 0.25, mouth/afraid: 0.3}
+glances:
+  every: 5
+  viewer: 0.3
+  others: 2
+  around: 1
+  ground: 2
+movements:
+  every: 6
+  kinds: {rub-arms: 4, bounce: 2, shift-weight: 1}

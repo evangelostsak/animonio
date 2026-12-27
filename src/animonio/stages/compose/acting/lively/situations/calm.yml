@@ -1,0 +1,9 @@
+glances:
+  every: 5
+  viewer: 0.5
+  others: 2
+  around: 2
+  ground: 0.5
+movements:
+  every: 8
+  kinds: {shift-weight: 4, breathe-deep: 1.5, roll-shoulders: 1, scratch-head: 1}

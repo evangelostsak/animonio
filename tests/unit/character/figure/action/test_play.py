@@ -1,6 +1,7 @@
 import math
 import random
 import unittest
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,7 @@ from animonio.character.figure.action.play import (
     Stance,
     Step,
     current,
+    further,
     lifted,
     mixed,
     posed,
@@ -198,6 +200,47 @@ class StanceTest(CloseTest):
         found = mixed(first, second, 0.25)
         self.assert_close(found.hips, (1, 1, 1.5))
         self.assertEqual(found.turns, {"head": (2, 9, 20, 20)})
+
+
+class MannerTest(CloseTest):
+    MORE = Stance(np.array([0.1, -0.2, 0.3]), {"head": (5, 6, 7, 8), "leftUpperArm": (9, 9, 9, 9)})
+
+    def stance(self, shown: Motion, time: float) -> tuple[Stance, list[tuple[float, bool]]]:
+        """Returns the stance with a manner, and what the manner was asked for."""
+        asked = []
+
+        def manner(time: float, *, walks: bool) -> Stance:
+            asked.append((time, walks))
+            return self.MORE
+
+        return replace(performer(shown), manner=manner).stance(time), asked
+
+    def test_a_manner_moves_the_hips_and_turns_the_loose_bones(self) -> None:
+        shown = replace(nodding(4), loose=frozenset({"head"}))
+        found, asked = self.stance(shown, 3.5)
+        self.assertEqual(asked, [(3.5, False)])
+        self.assertEqual(found.turns["head"], (9, 6, 7, 0))
+        self.assertEqual(found.turns["leftUpperArm"], (0, 0, -25, 0))
+        self.assert_close(found.hips, RIG.hips + lengths(0.1, -0.2, 0.3))
+        _, walked = self.stance(replace(shown, speed=0.5), 1)
+        self.assertEqual(walked, [(1, True)])
+
+    def test_an_action_without_loose_bones_is_played_as_it_is(self) -> None:
+        found, asked = self.stance(nodding(4), 1)
+        self.assertEqual((found.turns["head"], asked), ((4, 0, 0, 0), []))
+        self.assert_close(found.hips, RIG.hips)
+        loose = replace(nodding(4), loose=frozenset({"head"}))
+        self.assertEqual(performer(loose).stance(1).turns["head"], (4, 0, 0, 0))
+
+    def test_no_bone_goes_beyond_its_limits(self) -> None:
+        limits = BONES["leftUpperArm"]
+        self.assertEqual(further("leftUpperArm", (1, 2, 3, 4), (4, 3, 2, 1)), (5, 5, 5, 5))
+        for place, far in ((0, -500), (1, 500)):
+            with self.subTest(far=far):
+                self.assertEqual(
+                    further("leftUpperArm", (1, 2, 3, 4), (far, far, far, far)),
+                    (limits.x[place], limits.y[place], limits.z[place], limits.twist[place]),
+                )
 
 
 class FootTest(CloseTest):

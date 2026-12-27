@@ -1,0 +1,30 @@
+stand:
+  turns:
+    spine: {x: -3}
+    chest: {x: -6}
+    head: {x: -5}
+    leftUpperArm: {x: 4, z: 6}
+    rightUpperArm: {x: 4, z: -6}
+    leftLowerArm: {x: -14}
+    rightLowerArm: {x: -14}
+walk:
+  pace: 1.2
+  stride: 1.1
+  hips: {up: 0.02}
+  turns:
+    spine: {x: -4}
+    chest: {x: -7}
+    head: {x: -5}
+    leftUpperArm: {z: 10}
+    rightUpperArm: {z: -10}
+    leftLowerArm: {x: -30}
+    rightLowerArm: {x: -30}
+face: {mouth/happy: 0.6, brows/happy: 0.6}
+glances:
+  every: 3
+  viewer: 1
+  others: 3
+  around: 2
+movements:
+  every: 5
+  kinds: {bounce: 4, shift-weight: 2, breathe-deep: 1}

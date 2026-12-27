@@ -1,0 +1,63 @@
+loop: false
+seconds: 2.0
+contacts:
+  - {bone: leftFoot, starts: 0, flat: 0, rises: 2.0, ends: 2.0}
+  - {bone: rightFoot, starts: 0, flat: 0, rises: 2.0, ends: 2.0}
+poses:
+  - at: 0
+    hips: {up: -0.014}
+    turns:
+      spine: {x: 0}
+      chest: {x: 0}
+      neck: {x: 0, z: 0}
+      head: {x: 0, z: 0}
+      leftShoulder: {y: 0, z: 0}
+      rightShoulder: {y: 0, z: 0}
+      leftUpperArm: {x: -3, z: -26}
+      rightUpperArm: {x: -3, z: 26}
+      leftLowerArm: {x: -10}
+      rightLowerArm: {x: -10}
+      leftUpperLeg: {y: 6, z: 2}
+      rightUpperLeg: {y: -6, z: -2}
+  - at: 0.4
+    turns:
+      chest: {x: 2}
+      neck: {x: 3}
+      leftShoulder: {y: -9, z: 6}
+      rightShoulder: {y: 9, z: -6}
+  - at: 0.8
+    turns:
+      chest: {x: -2}
+      neck: {x: 0, z: 4}
+      head: {z: 5}
+      leftShoulder: {y: 0, z: 18}
+      rightShoulder: {y: 0, z: -18}
+      leftLowerArm: {x: -18}
+      rightLowerArm: {x: -18}
+  - at: 1.2
+    turns:
+      chest: {x: -6}
+      neck: {x: -3, z: 0}
+      head: {x: -3, z: 0}
+      leftShoulder: {y: 12, z: 6}
+      rightShoulder: {y: -12, z: -6}
+      leftUpperArm: {x: 6}
+      rightUpperArm: {x: 6}
+  - at: 1.6
+    turns:
+      chest: {x: 1}
+      leftShoulder: {y: 3, z: -4}
+      rightShoulder: {y: -3, z: 4}
+      leftUpperArm: {x: -2}
+      rightUpperArm: {x: -2}
+  - at: 2.0
+    turns:
+      chest: {x: 0}
+      neck: {x: 0, z: 0}
+      head: {x: 0, z: 0}
+      leftShoulder: {y: 0, z: 0}
+      rightShoulder: {y: 0, z: 0}
+      leftUpperArm: {x: -3}
+      rightUpperArm: {x: -3}
+      leftLowerArm: {x: -10}
+      rightLowerArm: {x: -10}

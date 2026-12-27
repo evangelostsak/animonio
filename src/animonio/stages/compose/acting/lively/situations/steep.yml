@@ -1,0 +1,36 @@
+stand:
+  hips: {up: -0.03, ahead: 0.03}
+  turns:
+    spine: {x: 9}
+    chest: {x: 5}
+    head: {x: -8}
+    leftUpperArm: {x: -8}
+    rightUpperArm: {x: -8}
+    leftLowerArm: {x: -12}
+    rightLowerArm: {x: -12}
+walk:
+  pace: 0.8
+  stride: 0.7
+  hips: {up: -0.07, ahead: 0.05}
+  turns:
+    hips: {x: 5}
+    spine: {x: 14}
+    chest: {x: 6}
+    head: {x: -10}
+    leftUpperArm: {x: -10}
+    rightUpperArm: {x: -10}
+    leftLowerArm: {x: -30}
+    rightLowerArm: {x: -30}
+    leftUpperLeg: {x: -12}
+    rightUpperLeg: {x: -12}
+    leftLowerLeg: {x: 14}
+    rightLowerLeg: {x: 14}
+face: {brows/determined: 0.6, mouth/determined: 0.4}
+glances:
+  every: 4
+  others: 1
+  around: 2
+  ground: 3
+movements:
+  every: 7
+  kinds: {catch-breath: 3, breathe-deep: 2, shift-weight: 1}

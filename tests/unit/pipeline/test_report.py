@@ -92,6 +92,22 @@ class DocumentTest(unittest.TestCase):
         passed = document(summary(verification=Outcome((), ("warned",), ())))
         self.assertIsNone(passed["withheld"])
 
+    def test_the_report_tells_what_the_characters_did_on_their_own(self) -> None:
+        told = {"intro": [{"character": "max", "does": "looks around"}]}
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "acting.json").write_text(json.dumps(told), encoding="utf-8")
+            for status, expected in (
+                ("ran", told),
+                ("skipped", told),
+                ("failed", None),
+                ("not run", None),
+            ):
+                with self.subTest(status=status):
+                    steps = (Step("validate", "ran", 0, None), Step("compose", status, 0, None))
+                    found = document(summary(work=work, steps=steps))
+                    self.assertEqual(found["acting"], expected)
+
     def test_a_delivered_render_lists_its_files(self) -> None:
         delivered = {"video": Path("out.mp4"), "poster": Path("out.png")}
         found = document(summary(delivered=delivered))

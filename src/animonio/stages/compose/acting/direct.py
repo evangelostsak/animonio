@@ -2,33 +2,48 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING
 
 from animonio.character.figure.action.files import load_action
-from animonio.character.figure.action.motion import motion
+from animonio.character.figure.action.motion import motion, varied
 from animonio.character.figure.action.plan import Order, Planner, direction
 from animonio.character.figure.action.play import Performer
+from animonio.character.figure.action.rig import rig
+from animonio.character.figure.files import read_model, read_surface
 from animonio.environment.definition import Thing
-from animonio.spec.acts import AHEAD, VIEWER, named
+from animonio.spec.acts import AHEAD, VIEWER, name_of, named
 from animonio.spec.models import Place
+from animonio.stages.compose.acting.casting import NEUTRAL
 from animonio.stages.compose.acting.gaze import Glance
+from animonio.stages.compose.acting.lively.bearing import SWAYS, WAVES, Bearing
+from animonio.stages.compose.acting.lively.files import CALM, situation
+from animonio.stages.compose.acting.lively.life import Deed, Reaction, likely, within
+from animonio.stages.compose.acting.lively.looks import looks
+from animonio.stages.compose.acting.lively.moves import ALL, idle_spans, moves
 from animonio.stages.compose.acting.space import POSITION
 from animonio.stages.compose.acting.space import VIEWER as CAMERA
 from animonio.stages.compose.inputs import ComposeError
+from animonio.stages.compose.schedule import between
 from animonio.stages.compose.tracks import moment
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from animonio.character.figure.action.motion import Motion
+    from animonio.character.figure.action.play import Plan
     from animonio.character.figure.action.rig import Rig
     from animonio.character.figure.definition import Hand
     from animonio.character.figure.files import Figure
     from animonio.character.figure.glb import Point
     from animonio.environment.definition import Environment, Spot
-    from animonio.spec.models import Act, CharacterElement, Face, Look, Scene
+    from animonio.spec.models import Act, CharacterElement, Face, Scene
+    from animonio.spec.models import Look as Aim
+    from animonio.stages.compose.acting.gaze import Target
+    from animonio.stages.compose.acting.lively.life import Life, Toward
+    from animonio.stages.compose.acting.lively.looks import Look
+    from animonio.stages.compose.acting.lively.moves import Move
     from animonio.stages.compose.acting.space import Ground, Space
     from animonio.stages.compose.schedule import Schedule
     from animonio.stages.compose.tracks import Spoken
@@ -40,6 +55,8 @@ IDLE = "idle"
 WALK = "walk"
 AWAY = "away"
 MIDDLE = 0.5
+REACTS = (0.2, 0.5)
+SEEN = 0.3
 SIDES = {"left": -90.0, "half-left": -45.0, "half-right": 45.0, "right": 90.0}
 
 
@@ -93,10 +110,25 @@ class Role:
     def hands(self) -> Mapping[str, Hand]:
         return self.figure.definition.hands
 
+    def expression(self, time: float) -> str | None:
+        """Returns the expression that an act has it show at a time since it came on screen."""
+        shown = [
+            one.act.expression
+            for one in self.begun
+            if one.act.expression is not None and one.starts - self.enters <= time
+        ]
+        return shown[-1] if shown and shown[-1] != NEUTRAL else None
+
     @cached_property
     def motions(self) -> dict[str, Motion]:
+        """The actions it plays, of which only standing and walking leave room for its manner."""
         names = {IDLE, WALK, *(one.act.action for one in self.begun if one.act.action)}
-        return {name: motion(load_action(name), self.hands) for name in sorted(names)}
+        found = {name: motion(load_action(name), self.hands) for name in sorted(names)}
+        return found | {name: replace(found[name], loose=ALL) for name in (IDLE, WALK)}
+
+    @cached_property
+    def body(self) -> Rig:
+        return rig(read_model(self.figure.model).bones, read_surface(self.figure, self.outfit))
 
 
 def begun(
@@ -141,12 +173,14 @@ class Scenery:
     space: the space that the characters share.
     scene: the scene.
     roles: the 3D characters by the number of their element.
+    life: what happens in the scene that they notice.
     around: the environment of the scene, if it has one.
     """
 
     space: Space
     scene: Scene
     roles: dict[int, Role]
+    life: Life
     around: Environment | None = None
 
     @cached_property
@@ -234,7 +268,7 @@ class Scenery:
 
         return heading
 
-    def looking(self, look: Look, enters: float, sights: Sights) -> Callable[[float, Point], Point]:
+    def looking(self, look: Aim, enters: float, sights: Sights) -> Callable[[float, Point], Point]:
         """Args:
         look: where a character looks; anything but ahead.
         enters: when the character comes on screen, in seconds of the video.
@@ -279,31 +313,133 @@ class Scenery:
             name = act.action or gait
             if name is None and act.face is None:
                 continue
+            starts = one.starts - role.enters
+            played = None if name is None else role.motions[name]
             found.append(
                 Order(
-                    one.starts - role.enters,
-                    None if name is None else role.motions[name],
+                    starts,
+                    self.walk(number, starts) if name == WALK else played,
                     None if act.go is None else next(stops)[1],
                     None if act.face is None else self.facing(act.face, one.starts),
                 )
             )
         return found
 
-    def performer(self, number: int, rig: Rig) -> Performer:
-        """Args:
-        number: the number of the element of a 3D character.
-        rig: the body of the character.
-        """
+    def label(self, number: int) -> str:
+        """Returns what a 3D character is called, with its number where others share the name."""
+        element = self.roles[number].element
+        name = name_of(element) or element.character
+        shared = len(named(self.scene)[name]) > 1
+        return f"{name} (elements[{number}])" if shared else name
+
+    @cached_property
+    def bearings(self) -> dict[int, Bearing]:
+        """How each 3D character holds itself in the situations of the scene."""
+        found = {}
+        for number, role in self.roles.items():
+            changes = [
+                (starts - role.enters, situation(*setting.holds))
+                for starts, setting in self.life.settings
+                if not setting.who or number in {self.names[name] for name in setting.who}
+            ]
+            chance = self.life.chance(number, "swaying")
+            phases = [math.tau * chance.random() for _ in range(SWAYS * len(WAVES))]
+            first = (-math.inf, situation(CALM))
+            found[number] = Bearing([first, *changes], role.element.lively, phases)
+        return found
+
+    def walk(self, number: int, starts: float) -> Motion:
+        """Returns the walk of a character that sets off at a time since it came on screen."""
+        walk, gait = self.roles[number].motions[WALK], self.bearings[number].at(starts).walk
+        paced = varied(walk, gait.pace, 1)
+        return replace(paced, speed=paced.speed * gait.stride)
+
+    def reactions(self, number: int) -> list[Reaction]:
+        """Returns what a character reacts to in the order of time: the sound effects, and the
+        actions that the others are asked to play."""
+        own, chance = self.roles[number], self.life.chance(number, "reactions")
+        noticed: list[tuple[float, float, bool, int | Point, str]] = [
+            (sound.starts, sound.gain, True, sound.place, f"sound {sound.asset}")
+            for sound in self.life.sounds
+        ]
+        noticed += [
+            (one.starts, SEEN, False, other, f"{self.label(other)} plays {one.act.action}")
+            for other, role in self.roles.items()
+            for one in role.begun
+            if other != number
+            and one.act.action is not None
+            and one.act.go is None
+            and one.starts > role.enters
+        ]
+        found = []
+        for starts, strength, heard, toward, because in noticed:
+            time = starts - own.enters + between(chance, REACTS)
+            wanted = likely(chance, own.element.lively)
+            if wanted and within(time, own.leaves - own.enters):
+                startle = self.bearings[number].at(time).startle if heard else 1
+                found.append(Reaction(time, strength * startle, heard, toward, because))
+        return sorted(found, key=lambda reaction: reaction.starts)
+
+    @cached_property
+    def performances(self) -> dict[int, tuple[Performer, list[Move]]]:
+        """What each 3D character does, and the small movements in it that it makes on its own."""
+        found = {}
+        for number, role in self.roles.items():
+            asked, bearing = self.orders(number), self.bearings[number]
+            spans = idle_spans(self.planned(number, asked), role.motions[IDLE])
+            chance = self.life.chance(number, "moves")
+            own = moves(role, bearing, spans, self.reactions(number), chance)
+            orders = [*asked, *(Order(one.deed.starts, one.motion, None, None) for one in own)]
+            plan = self.planned(number, sorted(orders, key=lambda order: order.starts))
+            found[number] = (Performer(role.body, plan, bearing), own)
+        return found
+
+    def planned(self, number: int, orders: list[Order]) -> Plan:
         role = self.roles[number]
         idle = role.motions[IDLE]
         since = idle.length * role.timing.phase / math.tau
         _, place = self.routes[number][0]
-        planner = Planner(rig, idle, since, place, self.frontal)
-        return Performer(rig, planner.plan(self.orders(number), role.leaves - role.enters))
+        planner = Planner(role.body, idle, since, place, self.frontal)
+        return planner.plan(orders, role.leaves - role.enters)
+
+    def performer(self, number: int) -> Performer:
+        performer, _ = self.performances[number]
+        return performer
+
+    @cached_property
+    def looks(self) -> dict[int, list[Look]]:
+        """Where each 3D character looks on its own."""
+        plans = {number: performer.plan for number, (performer, _) in self.performances.items()}
+        return {number: looks(self, number, plans) for number in self.roles}
+
+    def deeds(self, number: int) -> list[Deed]:
+        """Returns everything that a character does on its own, in the order of time."""
+        role, (_, own) = self.roles[number], self.performances[number]
+        surprises = [
+            Deed(one.starts, one.lasts, "looks surprised", one.because)
+            for one in self.reactions(number)
+            if role.expression(one.starts) is None
+        ]
+        seen = (look.deed for look in self.looks[number])
+        found = [*(move.deed for move in own), *seen, *surprises]
+        return sorted(found, key=lambda deed: deed.starts)
+
+    def sighted(self, toward: Toward, enters: float, sights: Sights) -> Target:
+        """Args:
+        toward: where a character looks on its own.
+        enters: when it comes on screen, in seconds of the video.
+        sights: where the heads of the characters and the camera are.
+        """
+        if isinstance(toward, str):
+            return self.looking(toward, enters, sights)
+        if isinstance(toward, int):
+            return lambda time, _: sights.heads[toward](enters + time)
+        x, up, z = toward
+        return lambda _, own: (x, own[1] + up, z)
 
     def glances(self, number: int, sights: Sights) -> list[Glance]:
         role = self.roles[number]
-        return [
+        found = [
             Glance(
                 one.starts - role.enters,
                 None if one.act.look == AHEAD else self.looking(one.act.look, role.enters, sights),
@@ -311,3 +447,7 @@ class Scenery:
             for one in role.begun
             if one.act.look is not None
         ]
+        for look in self.looks[number]:
+            target = self.sighted(look.toward, role.enters, sights)
+            found += [Glance(look.deed.starts, target), Glance(look.deed.ends, None)]
+        return sorted(found, key=lambda glance: glance.starts)

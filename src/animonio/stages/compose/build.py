@@ -23,7 +23,9 @@ from animonio.stages.compose.acting import footsteps, surround
 from animonio.stages.compose.acting.camera import Filmed
 from animonio.stages.compose.acting.casting import PUPPET, cast
 from animonio.stages.compose.acting.direct import Role, Scenery, begun
-from animonio.stages.compose.acting.rehearse import settled
+from animonio.stages.compose.acting.lively import told
+from animonio.stages.compose.acting.lively.life import life
+from animonio.stages.compose.acting.rehearse import sceneries, settled
 from animonio.stages.compose.acting.space import Space
 from animonio.stages.compose.acting.stage import filmed_stage, play, stage
 from animonio.stages.compose.clips import SUFFIX, Cut, extract
@@ -228,15 +230,16 @@ def stage_part(context: Context, scene: Scene, timed: SceneTime, roles: dict[int
     video = context.video
     node, published = f"stage-{scene.id}", f"stages/{scene.id}.json"
     space = Space(video.width / video.height)
+    lived = life(context.project.seed, scene, timed, video.fps)
     files = {figure.published(role.figure): role.figure.model for role in roles.values()}
     if scene.environment is None:
-        data = stage(Scenery(space, scene, roles), video.width, video.height)
+        data = stage(Scenery(space, scene, roles, lived), video.width, video.height)
     else:
         world = context.worlds[scene.environment]
         clips = {
             name: context.clips[surround.clip_key(scene.environment, name)] for name in world.clips
         }
-        scenery = Scenery(space, scene, roles, world.definition)
+        scenery = Scenery(space, scene, roles, lived, world.definition)
         cast = {number: play(scenery, number) for number in roles}
         burnt_in = context.project.captions.burn_in
         filmed = Filmed(scenery, cast, timed, video.fps, burnt_in, world)
@@ -554,7 +557,7 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
     source: the directory of the project file, which asset paths start from.
     stores: the directories that hold the frozen characters and environments.
     work: the work directory that holds the timeline, the cues, and the words, and receives the
-        composition and the times of the footsteps.
+        composition, the times of the footsteps, and what the 3D characters do on their own.
     tools: runs FFmpeg and ffprobe, only for a project that shows clips.
 
     Returns where the composition is, with its length and frame rate.
@@ -580,5 +583,7 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
         clips = {cut.name: extract(tools, cut, Path(staged) / cut.name) for cut in cuts}
         context = Context(project, source, work, video, flat, figures, clips, worlds)
         composed = publish(context, laid)
-    footsteps.write(project, laid, actors, worlds, work)
+    directed = sceneries(project, laid, actors, worlds)
+    footsteps.write(directed, work)
+    told.write(directed, work)
     return composed

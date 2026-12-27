@@ -417,6 +417,14 @@ class CharacterElement(Placement):
     acts: Annotated[
         list[Act], Field(description="What a 3D character does during the scene, in any order.")
     ] = []
+    lively: Annotated[
+        Fraction,
+        Field(
+            description=(
+                "How much a 3D character does on its own besides its acts, from 0 for nothing to 1."
+            )
+        ),
+    ] = 1.0
     pose: Annotated[
         Id | None, Field(description="Pose the character starts in; null means its default pose.")
     ] = None
@@ -589,6 +597,25 @@ class Sound(Strict):
     ] = 0.5
 
 
+class Setting(Strict):
+    line: Annotated[
+        Id | None,
+        Field(description="Scene line from whose start it counts; null means the scene start."),
+    ] = None
+    after: Annotated[Seconds, Field(description="Seconds from there until it starts.")] = 0.0
+    holds: Annotated[
+        list[Id],
+        Field(
+            min_length=1,
+            description="Situations that hold together from then on, such as cold and dark.",
+        ),
+    ]
+    who: Annotated[
+        list[Id],
+        Field(description="Names of the 3D characters that it is for; empty means all of them."),
+    ] = []
+
+
 class Scene(Strict):
     id: Annotated[Id, Field(description="Scene id, unique in the project.")]
     environment: Annotated[
@@ -616,6 +643,10 @@ class Scene(Strict):
         Clip | None,
         Field(description="Clip behind the scene; set it, background, or environment, only one."),
     ] = None
+    situations: Annotated[
+        list[Setting],
+        Field(description="Situations that the 3D characters are in, in any order; calm at first."),
+    ] = []
     min_duration: Annotated[
         Seconds,
         Field(description="Shortest scene length in seconds; above 0 for a scene without lines."),
@@ -671,7 +702,10 @@ class Project(Strict):
     loudness: Annotated[Loudness, Field(description="Loudness targets of the final mix.")] = (
         Loudness()
     )
-    seed: Annotated[int, Field(ge=0, description="Seed of the blink and breathing schedules.")] = 0
+    seed: Annotated[
+        int,
+        Field(ge=0, description="Seed of blinks, breaths, and what 3D characters do on their own."),
+    ] = 0
     voices: Annotated[
         dict[Id, Voice], Field(description="Voices by id, for lines and characters.")
     ] = {}

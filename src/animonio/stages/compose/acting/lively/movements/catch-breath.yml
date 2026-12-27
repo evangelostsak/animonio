@@ -1,0 +1,84 @@
+loop: false
+seconds: 4.0
+contacts:
+  - {bone: leftFoot, starts: 0, flat: 0, rises: 4.0, ends: 4.0}
+  - {bone: rightFoot, starts: 0, flat: 0, rises: 4.0, ends: 4.0}
+poses:
+  - at: 0
+    hips: {up: -0.014, ahead: 0}
+    turns:
+      hips: {x: 0}
+      spine: {x: 0}
+      chest: {x: 0}
+      neck: {x: 0}
+      head: {x: 0}
+      leftShoulder: {z: 0}
+      rightShoulder: {z: 0}
+      leftUpperArm: {x: -3, y: 0, z: -26}
+      rightUpperArm: {x: -3, y: 0, z: 26}
+      leftLowerArm: {x: -10, z: 0}
+      rightLowerArm: {x: -10, z: 0}
+      leftUpperLeg: {y: 6, z: 2}
+      rightUpperLeg: {y: -6, z: -2}
+  - at: 0.7
+    hips: {up: -0.12, ahead: -0.1}
+    turns:
+      hips: {x: 18}
+      spine: {x: 20}
+      chest: {x: 8}
+      neck: {x: -4}
+      head: {x: -8}
+      leftUpperArm: {x: -48, y: -10, z: -28}
+      rightUpperArm: {x: -48, y: 10, z: 28}
+      leftLowerArm: {x: -8, z: -6}
+      rightLowerArm: {x: -8, z: 6}
+  - at: 1.2
+    hips: {up: -0.1, ahead: -0.1}
+    turns:
+      spine: {x: 17}
+      chest: {x: 2}
+      neck: {x: -4}
+      leftShoulder: {z: 8}
+      rightShoulder: {z: -8}
+  - at: 1.7
+    hips: {up: -0.12, ahead: -0.1}
+    turns:
+      spine: {x: 20}
+      chest: {x: 8}
+      neck: {x: 0}
+      leftShoulder: {z: 0}
+      rightShoulder: {z: 0}
+  - at: 2.2
+    hips: {up: -0.1, ahead: -0.1}
+    turns:
+      spine: {x: 17}
+      chest: {x: 2}
+      neck: {x: -4}
+      leftShoulder: {z: 8}
+      rightShoulder: {z: -8}
+  - at: 2.8
+    hips: {up: -0.12, ahead: -0.1}
+    turns:
+      hips: {x: 18}
+      spine: {x: 20}
+      chest: {x: 8}
+      neck: {x: 0}
+      head: {x: -4}
+      leftShoulder: {z: 0}
+      rightShoulder: {z: 0}
+      leftUpperArm: {x: -48, y: -10, z: -28}
+      rightUpperArm: {x: -48, y: 10, z: 28}
+      leftLowerArm: {x: -8, z: -6}
+      rightLowerArm: {x: -8, z: 6}
+  - at: 4.0
+    hips: {up: -0.014, ahead: 0}
+    turns:
+      hips: {x: 0}
+      spine: {x: 0}
+      chest: {x: 0}
+      neck: {x: 0}
+      head: {x: 0}
+      leftUpperArm: {x: -3, y: 0, z: -26}
+      rightUpperArm: {x: -3, y: 0, z: 26}
+      leftLowerArm: {x: -10, z: 0}
+      rightLowerArm: {x: -10, z: 0}

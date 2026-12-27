@@ -145,7 +145,7 @@ class OrderTest(StagesTest):
                 "align": [work / "words.json"],
                 "lip-sync": [work / "cues"],
                 "timeline": [work / "timeline.json"],
-                "compose": [work / "composition", work / "steps.json"],
+                "compose": [work / "composition", work / "steps.json", work / "acting.json"],
                 "mix": [work / "mix.wav", work / "stems/voice.wav", work / "stems/music.wav"],
                 "render": [work / "video.mp4"],
                 "mux": [
@@ -228,9 +228,9 @@ class InputsTest(StagesTest):
         self.assertEqual(self.stage("timeline").inputs(tempo), {**expected, "bpm": 120})
         self.assertEqual(self.stage("timeline").inputs(self.job(music=None)), expected)
 
-    def test_compose_keys_on_what_the_frames_draw_without_the_music(self) -> None:
+    def test_compose_keys_on_what_the_frames_draw_and_the_sounds_that_characters_hear(self) -> None:
         job = self.job()
-        expected = {
+        expected: dict[str, Any] = {
             "timeline": self.digest("timeline.json"),
             "cues": tree(self.studio.work / "cues"),
             "words": self.digest("words.json"),
@@ -241,7 +241,7 @@ class InputsTest(StagesTest):
                 {
                     name: value
                     for name, value in scene.model_dump(mode="json").items()
-                    if name not in {"ambience", "footsteps", "sounds"}
+                    if name not in {"ambience", "footsteps"}
                 }
                 for scene in job.project.scenes
             ],
@@ -256,7 +256,12 @@ class InputsTest(StagesTest):
             "ffmpeg": None,
         }
         self.assertEqual(self.stage("compose").inputs(job), expected)
-        self.assertEqual(self.stage("compose").inputs(self.sounding()), expected)
+        intro, outro = expected["scenes"]
+        bark = {"asset": "bark", "line": None, "after": 0.5, "gain": 0.5}
+        self.assertEqual(
+            self.stage("compose").inputs(self.sounding()),
+            {**expected, "scenes": [intro, {**outro, "sounds": [bark]}]},
+        )
         unburnt = self.job(captions={"burn_in": False})
         self.assertIsNone(self.stage("compose").inputs(unburnt)["words"])
 

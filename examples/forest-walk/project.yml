@@ -15,6 +15,9 @@ scenes:
   - id: arrive
     environment: forest@v1
     min_duration: 6
+    situations:
+      - {holds: [tired], who: [plain]}
+      - {holds: [joyful], who: [winter]}
     ambience: {asset: birds}
     footsteps: {asset: leaves}
     camera:
@@ -25,13 +28,13 @@ scenes:
         character: plain
         place: gate
         acts:
-          - {go: clearing, face: right, look: winter}
+          - {go: clearing, face: right}
           - {line: arrive-2, look: winter, expression: happy}
       - type: character
         character: winter
         place: bend
         acts:
-          - {face: left, look: plain}
+          - {face: left}
           - {after: 1, action: wave, hands: {right: open}}
           - {line: arrive-2, go: {across: 0.75, depth: 0.4}, face: left}
       - {type: text, text: "The forest path", x: 0.2, y: 0.1}
@@ -40,6 +43,10 @@ scenes:
       - {id: arrive-2, speaker: winter, text: "Wait until you see the old tree.", hold: 0.6}
   - id: look
     environment: forest@v1
+    situations:
+      - {holds: [tired], who: [plain]}
+      - {holds: [joyful], who: [winter]}
+      - {line: look-2, holds: [joyful]}
     ambience: {asset: birds}
     sounds:
       - {line: look-2, after: 1.2, asset: wonder, gain: 0.3}

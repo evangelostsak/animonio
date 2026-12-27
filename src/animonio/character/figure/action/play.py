@@ -12,6 +12,7 @@ from animonio.character.figure.contract import BONES, SIDES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from typing import Protocol
 
     from animonio.character.figure.action.motion import Motion, Touch
     from animonio.character.figure.action.rig import Rig
@@ -19,6 +20,12 @@ if TYPE_CHECKING:
 
     type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
     type Values = tuple[float, ...]
+
+    class Manner(Protocol):
+        def __call__(self, time: float, *, walks: bool) -> Stance:
+            """Returns how far the hips are moved, in leg lengths, and how far bones turn, besides
+            what an action does at a time of the scene."""
+
 
 ANKLE = 12
 
@@ -186,6 +193,16 @@ def mixed(first: Stance, second: Stance, part: float) -> Stance:
     return Stance(first.hips + part * (second.hips - first.hips), turns)
 
 
+def further(bone: str, turn: Turn, more: Turn) -> Turn:
+    """Returns the turn of a bone and what comes on top of it, within the limits of the bone."""
+    limits = BONES[bone]
+    x, y, z, twist = (
+        min(high, max(low, turn[place] + more[place]))
+        for place, (low, high) in enumerate((limits.x, limits.y, limits.z, limits.twist))
+    )
+    return x, y, z, twist
+
+
 def posed(rig: Rig, stance: Stance, feet: Mapping[str, Foot]) -> Posed:
     """Args:
     rig: the body of the character.
@@ -210,15 +227,25 @@ class Performer:
     """Args:
     rig: the body of the character.
     plan: what it does.
+    manner: how it holds itself besides its actions; None plays them as they are.
     """
 
     rig: Rig
     plan: Plan
+    manner: Manner | None = None
 
     def bent(self, cue: Cue, time: float) -> Stance:
         motion, moment = cue.motion, cue.moment(time)
         turns = {bone: motion.turn(bone, moment) for bone in BONES}
         place = self.rig.hips + self.rig.leg_length * np.array(motion.shift(moment))
+        if self.manner is not None and motion.loose:
+            more = self.manner(time, walks=motion.speed > 0)
+            place = place + self.rig.leg_length * more.hips
+            turns |= {
+                bone: further(bone, turns[bone], turn)
+                for bone, turn in more.turns.items()
+                if bone in motion.loose
+            }
         touch = current(motion.touches.get(HIPS, ()), moment)
         if touch is not None:
             place[1] += (1 - lifted(touch, moment)) * (self.rig.seat_height(turns) - place[1])

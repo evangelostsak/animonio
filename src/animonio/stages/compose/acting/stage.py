@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from animonio.character.figure.action.play import smooth
-from animonio.character.figure.action.rig import rig
 from animonio.character.figure.contract import RELAXED
 from animonio.character.figure.definition import bent
-from animonio.character.figure.files import read_model, read_surface
+from animonio.character.figure.files import read_model
 from animonio.stages.compose.acting.camera import check, path
 from animonio.stages.compose.acting.direct import Sights
-from animonio.stages.compose.acting.face import Mood, faces
+from animonio.stages.compose.acting.face import Mood, blended, faces
 from animonio.stages.compose.acting.gaze import carried, gaze
+from animonio.stages.compose.acting.lively.life import surprised
 from animonio.stages.compose.acting.space import VIEW
 from animonio.stages.compose.figure import published
 from animonio.stages.compose.inputs import ComposeError
@@ -73,7 +73,7 @@ def play(scenery: Scenery, number: int) -> Played:
     role = scenery.roles[number]
     model = read_model(role.figure.model)
     bones = model.bones
-    performer = scenery.performer(number, rig(bones, read_surface(role.figure, role.outfit)))
+    performer = scenery.performer(number)
     start, end = role.window
     shown = tuple(performer.at(frame / role.fps) for frame in range(end - start))
     heads = tuple(carried(bones, one) for one in shown)
@@ -146,10 +146,13 @@ def member(
         for one in role.begun
         if one.act.expression is not None
     ]
-    shapes = faces(moods, role.lines, role.timing, role.window, role.fps)
+    bearing, reactions = scenery.bearings[number], scenery.reactions(number)
+    times = [index / role.fps for index in range(len(played.shown))]
+    felt = [blended(moods, surprised(bearing.face(time), reactions, time), time) for time in times]
+    shapes = faces(felt, role.lines, role.timing, start, role.fps)
     turns: dict[str, list[tuple[int, list[float]]]] = {}
     for index, shown in enumerate(played.shown):
-        time = index / role.fps
+        time = times[index]
         look = gaze(played.heads[index], shown, played.aims, glances, time)
         shapes[index] |= look.eyes
         for bone, turn in held(role, shown.posed.turns | look.turns, time).items():
