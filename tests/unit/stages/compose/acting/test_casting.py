@@ -1,18 +1,24 @@
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
+import yaml
+
+from animonio.character.figure.contract import FOUR_LEGGED, SKELETONS, TWO_LEGGED
 from animonio.character.figure.files import Figure
 from animonio.character.freeze import freeze
 from animonio.character.load import Character
 from animonio.character.load import load as load_character
 from animonio.spec.models import Project
-from animonio.stages.compose.acting.casting import cast, problems, unfrozen
+from animonio.stages.compose.acting.casting import cast, owned, problems, unfrozen
+from animonio.stages.compose.acting.lively.files import Library
+from tests.repository import ROOT
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.generation.puppet.puppets import write_puppet
 from tests.unit.pipeline.documents import minimal
-from tests.unit.stages.compose.acting.roles import DUMMY, character
+from tests.unit.stages.compose.acting.lively.roles import DOG, DUMMY, LIBRARY, character
 from tests.unit.stages.compose.studio import write_dummy
 
 ACTIONS = "celebrate, idle, jump, point, run, sit, walk, wave"
@@ -35,13 +41,14 @@ class CastingTest(unittest.TestCase):
             "doll": DUMMY,
             "max": load_character(cls.store, "max"),
             "ada": load_character(cls.store, "ada"),
+            "rex": DOG,
         }
 
     def project(self, *elements: dict[str, Any], **characters: dict[str, Any]) -> Project:
         document = minimal()
         document["characters"] = {
             name: {"ref": f"{name}@v1", "voice": "narrator"} | characters.get(name, {})
-            for name in ("doll", "max", "ada")
+            for name in ("doll", "max", "ada", *(["rex"] if "rex" in str(elements) else []))
         }
         document["scenes"][0]["elements"] = list(elements)
         return Project.model_validate(document)
@@ -50,7 +57,7 @@ class CastingTest(unittest.TestCase):
         project = self.project(*elements, **characters)
         shown = {element["character"] for element in elements if "character" in element}
         actors = {name: actor for name, actor in self.actors.items() if name in shown}
-        return [str(problem) for problem in problems(project, actors)]
+        return [str(problem) for problem in problems(project, actors, LIBRARY)]
 
 
 class StoreTest(CastingTest):
@@ -127,7 +134,7 @@ class FigureTest(CastingTest):
                 "scenes[0].elements[1].acts[1].go: is required with run",
                 (
                     "scenes[0].elements[1].acts[2].action: 'sit' goes nowhere, "
-                    "expected one of: run, walk"
+                    "expected an action with a speed, such as walk"
                 ),
             ],
         )
@@ -162,9 +169,246 @@ class FigureTest(CastingTest):
         project = self.project(character(character="doll"), doll=wrong, max=wrong)
         actors = {"max": self.actors["max"], "doll": self.actors["doll"]}
         self.assertEqual(
-            [str(problem).partition(":")[0] for problem in problems(project, actors)],
+            [str(problem).partition(":")[0] for problem in problems(project, actors, LIBRARY)],
             ["characters.max.outfit", "characters.doll.outfit"],
         )
+
+
+class CompanionTest(CastingTest):
+    AT = "scenes[0].elements[0].acts"
+
+    def rex(self, *acts: dict[str, Any], **fields: object) -> list[str]:
+        shown = (character(*acts, character="rex", **fields), character(character="doll", id="ann"))
+        return self.found(*shown, character(character="max", id="flat"))
+
+    def test_a_companion_does_everything_it_can(self) -> None:
+        acts: list[dict[str, Any]] = [
+            {"action": "trot", "go": {"x": 1}},
+            {"action": "give-paw", "expression": "panting", "sound": "bark"},
+            {"follow": {"who": "ann", "distance": 1}},
+            {"sound": "whine", "look": "ann"},
+        ]
+        self.assertEqual(self.rex(*acts, across=2), [])
+
+    def test_an_action_is_made_for_one_kind_of_character(self) -> None:
+        listed = ", ".join(sorted(LIBRARY.actions.files[FOUR_LEGGED]))
+        self.assertEqual(
+            self.rex({"action": "wave"}, {"action": "dance"}, {"action": "trot"}),
+            [
+                (
+                    f"{self.AT}[0].action: 'wave' is made for a two-legged character, "
+                    "and rex@v1 is four-legged"
+                ),
+                f"{self.AT}[1].action: unknown action 'dance', expected one of: {listed}",
+                f"{self.AT}[2].go: is required with trot",
+            ],
+        )
+        self.assertEqual(
+            self.found(character({"action": "bark"}, character="doll")),
+            [
+                (
+                    f"{self.AT}[0].action: 'bark' is made for a four-legged character, "
+                    "and doll@v1 is two-legged"
+                )
+            ],
+        )
+        self.assertEqual(
+            self.rex({"action": "dig", "go": {"x": 1}}),
+            [
+                (
+                    f"{self.AT}[0].action: 'dig' goes nowhere, "
+                    "expected an action with a speed, such as walk"
+                )
+            ],
+        )
+
+    def test_a_companion_has_no_hands_and_makes_only_its_own_sounds(self) -> None:
+        self.assertEqual(
+            self.rex({"hands": {"left": "open"}}, {"sound": "meow"}),
+            [
+                f"{self.AT}[0].hands: rex@v1 is four-legged, which has no hands",
+                f"{self.AT}[1].sound: unknown sound 'meow', expected one of: bark, howl, whine",
+            ],
+        )
+
+    def test_only_a_companion_follows_and_only_a_3d_character_leads(self) -> None:
+        follow = {"follow": {"who": "ann", "distance": 1}}
+        self.assertEqual(
+            self.found(character(follow, character="doll"), character(character="doll", id="ann")),
+            [
+                (
+                    f"{self.AT}[0].follow: doll@v1 is two-legged, "
+                    "and only a four-legged character follows somebody"
+                )
+            ],
+        )
+        self.assertEqual(
+            self.rex(follow, {"follow": {"who": "flat", "distance": 1}}),
+            [f"{self.AT}[1].follow.who: 'flat' is not a 3D character"],
+        )
+
+
+class SituationTest(CastingTest):
+    def situated(self, *settings: dict[str, Any]) -> list[str]:
+        shown = ({"type": "text", "text": "Hi", "id": "sign"}, character(character="max"))
+        document = self.project(*shown, character(character="doll")).model_dump()
+        document["scenes"][0]["situations"] = list(settings)
+        actors = {name: self.actors[name] for name in ("doll", "max")}
+        return [str(one) for one in problems(Project.model_validate(document), actors, LIBRARY)]
+
+    def test_a_scene_names_situations_and_who_is_in_them(self) -> None:
+        self.assertEqual(
+            self.situated({"holds": ["cold", "dark"]}, {"holds": ["steep"], "who": ["doll"]}), []
+        )
+
+    def test_unknown_situations_and_whoever_cannot_be_in_one_are_named(self) -> None:
+        known = "calm, cold, dark, joyful, steep, tired, unwell"
+        self.assertEqual(
+            self.situated(
+                {"holds": ["cold"], "who": ["doll", "sign", "max"]}, {"holds": ["calm", "bored"]}
+            ),
+            [
+                (
+                    "scenes[0].situations[1].holds[1]: unknown situation 'bored', "
+                    f"expected one of: {known}"
+                ),
+                "scenes[0].situations[0].who[1]: 'sign' is not a 3D character",
+                "scenes[0].situations[0].who[2]: 'max' is not a 3D character",
+            ],
+        )
+        self.assertEqual(
+            [
+                problem.partition(":")[0]
+                for problem in self.situated({"holds": ["bored", "lost"]}, {"holds": ["shy"]})
+            ],
+            [
+                "scenes[0].situations[0].holds[0]",
+                "scenes[0].situations[0].holds[1]",
+                "scenes[0].situations[1].holds[0]",
+            ],
+        )
+
+
+class OwnedTest(CastingTest):
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        for kind in SKELETONS:
+            for name in ("shy", "bold"):
+                self.write("situations", kind, name, LIBRARY.situations.files[kind]["cold"])
+            for name in ("skip", "hop"):
+                self.write("actions", kind, name, LIBRARY.actions.files[kind]["walk"])
+        self.library = Library(self.directory)
+
+    def write(self, folder: str, kind: str, name: str, source: Path) -> None:
+        path = self.directory / folder / kind / f"{name}.yml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, path)
+
+    def shown(
+        self, *elements: dict[str, Any], situations: tuple[dict[str, Any], ...] = ()
+    ) -> list[str]:
+        document = self.project(*elements).model_dump()
+        document["scenes"][0]["situations"] = list(situations)
+        project = Project.model_validate(document)
+        actors = {name: self.actors[name] for name in project.characters}
+        self.assertEqual(problems(project, actors, self.library), [])
+        return [
+            str(path.relative_to(self.directory).with_suffix(""))
+            for path in owned(project, actors, self.library)
+        ]
+
+    def test_an_own_action_is_named_like_one_of_the_library(self) -> None:
+        skip = {"action": "skip", "go": {"x": 1}}
+        doll, rex = character(skip, character="doll"), character(skip, character="rex")
+        still = character({"look": "viewer"}, {"action": "wave"}, character="doll")
+        self.assertEqual(self.shown(doll), ["actions/two-legged/skip"])
+        self.assertEqual(self.shown(rex), ["actions/four-legged/skip"])
+        self.assertEqual(
+            self.shown(doll, still, rex, character(character="max")),
+            ["actions/four-legged/skip", "actions/two-legged/skip"],
+        )
+        self.assertEqual(self.shown(still), [])
+
+    def test_the_own_actions_of_every_scene_count(self) -> None:
+        document = self.project().model_dump()
+        (scene,) = document["scenes"]
+        document["scenes"] = [
+            scene
+            | {
+                "id": action,
+                "lines": [line | {"id": f"{action}-{line['id']}"} for line in scene["lines"]],
+                "elements": [character({"action": action, "go": {"x": 1}}, character="doll")],
+            }
+            for action in ("skip", "hop")
+        ]
+        found = owned(Project.model_validate(document), self.actors, self.library)
+        self.assertEqual([path.stem for path in found], ["hop", "skip"])
+
+    def test_a_slow_own_action_goes_somewhere_too(self) -> None:
+        path = self.directory / "actions" / TWO_LEGGED / "creep.yml"
+        walk = yaml.safe_load(LIBRARY.actions.files[TWO_LEGGED]["walk"].read_text("utf-8"))
+        path.write_text(yaml.safe_dump(walk | {"speed": 0.5}), encoding="utf-8")
+        creep = character({"action": "creep", "go": {"x": 1}}, character="doll")
+        self.assertEqual(self.shown(creep), ["actions/two-legged/creep"])
+
+    def test_an_own_situation_counts_for_the_legs_of_everybody_in_it(self) -> None:
+        both = (character(character="doll", id="ann"), character(character="rex", id="pet"))
+        for who, legs in (
+            (["ann"], [TWO_LEGGED]),
+            (["pet"], [FOUR_LEGGED]),
+            ([], [FOUR_LEGGED, TWO_LEGGED]),
+        ):
+            with self.subTest(who=who):
+                self.assertEqual(
+                    self.shown(*both, situations=({"holds": ["shy"], "who": who},)),
+                    [f"situations/{kind}/shy" for kind in legs],
+                )
+        self.assertEqual(self.shown(*both, situations=({"holds": ["cold"]},)), [])
+
+    def test_the_situation_of_whoever_is_followed_counts_for_the_companion(self) -> None:
+        follow = {"follow": {"who": "ann", "distance": 1}}
+        shown = (
+            character(character="doll", id="ann"),
+            character(character="doll", id="ben"),
+            character(follow, character="rex", id="pet"),
+        )
+        self.assertEqual(
+            self.shown(
+                *shown,
+                situations=(
+                    {"holds": ["shy"], "who": ["ann"]},
+                    {"holds": ["bold"], "who": ["ben"]},
+                ),
+            ),
+            [
+                "situations/two-legged/bold",
+                "situations/four-legged/shy",
+                "situations/two-legged/shy",
+            ],
+        )
+
+    def test_a_situation_needs_a_file_for_the_legs_of_everybody_in_it(self) -> None:
+        shown = (character(character="doll", id="ann"), character(character="rex", id="pet"))
+        document = self.project(*shown).model_dump()
+        for who, missing in ((["ann"], False), (["ann", "pet"], True), ([], True)):
+            with self.subTest(who=who):
+                document["scenes"][0]["situations"] = [{"holds": ["cold", "proud"], "who": who}]
+                found = problems(
+                    Project.model_validate(document), self.actors, Library(ROOT / "examples")
+                )
+                self.assertEqual(
+                    [str(one) for one in found],
+                    [
+                        (
+                            "scenes[0].situations[0].holds[1]: 'proud' has no file for a "
+                            "four-legged character such as 'pet': write one, or name in who "
+                            "everybody that it is for"
+                        )
+                    ]
+                    * missing,
+                )
 
 
 class FlatTest(CastingTest):
@@ -192,7 +436,7 @@ class FlatTest(CastingTest):
                 )
         self.assertEqual(len(self.found(character(character="max", x=-0.1))), 1)
         only = "max@v1 is a recipe character, and only a 3D character has"
-        for field, value in (("across", 0), ("place", "gate")):
+        for field, value in (("across", 0), ("place", "gate"), ("lively", 0.5)):
             with self.subTest(field=field):
                 self.assertEqual(
                     self.found(character(character="max", **{field: value})),
