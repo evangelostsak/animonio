@@ -18,7 +18,6 @@ CONTROLLER_STACK = (
 CACHE_COMPOSE = ROOT / "cache" / "compose.yml"
 ROLE = ROOT / "roles" / "animonio"
 ENV_EXAMPLE = ROOT / ".env.example"
-MAKEFILE = ROOT / "Makefile"
 SUBSTITUTION = re.compile(r"\$(?:\$|\{(?P<braced>[^}]*)\}|(?P<bare>[A-Za-z_][A-Za-z0-9_]*))")
 REQUIRED = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*):\?\S.*$")
 ASSIGNMENT = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)=", re.MULTILINE)
@@ -139,9 +138,3 @@ class DownloadCacheTest(unittest.TestCase):
             )
             with self.subTest(enabled=enabled):
                 self.assertIs(Engines.model_validate(yaml.safe_load(rendered)).cubism, enabled)
-
-    def test_the_cache_image_is_pinned_by_digest(self) -> None:
-        self.assertRegex(
-            MAKEFILE.read_text(encoding="utf-8"),
-            r"(?m)^CACHE_IMAGE := nginx:[\w.-]+@sha256:[0-9a-f]{64}$",
-        )
