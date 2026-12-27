@@ -14,7 +14,9 @@ from animonio.character.load import document
 from animonio.spec.problems import Problem
 
 if TYPE_CHECKING:
-    from animonio.character.figure.action.definition import Pose
+    from collections.abc import Mapping
+
+    from animonio.character.figure.action.definition import Angles, Pose
 
 LIBRARY = Path(__file__).parent / "library"
 SUFFIX = ".yml"
@@ -31,7 +33,12 @@ def pose_problems(where: str, pose: Pose) -> list[Problem]:
         for side, shape in pose.hands.items()
         if shape not in HAND_SHAPES
     ]
-    for name, angles in pose.turns.items():
+    return problems + turn_problems(where, pose.turns)
+
+
+def turn_problems(where: str, turns: Mapping[str, Angles]) -> list[Problem]:
+    problems = []
+    for name, angles in turns.items():
         if name not in BONES:
             problems.append(Problem(f"{where}.turns.{name}", "unknown bone"))
             continue
