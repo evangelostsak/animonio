@@ -34,12 +34,12 @@ class DockerRoleTest(unittest.TestCase):
         cls.deployment = Deployment(cls.addClassCleanup)
         public_key = cls.deployment.public_key
         cls.servers = [
-            start_server(host, f"{image}@sha256:{digest}", public_key, cls.addClassCleanup)
-            for host, (image, digest) in SUPPORTED.items()
+            start_server(host, image, public_key, cls.addClassCleanup)
+            for host, image in SUPPORTED.items()
         ]
         unsupported = [
-            start_server(host, f"{image}@sha256:{digest}", public_key, cls.addClassCleanup)
-            for host, (image, digest) in UNSUPPORTED.items()
+            start_server(host, image, public_key, cls.addClassCleanup)
+            for host, image in UNSUPPORTED.items()
         ]
         supported = cls.deployment.inventory("supported", cls.servers, VARIABLES, {})
         cls.first = cls.deployment.deploy(supported, "TAGS=docker")
