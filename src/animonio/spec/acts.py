@@ -76,7 +76,7 @@ def id_problems(path: str, scene: Scene) -> list[Problem]:
 
 
 def uses(path: str, scene: Scene, around: Around) -> Iterator[Use]:
-    """Returns every name that the characters and the camera of a scene use."""
+    """Returns every name that the characters, the camera, and the situations of a scene use."""
     names = (*named(scene), *around.places, *around.things)
     for index, element in enumerate(scene.elements):
         if not isinstance(element, CharacterElement):
@@ -95,6 +95,10 @@ def uses(path: str, scene: Scene, around: Around) -> Iterator[Use]:
     for number, shot in enumerate(scene.camera):
         for place, name in enumerate(shot.show):
             yield Use(f"{path}.camera[{number}].show[{place}]", name, names, None)
+    for number, setting in enumerate(scene.situations):
+        for place, name in enumerate(setting.who):
+            at = f"{path}.situations[{number}].who[{place}]"
+            yield Use(at, name, tuple(named(scene)), None)
 
 
 def unclear(use: Use, names: dict[str, list[int]]) -> list[Problem]:
@@ -117,6 +121,10 @@ def line_problems(path: str, scene: Scene) -> list[Problem]:
     ]
     asked += [
         (f"{path}.camera[{number}].line", shot.line) for number, shot in enumerate(scene.camera)
+    ]
+    asked += [
+        (f"{path}.situations[{number}].line", setting.line)
+        for number, setting in enumerate(scene.situations)
     ]
     return [problem for at, line in asked for problem in unknown(at, "line", line, lines)]
 
