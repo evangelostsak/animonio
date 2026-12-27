@@ -75,10 +75,7 @@ class AnimonioRoleTest(unittest.TestCase):
         for tag in tags:
             docker("image", "tag", image, tag)
         cls.addClassCleanup(lambda: docker("image", "rm", *tags))
-        base_image, digest = SUPPORTED[HOST]
-        cls.server = start_server(
-            HOST, f"{base_image}@sha256:{digest}", deployment.public_key, cls.addClassCleanup
-        )
+        cls.server = start_server(HOST, SUPPORTED[HOST], deployment.public_key, cls.addClassCleanup)
         archive = deployment.workspace / "app.tar"
         docker("image", "save", "--output", str(archive), *tags)
         docker("cp", str(archive), f"{cls.server.container}:{ARCHIVE}")
