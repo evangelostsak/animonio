@@ -35,12 +35,18 @@ class Mood:
     expression: Expression | None
 
 
-def blended(moods: Sequence[Mood], time: float) -> Weights:
-    """Returns how strongly each shape key of the expressions shows, from 0 to 1."""
-    found: Weights = {}
+def blended(moods: Sequence[Mood], own: Weights, time: float) -> Weights:
+    """Args:
+    moods: the expressions in the order of time.
+    own: how strongly each shape key shows without an expression.
+    time: the time to show, in seconds.
+
+    Returns how strongly each shape key shows, from 0 to 1.
+    """
+    found = own
     for mood in moods:
         part = 1 if mood.starts <= 0 else smooth((time - mood.starts) / FEELING_SECONDS)
-        shown = {} if mood.expression is None else dict.fromkeys(mood.expression.shapes, 1.0)
+        shown = own if mood.expression is None else dict.fromkeys(mood.expression.shapes, 1.0)
         found = {
             name: found.get(name, 0) + part * (shown.get(name, 0) - found.get(name, 0))
             for name in {**found, **shown}
@@ -82,29 +88,28 @@ def face(moods: Weights, lips: Mapping[str, float], lids: float) -> Weights:
 
 
 def faces(
-    moods: Sequence[Mood],
+    moods: Sequence[Weights],
     lines: Sequence[Spoken],
     timing: Schedule,
-    window: tuple[int, int],
+    start: int,
     fps: int,
 ) -> list[Weights]:
     """Args:
-    moods: the expressions in the order of time.
+    moods: how strongly each shape key of the feelings shows in each frame of the character.
     lines: the lines that the character speaks, with their mouth shapes.
     timing: when it blinks.
-    window: the first frame that shows the character, and the one after the last.
+    start: the first frame that shows the character.
     fps: the frame rate of the video.
 
-    Returns the shape keys of the face in each frame of the window.
+    Returns the shape keys of the face in each frame of the character.
     """
-    start, end = window
     reach = round(SOFT_SECONDS * fps)
     spoken, lids = mouths(lines, SILENT, fps), eyes(timing)
     return [
         face(
-            blended(moods, (frame - start) / fps),
+            shown,
             softened(spoken, frame, reach),
             softened(lids, frame, reach).get(EYES_CLOSED, 0),
         )
-        for frame in range(start, end)
+        for frame, shown in enumerate(moods, start=start)
     ]
