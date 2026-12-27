@@ -3,7 +3,7 @@ import unittest
 
 import yaml
 
-from tests.repository import ROOT
+from tests.repository import COLLECTIONS, PINNED_COLLECTION, ROOT
 
 MAKEFILE = (ROOT / "Makefile").read_text(encoding="utf-8")
 PRE_COMMIT = ROOT / ".pre-commit-config.yaml"
@@ -43,3 +43,9 @@ class MakefileTest(unittest.TestCase):
             for hook in repo["hooks"]
         ]
         self.assertEqual(hooks, [("local", "make lint STAGED=true", "system", False)])
+
+    def test_every_collection_is_pinned_to_the_commit_of_a_stable_release(self) -> None:
+        text = COLLECTIONS.read_text(encoding="utf-8")
+        pinned = [f"https://github.com/{m['repo']}.git" for m in PINNED_COLLECTION.finditer(text)]
+        listed = [collection["name"] for collection in yaml.safe_load(text)["collections"]]
+        self.assertEqual(pinned, listed)

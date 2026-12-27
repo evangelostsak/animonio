@@ -137,7 +137,7 @@ class MakefileBehaviourTest(unittest.TestCase):
         lint = make("--dry-run", "lint-ansible").stdout
         self.assertIn(f"{collections} uv run --frozen ansible-galaxy collection install", install)
         self.assertIn("--requirements-file requirements.yml", install)
-        self.assertIn(f"--collections-path {ROOT}/build/ansible/collections --no-cache", install)
+        self.assertIn(f"--collections-path {ROOT}/build/ansible/collections --offline", install)
         self.assertIn(f"{collections} uv run --frozen ansible-lint --offline", lint)
 
     def test_lint_ansible_checks_the_syntax_of_every_playbook(self) -> None:
