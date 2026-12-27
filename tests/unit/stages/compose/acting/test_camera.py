@@ -28,7 +28,7 @@ from animonio.stages.compose.acting.space import POSITION, Space
 from animonio.stages.compose.acting.stage import Played
 from animonio.stages.compose.inputs import ComposeError
 from tests.unit.character.figure.action.test_rig import CloseTest
-from tests.unit.stages.compose.acting.roles import (
+from tests.unit.stages.compose.acting.lively.roles import (
     FPS,
     MEADOW,
     SPACE,
