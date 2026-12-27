@@ -437,6 +437,14 @@
           "title": "Acts",
           "type": "array"
         },
+        "lively": {
+          "default": 1.0,
+          "description": "How much a 3D character does on its own besides its acts, from 0 for nothing to 1.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Lively",
+          "type": "number"
+        },
         "pose": {
           "anyOf": [
             {
@@ -925,6 +933,15 @@
           "default": null,
           "description": "Clip behind the scene; set it, background, or environment, only one."
         },
+        "situations": {
+          "default": [],
+          "description": "Situations that the 3D characters are in, in any order; calm at first.",
+          "items": {
+            "$ref": "#/$defs/Setting"
+          },
+          "title": "Situations",
+          "type": "array"
+        },
         "min_duration": {
           "default": 0.0,
           "description": "Shortest scene length in seconds; above 0 for a scene without lines.",
@@ -1010,6 +1027,57 @@
         "id"
       ],
       "title": "Scene",
+      "type": "object"
+    },
+    "Setting": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene line from whose start it counts; null means the scene start.",
+          "title": "Line"
+        },
+        "after": {
+          "default": 0.0,
+          "description": "Seconds from there until it starts.",
+          "minimum": 0,
+          "title": "After",
+          "type": "number"
+        },
+        "holds": {
+          "description": "Situations that hold together from then on, such as cold and dark.",
+          "items": {
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Holds",
+          "type": "array"
+        },
+        "who": {
+          "default": [],
+          "description": "Names of the 3D characters that it is for; empty means all of them.",
+          "items": {
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Who",
+          "type": "array"
+        }
+      },
+      "required": [
+        "holds"
+      ],
+      "title": "Setting",
       "type": "object"
     },
     "Shot": {
@@ -1633,7 +1701,7 @@
     },
     "seed": {
       "default": 0,
-      "description": "Seed of the blink and breathing schedules.",
+      "description": "Seed of blinks, breaths, and what 3D characters do on their own.",
       "minimum": 0,
       "title": "Seed",
       "type": "integer"
