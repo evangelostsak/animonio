@@ -26,6 +26,7 @@ APP_ARCHIVE := build/images/app.tar
 COMPOSE = ANIMONIO_CONTROLLER_IMAGE=$(CONTROLLER_IMAGE) docker compose
 STACK_COMPOSE = $(COMPOSE) exec -T controller docker compose --project-directory /opt/animonio
 PURGE_ARGS = $(if $(filter-out true false,$(PURGE)),$(error PURGE must be true or false; got $(PURGE)),$(if $(filter true,$(PURGE)),--volumes))
+UPDATE_ARGS = $(strip $(if $(filter-out true false,$(DRY_RUN)),$(error DRY_RUN must be true or false; got $(DRY_RUN)),$(if $(filter true,$(DRY_RUN)),--dry-run)) $(if $(filter-out true false,$(PULL_REQUESTS)),$(error PULL_REQUESTS must be true or false; got $(PULL_REQUESTS)),$(if $(filter true,$(PULL_REQUESTS)),--pull-requests)))
 GPU_ENABLED = $(if $(filter true,$(GPU)),true,false)
 WORKER = $(STACK_COMPOSE) exec -T worker
 RENDER_ROOT := /var/lib/animonio
@@ -52,6 +53,7 @@ comma := ,
 empty :=
 space := $(empty) $(empty)
 CACHE_NAME := animonio-cache
+# Exception: image stays below 1.31, because nginx gives its stable releases even minor versions.
 CACHE_IMAGE := nginx:1.30.7-trixie@sha256:7fad6c0dff97965adbddf28027d934b111fc0221a554315dc274712f3fba24d3
 CACHE_SIZE := 100g
 CACHE_HOSTS := $(shell cat cache/hosts.txt)
@@ -442,6 +444,11 @@ image-scan: ## Fail on fixable critical vulnerabilities in the app, controller, 
 	docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume animonio-trivy-cache:/root/.cache \
 		$(TRIVY_IMAGE) image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $(COMFYUI_IMAGE)
 
+.PHONY: update-images
+update-images: ## Move every pinned container image to its newest stable version (DRY_RUN=true only lists them, PULL_REQUESTS=true pushes a branch and opens a pull request for each)
+	$(call require_tool,python)
+	$(RUN) python -m animonio.maintenance.images $(UPDATE_ARGS)
+
 .PHONY: inventory-check
 inventory-check: ## Validate an inventory against inventories/schema.yml (INVENTORY, VAULT_PASSWORD_FILE)
 	$(call require_var,INVENTORY)
@@ -449,7 +456,7 @@ inventory-check: ## Validate an inventory against inventories/schema.yml (INVENT
 	$(call require_image,$(CONTROLLER_IMAGE))
 	$(call require_tool,python)
 	$(CONTROLLER_ANSIBLE) --entrypoint ansible-inventory $(CONTROLLER_IMAGE) --inventory $(INVENTORY) --list \
-		| $(RUN) python -m animonio.inventory check --schema $(INVENTORY_SCHEMA) --inventory $(INVENTORY)
+		| $(RUN) python -m animonio.maintenance.inventory check --schema $(INVENTORY_SCHEMA) --inventory $(INVENTORY)
 
 .PHONY: vault-encrypt
 vault-encrypt: ## Encrypt a file in place with ansible-vault inside the controller (FILE, VAULT_PASSWORD_FILE)
@@ -465,7 +472,7 @@ vault-encrypt: ## Encrypt a file in place with ansible-vault inside the controll
 inventory-new: ## Scaffold inventories/NAME from the schema with every required value marked (NAME)
 	$(call require_var,NAME)
 	$(call require_tool,python)
-	$(RUN) python -m animonio.inventory new --schema $(INVENTORY_SCHEMA) --inventory inventories/$(NAME)
+	$(RUN) python -m animonio.maintenance.inventory new --schema $(INVENTORY_SCHEMA) --inventory inventories/$(NAME)
 
 .PHONY: deploy
 deploy: ## Run the playbook from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
