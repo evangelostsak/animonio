@@ -1,4 +1,5 @@
 import hashlib
+import re
 import unittest
 from importlib.metadata import version
 
@@ -9,6 +10,7 @@ from animonio.stages.render.hyperframes import VERSION as HYPERFRAMES
 from tests.image.containers import image, run
 from tests.repository import ROOT
 
+DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 WORKFLOWS = "/usr/share/animonio/workflows"
 
 
@@ -41,7 +43,7 @@ class AppImageTest(unittest.TestCase):
     def test_node_is_the_pinned_release(self) -> None:
         result = run(self.image_name, "node", "--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "v24.22.2\n")
+        self.assertRegex(DOCKERFILE, rf"(?m)^FROM node:{re.escape(result.stdout[1:-1])}-")
 
     def test_hyperframes_is_the_release_the_renderer_needs(self) -> None:
         result = run(self.image_name, "hyperframes", "--version")
