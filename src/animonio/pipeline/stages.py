@@ -15,6 +15,7 @@ from animonio.stages.audio.mix import AMBIENCE, EFFECTS, MIX, MUSIC, STEMS, VOIC
 from animonio.stages.captions.build import SRT, VTT, WORDS, align_takes, transcriber
 from animonio.stages.compose import clips
 from animonio.stages.compose.acting.footsteps import STEPS
+from animonio.stages.compose.acting.lively.told import ACTING
 from animonio.stages.compose.acting.surround import refs
 from animonio.stages.compose.build import COMPOSITION, compose
 from animonio.stages.lipsync import rhubarb
@@ -255,7 +256,7 @@ def compose_inputs(job: Job) -> Material:
         "format": project.format.model_dump(),
         "seed": project.seed,
         "captions": project.captions.model_dump(),
-        "scenes": [scene.model_dump(exclude=HEARD) for scene in project.scenes],
+        "scenes": [scene.model_dump(exclude=HEARD - {"sounds"}) for scene in project.scenes],
         "characters": frozen(job),
         "environments": surrounding(job),
         "assets": {
@@ -267,7 +268,7 @@ def compose_inputs(job: Job) -> Material:
 
 
 def compose_outputs(job: Job) -> list[Path]:
-    return [job.work / COMPOSITION, job.work / STEPS]
+    return [job.work / COMPOSITION, job.work / STEPS, job.work / ACTING]
 
 
 def compose_run(job: Job, log: Log) -> Outcome:
