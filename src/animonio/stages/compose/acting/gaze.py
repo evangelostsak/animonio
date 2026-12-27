@@ -139,6 +139,15 @@ def aimed(turns: Mapping[str, Turn], own: Array, head: Array, eyes: Array) -> Ga
     return Gaze(made, looks)
 
 
+def current(glances: Sequence[Glance], time: float) -> Sequence[Glance]:
+    """Returns the glances that have begun, from the last one on that the head has come to."""
+    begun = bisect_right(glances, max(0, time), key=lambda glance: glance.starts)
+    come = bisect_right(
+        glances, max(0, time - HEAD_LATE - HEAD_SECONDS), key=lambda glance: glance.starts
+    )
+    return glances[max(0, come - 1) : begun]
+
+
 def gaze(head: Head, shown: Shown, aims: Aims, glances: Sequence[Glance], time: float) -> Gaze:
     """Args:
     head: the head and the chest that carries it.
@@ -155,7 +164,7 @@ def gaze(head: Head, shown: Shown, aims: Aims, glances: Sequence[Glance], time: 
     head_way = own + ahead(shown, aims, late, HEAD_SECONDS)
     eye_way = own + ahead(shown, aims, time, EYE_SECONDS)
     first_head, first_eye = head_way, eye_way
-    for glance in glances:
+    for glance in current(glances, time):
         head_goal, eye_goal = first_head, first_eye
         if glance.target is not None:
             eye_goal = towards(head, glance.target(time, head.place), own)
