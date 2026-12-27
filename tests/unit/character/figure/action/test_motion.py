@@ -1,4 +1,6 @@
 import unittest
+from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from animonio.character.figure.action.definition import Action
@@ -10,6 +12,7 @@ from animonio.character.figure.action.motion import (
     motion,
     slope,
     track,
+    varied,
 )
 from tests.unit.character.figure.action.bodies import HANDS
 
@@ -328,3 +331,55 @@ class TouchTest(unittest.TestCase):
             },
         )
         self.assertEqual(found["rightFoot"][1], Touch(2, 2.25, 2.75, 3, -0.5, 0.25))
+
+
+class VariedTest(unittest.TestCase):
+    def setUp(self) -> None:
+        first = {"leftUpperArm": {"x": 2, "y": 4, "z": 6, "twist": 8}}
+        second = {"leftUpperArm": {"x": 10, "y": 20, "z": 0, "twist": -8}}
+        between = {"leftUpperArm": {"x": 5, "y": 10, "z": 4, "twist": 3}}
+        made = played(
+            loop=True,
+            speed=1.5,
+            contacts=[LEFT | {"left": 0.25, "ahead": 0.5}],
+            poses=[
+                {"at": 0.5, "hips": {"left": 0.25, "up": 0.5, "ahead": 1}, "turns": first},
+                {"at": 0.9, "turns": between},
+                {"at": 1.25, "hips": {"left": 0.75, "up": 1, "ahead": 0}, "turns": second},
+            ],
+        )
+        self.motion = replace(made, loose=frozenset({"leftHand", "head"}))
+
+    def assert_close(self, found: Sequence[float], expected: Sequence[float]) -> None:
+        for one, wanted in zip(found, expected, strict=True):
+            self.assertAlmostEqual(one, wanted)
+
+    def test_a_faster_and_smaller_action_starts_where_the_other_does(self) -> None:
+        def half(start: Sequence[float], value: Sequence[float]) -> list[float]:
+            return [(one + other) / 2 for one, other in zip(start, value, strict=True)]
+
+        found, old = varied(self.motion, 2, 0.5, swapped=False), self.motion
+        self.assertEqual((found.length, found.speed, found.loop), (1, 3, True))
+        self.assertEqual((found.loose, found.still), (old.loose, old.still))
+        turned, shifted = old.turn("leftUpperArm", 0), old.shift(0)
+        self.assertNotIn(turned[0], (2, 10))
+        for time in (0, 0.1, 0.25, 0.4, 0.625, 0.9):
+            with self.subTest(time=time):
+                turn, shift = old.turn("leftUpperArm", 2 * time), old.shift(2 * time)
+                self.assert_close(found.turn("leftUpperArm", time), half(turned, turn))
+                self.assert_close(found.shift(time), half(shifted, shift))
+        touch = found.touches["leftFoot"][1]
+        self.assertEqual(touch, Touch(0, 0.125, 0.375, 0.5, 0.25, 0.5))
+
+    def test_a_swapped_action_is_its_mirror_image(self) -> None:
+        found, old = varied(self.motion, 1, 1, swapped=True), self.motion
+        for time in (0, 0.5, 0.8, 1.25, 1.7):
+            with self.subTest(time=time):
+                x, y, z, twist = old.turn("leftUpperArm", time)
+                self.assert_close(found.turn("rightUpperArm", time), (x, -y, -z, -twist))
+                left, up, ahead = old.shift(time)
+                self.assert_close(found.shift(time), (-left, up, ahead))
+        self.assertEqual(found.turn("leftUpperArm", 0.5), (0, 0, -25, 0))
+        self.assertEqual(list(found.touches), ["rightFoot"])
+        self.assertEqual(found.touches["rightFoot"][1], Touch(0, 0.25, 0.75, 1, -0.25, 0.5))
+        self.assertEqual(found.loose, {"rightHand", "head"})
