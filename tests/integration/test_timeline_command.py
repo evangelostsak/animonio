@@ -55,3 +55,39 @@ class TimelineCommandTest(unittest.TestCase):
         self.takes(steps_2=3.0)
         moved = self.timeline()
         self.assertEqual(moved.stdout, f"{path}: 501 frames at 30 fps, scene steps changed first\n")
+
+
+class ActingCommandTest(unittest.TestCase):
+    def test_another_seed_gives_another_list_without_a_take_or_a_picture(self) -> None:
+        project = str(ROOT / "examples" / "forest-walk" / "project.yml")
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        manifest = {
+            line: {"take": f"takes/{line}.wav", "duration": 2.5}
+            for line in ("arrive-1", "arrive-2", "look-1", "look-2")
+        }
+        (work / "takes.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        def run(*arguments: str) -> str:
+            return subprocess.run(
+                [str(CONSOLE_SCRIPT), *arguments, "--work", str(work), project],
+                capture_output=True,
+                check=True,
+                text=True,
+            ).stdout
+
+        run("timeline")
+        stores = (
+            *("--characters", str(ROOT / "characters")),
+            *("--environments", str(ROOT / "environments")),
+        )
+        first, again, other = (
+            run("acting", *seed, *stores) for seed in ((), ("--seed", "11"), ("--seed", "12"))
+        )
+        self.assertIn(": plain looks at winter for ", first)
+        self.assertIn(": plain plays startle for ", first)
+        self.assertIn(" because sound wonder\n", first)
+        self.assertEqual(again, first)
+        self.assertNotEqual(other, first)
+        self.assertEqual(
+            sorted(path.name for path in work.iterdir()), ["takes.json", "timeline.json"]
+        )
