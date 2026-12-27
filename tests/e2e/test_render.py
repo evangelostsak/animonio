@@ -327,13 +327,24 @@ class RenderTest(unittest.TestCase):
         ran = [name for name, status in self.statuses("music").items() if status == "ran"]
         self.assertEqual(ran, ["validate", "mix", "mux", "verify"])
 
-    def test_a_change_to_an_ambience_or_a_sound_alone_does_not_render_the_picture(self) -> None:
-        for sound in ("ambience", "sounds"):
+    def test_a_quieter_ambience_changes_the_mix_and_a_quieter_sound_also_who_starts_at_it(
+        self,
+    ) -> None:
+        for sound, expected in (
+            ("ambience", ["validate", "mix", "mux", "verify"]),
+            ("sounds", ["validate", "compose", "mix", "render", "mux", "verify"]),
+        ):
             with self.subTest(sound=sound):
                 changed = self.runs[sound]
                 self.assertEqual(changed.returncode, 0, changed.stderr[-4000:])
                 ran = [name for name, status in self.statuses(sound).items() if status == "ran"]
-                self.assertEqual(ran, ["validate", "mix", "mux", "verify"])
+                self.assertEqual(ran, expected)
+        loud, quiet = (
+            {deed["does"] for deed in self.report(name)["acting"]["look"]}
+            for name in (HEARD, "sounds")
+        )
+        self.assertIn("plays startle", loud)
+        self.assertNotIn("plays startle", quiet)
         stems = self.root / "work" / HEARD / "stems"
         self.assertEqual(
             sorted(stem.name for stem in stems.iterdir()),
