@@ -5,8 +5,10 @@ from typing import TYPE_CHECKING
 from animonio.character.figure.action.files import gaits, library
 from animonio.character.figure.files import Figure
 from animonio.character.frozen import load_version, verify
+from animonio.spec.acts import named
 from animonio.spec.models import CharacterElement, Turn
 from animonio.spec.problems import Problem, unknown
+from animonio.stages.compose.acting.lively.files import SITUATIONS, names
 from animonio.stages.compose.tracks import pose_layer
 
 if TYPE_CHECKING:
@@ -14,7 +16,7 @@ if TYPE_CHECKING:
 
     from animonio.character.errors import FileProblem
     from animonio.character.load import Character
-    from animonio.spec.models import Project
+    from animonio.spec.models import Project, Scene
 
     type Cast = dict[str, Character | Figure]
 
@@ -96,6 +98,7 @@ def flat_problems(
         "depth": element.depth != 0,
         "place": element.place is not None,
         "acts": bool(element.acts),
+        "lively": element.lively != 1,
     }
     message = f"{ref} is a {kind} character, and only a 3D character has {{field}}"
     problems = misused(path, used, message)
@@ -117,6 +120,29 @@ def flat_problems(
     ]
 
 
+def situation_problems(path: str, scene: Scene, actors: Cast) -> list[Problem]:
+    """Returns every situation that does not exist, and everybody one is for who cannot be in it."""
+    figures = {
+        name
+        for name, (number, *_) in named(scene).items()
+        if isinstance(element := scene.elements[number], CharacterElement)
+        and isinstance(actors[element.character], Figure)
+    }
+    return [
+        problem
+        for number, setting in enumerate(scene.situations)
+        for place, name in enumerate(setting.holds)
+        for problem in unknown(
+            f"{path}.situations[{number}].holds[{place}]", "situation", name, names(SITUATIONS)
+        )
+    ] + [
+        Problem(f"{path}.situations[{number}].who[{place}]", f"{name!r} is not a 3D character")
+        for number, setting in enumerate(scene.situations)
+        for place, name in enumerate(setting.who)
+        if name not in figures
+    ]
+
+
 def problems(project: Project, actors: Cast) -> list[Problem]:
     """Args:
     project: the project.
@@ -135,6 +161,7 @@ def problems(project: Project, actors: Cast) -> list[Problem]:
             message = f"{ref} is a {kind} character, and only a 3D character wears outfits"
             found.append(Problem(path, message))
     for index, scene in enumerate(project.scenes):
+        found += situation_problems(f"scenes[{index}]", scene, actors)
         for number, element in enumerate(scene.elements):
             if isinstance(element, CharacterElement):
                 path, actor = f"scenes[{index}].elements[{number}]", actors[element.character]
