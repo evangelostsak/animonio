@@ -397,10 +397,28 @@ class MakefileBehaviourTest(unittest.TestCase):
         result = make("--dry-run", "inventory-new", "NAME=staging")
         self.assertTrue(
             result.stdout.rstrip().endswith(
-                "python -m animonio.inventory new --schema inventories/schema.yml"
+                "python -m animonio.maintenance.inventory new --schema inventories/schema.yml"
                 " --inventory inventories/staging"
             )
         )
+
+    def test_update_images_writes_lists_or_opens_pull_requests(self) -> None:
+        command = "uv run --frozen python -m animonio.maintenance.images"
+        for arguments, options in (
+            ((), ""),
+            (("DRY_RUN=false", "PULL_REQUESTS=false"), ""),
+            (("DRY_RUN=true",), " --dry-run"),
+            (("PULL_REQUESTS=true",), " --pull-requests"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = make("--dry-run", "update-images", *arguments)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[-1].rstrip(), command + options)
+        for name in ("DRY_RUN", "PULL_REQUESTS"):
+            with self.subTest(name=name):
+                result = make("--dry-run", "update-images", f"{name}=yes")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{name} must be true or false; got yes", result.stderr)
 
     def test_missing_required_variable_fails_naming_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
