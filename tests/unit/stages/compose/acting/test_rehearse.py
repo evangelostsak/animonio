@@ -9,10 +9,12 @@ from animonio.stages.compose.acting import casting, surround
 from animonio.stages.compose.acting.camera import Filmed, check, path
 from animonio.stages.compose.acting.casting import cast
 from animonio.stages.compose.acting.direct import Scenery
+from animonio.stages.compose.acting.lively.life import life
 from animonio.stages.compose.acting.rehearse import (
     guessed,
     problems,
     rehearsed,
+    sceneries,
     settled,
     shortened,
     unfrozen,
@@ -26,7 +28,7 @@ from tests.unit.character.figure.action.test_rig import CloseTest
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.environment.worlds import frozen_world
 from tests.unit.pipeline.documents import minimal
-from tests.unit.stages.compose.acting.roles import character
+from tests.unit.stages.compose.acting.lively.roles import character
 from tests.unit.stages.compose.studio import write_dummy
 
 TEXT = {"type": "text", "text": "Hi", "id": "title"}
@@ -37,7 +39,7 @@ LINES = [
 
 
 def doll(*acts: dict[str, Any], **fields: object) -> dict[str, Any]:
-    return character(*acts, character="doll", **fields)
+    return character(*acts, character="doll", lively=0, **fields)
 
 
 class RehearseTest(CloseTest):
@@ -155,8 +157,10 @@ class GuessTest(RehearseTest):
         )
         end = (timed.end - timed.start) / 10
         camera = [{"after": end}, {"after": 1}, {"line": "l02", "after": 9}, {"line": "l02"}]
-        scene = self.project(*elements, camera=camera).scenes[1]
+        settings = [{"after": end - 0.1, "holds": ["cold"]}, {"after": end, "holds": ["dark"]}]
+        scene = self.project(*elements, camera=camera, situations=settings).scenes[1]
         found = shortened(scene, timed, 10)
+        self.assertEqual([setting.holds for setting in found.situations], [["cold"]])
         acts = [
             [act.action for act in element.acts]
             for element in found.elements
@@ -206,6 +210,26 @@ class GuessTest(RehearseTest):
             rehearsed(project, project.scenes[1], timed, actors)
 
 
+class SceneryTest(RehearseTest):
+    def test_every_scene_is_directed_in_its_own_time_and_environment(self) -> None:
+        settings = [{"after": 1, "holds": ["cold"]}]
+        document = self.project(doll(place="gate"), situations=settings).model_dump()
+        document["format"].update(width=1080, height=1920)
+        document["seed"] = 5
+        project = Project.model_validate(document)
+        actors = cast(project, self.stores.characters)
+        worlds = surround.worlds(project, self.stores.environments)
+        laid = layout(project, guessed(project))
+        found = sceneries(project, laid, actors, worlds)
+        self.assertEqual(list(found), ["before", "walk"])
+        self.assertEqual((found["before"].around, found["before"].roles), (None, {}))
+        made = found["walk"]
+        self.assertEqual(made.around, worlds["meadow@v1"].definition)
+        self.assertEqual((made.space, made.scene), (Space(1080 / 1920), project.scenes[1]))
+        self.assertEqual(made.life, life(5, project.scenes[1], laid.scenes[1], 10))
+        self.assertEqual(made.roles, rehearsed(project, project.scenes[1], laid.scenes[1], actors))
+
+
 class EdgeTest(RehearseTest):
     def test_a_scene_whose_camera_leaves_the_environment_is_named(self) -> None:
         fine = {"show": ["gate"], "follow": True}
@@ -226,7 +250,13 @@ class EdgeTest(RehearseTest):
                     update={"captions": wide.captions.model_copy(update={"burn_in": burn_in})}
                 )
                 roles = rehearsed(shown, shown.scenes[1], laid.scenes[1], actors)
-                made = Scenery(Space(16 / 9), shown.scenes[1], roles, world.definition)
+                made = Scenery(
+                    Space(16 / 9),
+                    shown.scenes[1],
+                    roles,
+                    life(shown.seed, shown.scenes[1], laid.scenes[1], 10),
+                    world.definition,
+                )
                 played = {0: play(made, 0)}
                 filmed = Filmed(made, played, laid.scenes[1], 10, burn_in, world)
                 expected = check(filmed, path(filmed))
