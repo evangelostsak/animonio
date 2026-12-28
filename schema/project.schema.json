@@ -36,7 +36,7 @@
             }
           ],
           "default": null,
-          "description": "Action of the library that the character plays; walk or run only with go.",
+          "description": "Action of the library that the character plays; walk, run, or trot only with go.",
           "title": "Action"
         },
         "go": {
@@ -57,7 +57,7 @@
             }
           ],
           "default": null,
-          "description": "Place that the character goes to, or the name of a place of the environment; it walks unless action is run.",
+          "description": "Place that the character goes to, or the name of a place of the environment; it walks unless action is run or trot.",
           "title": "Go"
         },
         "face": {
@@ -138,6 +138,32 @@
           },
           "title": "Hands",
           "type": "object"
+        },
+        "follow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Follow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whom a character on four legs follows, until it goes somewhere, follows somebody else, or plays an action that lasts."
+        },
+        "sound": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sound of the 3D character that it makes, such as bark.",
+          "title": "Sound"
         }
       },
       "title": "Act",
@@ -257,16 +283,24 @@
       "additionalProperties": false,
       "properties": {
         "ref": {
-          "description": "Frozen character version, such as max@v2.",
-          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$",
+          "description": "Frozen character version, such as max@v2, or companions/rex@v1 for a companion.",
+          "pattern": "^(companions/)?[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$",
           "title": "Ref",
           "type": "string"
         },
         "voice": {
-          "description": "Id of the voice the character speaks with.",
-          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-          "title": "Voice",
-          "type": "string"
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Id of the voice the character speaks with; null for one without lines.",
+          "title": "Voice"
         },
         "outfit": {
           "anyOf": [
@@ -284,8 +318,7 @@
         }
       },
       "required": [
-        "ref",
-        "voice"
+        "ref"
       ],
       "title": "Character",
       "type": "object"
@@ -533,6 +566,30 @@
         "asset"
       ],
       "title": "Clip",
+      "type": "object"
+    },
+    "Follow": {
+      "additionalProperties": false,
+      "properties": {
+        "who": {
+          "description": "Name of the 3D character that it follows.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Who",
+          "type": "string"
+        },
+        "distance": {
+          "description": "Metres that it stays from that character; it comes closer where a situation says so.",
+          "maximum": 5,
+          "minimum": 0.4,
+          "title": "Distance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "who",
+        "distance"
+      ],
+      "title": "Follow",
       "type": "object"
     },
     "Footsteps": {
@@ -887,7 +944,7 @@
         "environment": {
           "anyOf": [
             {
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*@v[1-9][0-9]*$",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$",
               "type": "string"
             },
             {
