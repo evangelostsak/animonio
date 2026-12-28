@@ -60,6 +60,7 @@ class Job:
     path: Path
     engines: Engines
     stores: Stores
+    own_files: dict[str, str | None]
     work: Path
     tools: Tools
     ffmpeg_version: str
@@ -257,6 +258,7 @@ def compose_inputs(job: Job) -> Material:
         "scenes": [scene.model_dump(exclude=HEARD - {"sounds"}) for scene in project.scenes],
         "characters": frozen(job),
         "environments": surrounding(job),
+        "own_files": job.own_files,
         "assets": {
             name: {"path": project.assets[name], "digest": digest(source / project.assets[name])}
             for name in drawn_assets(project)
