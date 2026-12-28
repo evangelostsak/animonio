@@ -79,7 +79,13 @@ class WorkerTest(unittest.TestCase):
         configuration = PurePosixPath(variables["animonio_config_directory"]).name
         self.assertEqual(
             [source for source, _, _ in folders],
-            [f"./{name}" for name in (configuration, "characters", "environments", "projects")],
+            [
+                f"./{name}"
+                for name in (
+                    *(configuration, "characters", "environments"),
+                    *("actions", "movements", "situations", "projects"),
+                )
+            ],
         )
         self.assertEqual({mode for _, _, mode in folders}, {"ro"})
 
