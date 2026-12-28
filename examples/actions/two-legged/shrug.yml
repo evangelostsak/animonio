@@ -1,0 +1,68 @@
+skeleton: two-legged
+loop: false
+seconds: 2.2
+contacts:
+  - {bone: leftFoot, starts: 0, flat: 0, rises: 2.2, ends: 2.2}
+  - {bone: rightFoot, starts: 0, flat: 0, rises: 2.2, ends: 2.2}
+poses:
+  - at: 0
+    hips: {up: -0.01}
+    hands: {left: relaxed, right: relaxed}
+    turns:
+      spine: {x: 0}
+      chest: {x: 0}
+      neck: {x: 0, z: 0}
+      head: {x: 0, z: 0}
+      leftShoulder: {z: 0}
+      rightShoulder: {z: 0}
+      leftUpperArm: {x: -3, z: -26, twist: 0}
+      rightUpperArm: {x: -3, z: 26, twist: 0}
+      leftLowerArm: {x: -10, z: 0, twist: 0}
+      rightLowerArm: {x: -10, z: 0, twist: 0}
+      leftUpperLeg: {y: 6, z: 2}
+      rightUpperLeg: {y: -6, z: -2}
+  - at: 0.25
+    hips: {up: -0.03}
+    turns:
+      spine: {x: 3}
+      chest: {x: 3}
+      head: {x: 4}
+      leftShoulder: {z: -4}
+      rightShoulder: {z: 4}
+  - at: 0.65
+    hips: {up: -0.005}
+    hands: {left: open, right: open}
+    turns:
+      spine: {x: -2}
+      chest: {x: -3}
+      neck: {z: 4}
+      head: {x: -2, z: 10}
+      leftShoulder: {z: 20}
+      rightShoulder: {z: -20}
+      leftUpperArm: {x: -4, z: -30}
+      rightUpperArm: {x: -4, z: 30}
+      leftLowerArm: {x: -85, z: 30, twist: -60}
+      rightLowerArm: {x: -85, z: -30, twist: 60}
+  - at: 1.4
+    hands: {left: open, right: open}
+    turns:
+      neck: {z: 3}
+      head: {z: 8}
+      leftShoulder: {z: 17}
+      rightShoulder: {z: -17}
+      leftLowerArm: {x: -80, z: 33}
+      rightLowerArm: {x: -80, z: -33}
+  - at: 2.2
+    hips: {up: -0.01}
+    hands: {left: relaxed, right: relaxed}
+    turns:
+      spine: {x: 0}
+      chest: {x: 0}
+      neck: {x: 0, z: 0}
+      head: {x: 0, z: 0}
+      leftShoulder: {z: 0}
+      rightShoulder: {z: 0}
+      leftUpperArm: {x: -3, z: -26, twist: 0}
+      rightUpperArm: {x: -3, z: 26, twist: 0}
+      leftLowerArm: {x: -10, z: 0, twist: 0}
+      rightLowerArm: {x: -10, z: 0, twist: 0}
