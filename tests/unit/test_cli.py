@@ -849,6 +849,18 @@ class TimelineCommandTest(unittest.TestCase):
             self.command(), (0, f"{timeline}: 54 frames at 30 fps, no scene changed\n", "")
         )
 
+    def test_a_damaged_timeline_is_replaced_and_an_unreadable_one_fails(self) -> None:
+        timeline = self.work / "timeline.json"
+        self.takes(1.0)
+        timeline.write_text("{", encoding="utf-8")
+        replaced = "replaced a damaged timeline.json, scene intro changed first"
+        self.assertEqual(self.command(), (0, f"{timeline}: 54 frames at 30 fps, {replaced}\n", ""))
+        timeline.chmod(0)
+        self.assertEqual(
+            self.command(),
+            (1, "", f"{self.project}: {timeline} cannot be read: Permission denied\n"),
+        )
+
     def test_project_problems_and_missing_takes_are_reported_with_the_project_path(
         self,
     ) -> None:
