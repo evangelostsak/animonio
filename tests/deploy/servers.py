@@ -10,6 +10,7 @@ from pathlib import Path
 
 import yaml
 
+from animonio.maintenance.workspace import create
 from tests.repository import ROOT, cache_host_arguments, cache_variable
 
 TARGET_CONTEXT = ROOT / "tests" / "deploy" / "target"
@@ -198,12 +199,16 @@ class SshAgent:
 class Deployment:
     def __init__(self, cleanup: Cleanup) -> None:
         (ROOT / "build").mkdir(exist_ok=True)
-        workspace = tempfile.TemporaryDirectory(dir=ROOT / "build")
+        scratch = tempfile.TemporaryDirectory(dir=ROOT / "build")
+        cleanup(scratch.cleanup)
+        self.scratch = Path(scratch.name)
+        workspace = tempfile.TemporaryDirectory()
         cleanup(workspace.cleanup)
         self.workspace = Path(workspace.name)
-        self.password = self.workspace / "vault-password"
+        create(ROOT, self.workspace)
+        self.password = self.scratch / "vault-password"
         self.password.write_text("deploy test\n", encoding="utf-8")
-        key = self.workspace / "id_ed25519"
+        key = self.scratch / "id_ed25519"
         subprocess.run(
             ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "deploy-test", "-f", str(key)],
             check=True,
@@ -223,7 +228,7 @@ class Deployment:
         variables: dict[str, object],
         secrets: dict[str, object],
     ) -> str:
-        directory = self.workspace / name
+        directory = self.workspace / "inventories" / name
         group_vars = directory / "group_vars" / "animonio_servers"
         group_vars.mkdir(parents=True)
         hosts = {
@@ -251,7 +256,7 @@ class Deployment:
         (directory / "known-hosts").write_text(
             "".join(f"{server.host_key}\n" for server in servers), encoding="utf-8"
         )
-        return directory.relative_to(ROOT).as_posix()
+        return name
 
     def deploy(self, inventory: str, *variables: str) -> subprocess.CompletedProcess[str]:
         return self.make("deploy", inventory, *variables)
@@ -264,6 +269,7 @@ class Deployment:
                 "make",
                 "--no-print-directory",
                 target,
+                f"WORKSPACE={self.workspace}",
                 f"INVENTORY={inventory}",
                 f"VAULT_PASSWORD_FILE={self.password}",
                 f"SSH_AUTH_SOCK={self.agent.socket}",
