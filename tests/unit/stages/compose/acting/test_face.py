@@ -2,7 +2,7 @@ import unittest
 from collections.abc import Mapping
 
 from animonio.character.figure.definition import Expression
-from animonio.stages.compose.acting.face import Mood, blended, face, faces, softened
+from animonio.stages.compose.acting.face import Mood, acted, blended, face, faces, softened
 from animonio.stages.compose.schedule import Schedule
 from animonio.stages.compose.tracks import Spoken
 
@@ -16,6 +16,26 @@ class FaceTest(unittest.TestCase):
         self.assertEqual(set(found), set(expected))
         for name, weight in expected.items():
             self.assertAlmostEqual(found[name], weight, msg=name)
+
+    def test_an_action_takes_the_place_of_the_others_on_its_part_of_the_face(self) -> None:
+        own = {"eyes/half": 0.5, "eyes/wide": 0.25, "brows/sad": 0.4}
+        for shown, expected in (
+            ({}, own),
+            (
+                {"eyes/closed": 0.5},
+                {"eyes/half": 0.25, "eyes/wide": 0.125, "brows/sad": 0.4, "eyes/closed": 0.5},
+            ),
+            (
+                {"eyes/closed": 0.75, "eyes/half": 0.5},
+                {"eyes/half": 0.5, "eyes/wide": 0, "brows/sad": 0.4, "eyes/closed": 0.75},
+            ),
+            (
+                {"eyes/half": 0.5, "mouth/pant": 1},
+                {"eyes/half": 0.75, "eyes/wide": 0.125, "brows/sad": 0.4, "mouth/pant": 1},
+            ),
+        ):
+            with self.subTest(shown=shown):
+                self.assert_weights(acted(own, shown), expected)
 
     def test_an_expression_from_the_start_is_there_at_once(self) -> None:
         self.assertEqual(blended([], {}, 3), {})
