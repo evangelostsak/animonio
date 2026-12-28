@@ -35,7 +35,8 @@ RENDER_ROOT := /var/lib/animonio
 RENDER_WORKERS := 2
 RENDER_INPUT = $(RENDER_ROOT)/input/$(PROJECT)
 RENDER_OUTPUT = $(RENDER_ROOT)/output/$(PROJECT)
-RENDER_VERSIONS = $(strip $(call frozen_versions,characters,(companions/)?[^/]+) $(call frozen_versions,environments,[^/]+))
+OWN_FOLDERS = $(notdir $(wildcard $(addprefix $(WORKSPACE)/,actions movements situations)))
+RENDER_FOLDERS = $(strip $(call frozen_versions,characters,(companions/)?[^/]+) $(call frozen_versions,environments,[^/]+) $(OWN_FOLDERS))
 BLENDER := 5.3.1
 BLENDER_PYTHON := 3.13
 BLENDER_PACKAGES_BEFORE := 2026-12-09T00:00:00Z
@@ -346,11 +347,11 @@ render: ## Render a project through the running local stack into videos/ of the 
 	$(WORKER) mkdir -p $(RENDER_INPUT)/project $(RENDER_INPUT)/characters $(RENDER_INPUT)/environments $(RENDER_OUTPUT)
 	tar --create --file - --directory $(PROJECT_DIRECTORY) . \
 		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT)/project
-	$(if $(RENDER_VERSIONS),tar --create --file - --directory $(WORKSPACE) $(RENDER_VERSIONS) \
+	$(if $(RENDER_FOLDERS),tar --create --file - --directory $(WORKSPACE) $(RENDER_FOLDERS) \
 		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT))
 	status=0; $(WORKER) animonio render --engines /etc/animonio/engines.yml \
 		--characters $(RENDER_INPUT)/characters --environments $(RENDER_INPUT)/environments \
-		--work $(RENDER_ROOT)/work/$(PROJECT) \
+		--workspace $(RENDER_INPUT) --work $(RENDER_ROOT)/work/$(PROJECT) \
 		--workers $(RENDER_WORKERS) --output $(RENDER_OUTPUT)/$(PROJECT).mp4 \
 		$(RENDER_INPUT)/project/project.yml || status=$$?; \
 	mkdir -p $(VIDEOS); \
@@ -382,7 +383,7 @@ character-sheet: ## Write the contact sheet of a character to OUTPUT inside the 
 		character sheet --characters characters --output /output/$(notdir $(OUTPUT)) $(CHARACTER)
 
 .PHONY: action-sheet
-action-sheet: ## Write a 3D character's frames of an action of the library or of a .yml file to OUTPUT inside the app image (WORKSPACE, CHARACTER, ACTION, OUTPUT)
+action-sheet: ## Write a 3D character's frames of an action of the library, of the workspace, or of a .yml file to OUTPUT inside the app image (WORKSPACE, CHARACTER, ACTION, OUTPUT)
 	$(call require_character)
 	$(call require_var,ACTION)
 	$(call require_var,OUTPUT)
@@ -391,9 +392,10 @@ action-sheet: ## Write a 3D character's frames of an action of the library or of
 	@mkdir -p $(dir $(OUTPUT))
 	docker run --rm --network none --user $(shell id -u):$(shell id -g) --env HOME=/tmp \
 		--volume $(abspath $(WORKSPACE))/characters:/workspace/characters:ro --workdir /workspace \
+		$(if $(filter actions,$(OWN_FOLDERS)),--volume $(abspath $(WORKSPACE))/actions:/workspace/actions:ro) \
 		$(if $(filter %.yml,$(ACTION)),--volume $(abspath $(ACTION)):/workspace/$(notdir $(ACTION)):ro) \
 		--volume $(abspath $(dir $(OUTPUT))):/output $(APP_IMAGE) \
-		action sheet --characters characters --character $(CHARACTER) \
+		action sheet --workspace . --characters characters --character $(CHARACTER) \
 		--output /output/$(notdir $(OUTPUT)) $(notdir $(ACTION))
 
 .PHONY: character-pack
@@ -525,11 +527,11 @@ environment-deploy: ## Copy only the frozen versions of an environment to the se
 	$(call run_copy,$(ENVIRONMENT_VERSIONS))
 
 .PHONY: project-deploy
-project-deploy: ## Copy a project file and everything next to it to the servers (WORKSPACE, PROJECT, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+project-deploy: ## Copy a project file, everything next to it, and the workspace's own actions, movements, and situations to the servers (WORKSPACE, PROJECT, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
 	$(call require_project)
 	$(call require_deploy_vars)
 	+$(MAKE) --no-print-directory inventory-check
-	$(call run_copy,projects/$(PROJECT))
+	$(call run_copy,$(strip projects/$(PROJECT) $(OWN_FOLDERS)))
 
 .PHONY: test-mutation
 test-mutation: ## Fail when any mutant of the sources survives the unit tests
