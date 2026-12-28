@@ -10,6 +10,7 @@ from typing import ClassVar
 import yaml
 
 from animonio.spec.load import load
+from animonio.stages.compose.acting.lively.files import Library
 from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import Stores
 from animonio.stages.speech.audio import encode
@@ -77,7 +78,7 @@ class VerifyCommandTest(unittest.TestCase):
             takes[line] = {"take": f"takes/{line}.wav", "duration": TAKE.duration}
         (work / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
         cls.laid = write(load(project), work).layout
-        compose(load(project), root, Stores(characters, root), work, TOOLS)
+        compose(load(project), root, Stores(characters, root, Library(None)), work, TOOLS)
         checked(root, "animonio", "video", "--workers", "2", "--work", str(work), str(project))
         checked(root, "animonio", "mix", "--work", str(work), str(project))
         mux(root, work, root / "out.mp4")
