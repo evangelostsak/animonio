@@ -13,6 +13,7 @@ from tests.repository import ROOT
 
 GZIP = b"\x1f\x8b"
 MADE = "videos/tour.mp4"
+OWN = ("actions", "movements", "situations")
 FROZEN = ("companions/rex/v1", "max/v1", "max/v2", "max/v10")
 UNFROZEN = (
     "notes.txt",
@@ -36,6 +37,7 @@ shift
 exec "$@"
 """
 RENDERER = """#!/bin/sh
+printf '%s\\n' "$@" > animonio-arguments
 while [ "$1" != --output ]; do shift; done
 printf video > "$2"
 """
@@ -270,8 +272,9 @@ class CharacterSheetTest(CharacterTargetTest):
         )
         self.assertTrue((self.checkout / "build" / "sheets").is_dir())
 
-    def test_the_sheet_of_an_action_is_drawn_from_the_library_or_from_a_file(self) -> None:
+    def test_the_sheet_of_an_action_is_drawn_from_a_name_or_from_a_file(self) -> None:
         write(self.checkout / "drafts" / "nod.yml", "loop: false\n")
+        actions = self.workspace / "actions"
         sheets = f"{self.checkout}/build/sheets:/output"
         for action, mounted, name in (
             ("walk", [], "walk"),
@@ -280,8 +283,11 @@ class CharacterSheetTest(CharacterTargetTest):
                 [f"{self.checkout}/drafts/nod.yml:/workspace/nod.yml:ro"],
                 "nod.yml",
             ),
+            ("skip", [f"{actions}:/workspace/actions:ro"], "skip"),
         ):
             with self.subTest(action=action):
+                if name == "skip":
+                    write(actions / "two-legged" / "skip.yml", "loop: false\n")
                 log = self.docker(0)
                 log.unlink(missing_ok=True)
                 result = self.make(
@@ -298,7 +304,7 @@ class CharacterSheetTest(CharacterTargetTest):
                 )
                 self.assertTrue(
                     run.endswith(
-                        f" {sheets} app:test action sheet --characters characters "
+                        f" {sheets} app:test action sheet --workspace . --characters characters "
                         f"--character companions/rex --output /output/rex.svg {name}"
                     ),
                     run,
@@ -471,8 +477,9 @@ class FrozenVersionTest(CharacterTargetTest):
         self.program("animonio", RENDERER)
         write(self.workspace / "projects" / "tour" / "project.yml", "scenes: []\n")
         write(self.workspace / "projects" / "tour" / "assets" / "hill.svg", "<svg/>\n")
-        for name in ("projects/other/project.yml", "recordings/voice.wav", "actions/nod.yml"):
+        for name in ("projects/other/project.yml", "recordings/voice.wav", "ideas/nod.yml"):
             write(self.workspace / name, "private")
+        own = {name for name in OWN if (self.workspace / name).is_dir()}
         stack, before = self.workspace.parent / "stack", tree(self.workspace)
         result = self.make(
             *("render", "PROJECT=tour", f"RENDER_ROOT={stack}"),
@@ -487,9 +494,19 @@ class FrozenVersionTest(CharacterTargetTest):
         copied = stack / "input" / "tour"
         self.assertEqual(files(copied / "project"), ["assets/hill.svg", "project.yml"])
         self.assertEqual(
-            {path.name for path in copied.iterdir()}, {"project", "characters", "environments"}
+            {path.name for path in copied.iterdir()},
+            {"project", "characters", "environments", *own},
         )
+        options = (self.checkout / "animonio-arguments").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(options[options.index("--workspace") + 1], str(copied))
         return copied / "characters"
+
+    def test_render_copies_the_own_files_that_there_are(self) -> None:
+        for name in ("actions/two-legged/skip.yml", "situations/four-legged/shy.yml"):
+            write(self.workspace / name, name)
+        copied = self.render().parent
+        self.assertEqual(files(copied / "actions"), ["two-legged/skip.yml"])
+        self.assertEqual(files(copied / "situations"), ["four-legged/shy.yml"])
 
     def test_render_copies_only_the_frozen_versions_of_environments(self) -> None:
         environments = self.workspace / "environments"
@@ -560,8 +577,12 @@ class FrozenVersionTest(CharacterTargetTest):
                 ["environments/mill/v1", "environments/mill/v12"],
             ),
             ("project-deploy", "PROJECT=tour", ["projects/tour"]),
+            ("project-deploy", "PROJECT=tour", ["projects/tour", *OWN]),
         ):
-            with self.subTest(target=target, given=given):
+            with self.subTest(target=target, folders=folders):
+                if folders[1:] == list(OWN):
+                    for name in OWN:
+                        write(self.workspace / name / "two-legged" / "skip.yml", "own")
                 result = self.deploy(target, given)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 commands = result.stdout.replace("\\\n\t", "").splitlines()
