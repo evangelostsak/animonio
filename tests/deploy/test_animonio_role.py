@@ -1,10 +1,8 @@
 import json
 import os
-import shutil
 import subprocess
 import time
 import unittest
-import uuid
 from pathlib import Path
 
 import yaml
@@ -19,17 +17,28 @@ from tests.deploy.servers import (
     docker,
     start_server,
 )
-from tests.repository import ROOT, recap
+from tests.repository import recap
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 
 HOST = "debian-13"
 STACK = "/opt/animonio"
-CHARACTERS = f"{STACK}/characters"
+STORES = tuple(f"{STACK}/{name}" for name in ("characters", "environments", "projects"))
 COMPOSE = ("docker", "compose", "--project-directory", STACK)
-EXAMPLE = ROOT / "examples" / "narrated-explainer"
-SHIPPED = "/srv/example"
+SHARED = "/usr/share/animonio"
 RENDERS = "/var/lib/animonio/deploy-test"
-INPUT = f"{RENDERS}/project"
+COMPANION = "companions/rex"
+COPIES = (
+    ("character-deploy", f"CHARACTER={COMPANION}"),
+    ("character-deploy", "CHARACTER=dummy"),
+    ("environment-deploy", "ENVIRONMENT=forest"),
+    ("project-deploy", "PROJECT=forest-walk"),
+)
+COPIED = (
+    f"characters/{COMPANION}/v1",
+    "characters/dummy/v1",
+    "environments/forest/v1",
+    "projects/forest-walk",
+)
 ARCHIVE = "/srv/animonio-app.tar"
 REPOSITORY = "animonio.invalid/app"
 PREVIOUS_VERSION = "0.0.1"
@@ -49,8 +58,7 @@ class AnimonioRoleTest(unittest.TestCase):
     before: dict[str, dict[str, str]]
     after: dict[str, dict[str, str]]
     pulled: dict[str, dict[str, str]]
-    companion: str
-    character: Path
+    workspace: Path
     sent: list[subprocess.CompletedProcess[str]]
     kept: dict[str, dict[str, str]]
     rendered: subprocess.CompletedProcess[str]
@@ -77,7 +85,7 @@ class AnimonioRoleTest(unittest.TestCase):
             docker("image", "tag", image, tag)
         cls.addClassCleanup(lambda: docker("image", "rm", *tags))
         cls.server = start_server(HOST, SUPPORTED[HOST], deployment.public_key, cls.addClassCleanup)
-        archive = deployment.workspace / "app.tar"
+        archive = deployment.scratch / "app.tar"
         docker("image", "save", "--output", str(archive), *tags)
         docker("cp", str(archive), f"{cls.server.container}:{ARCHIVE}")
         archive.unlink()
@@ -115,27 +123,21 @@ class AnimonioRoleTest(unittest.TestCase):
         )
         cls.pull = deployment.deploy(pulled)
         cls.pulled = cls.containers()
+        cls.workspace = deployment.workspace
         cls.write_character()
         cls.sent = [
-            deployment.make("character-deploy", pulled, f"CHARACTER={cls.companion}")
-            for _ in range(2)
+            deployment.make(target, pulled, given) for _ in range(2) for target, given in COPIES
         ]
         cls.kept = cls.containers()
         cls.render_example()
         cls.describe_twice()
 
-    # Exception: make mounts the checkout, so the character lives there for the run,
-    # and a .gitignore of its own hides it from git.
     @classmethod
     def write_character(cls) -> None:
-        store = ROOT / "characters"
-        cls.companion = f"companions/deploy-test-{uuid.uuid4().hex[:12]}"
-        cls.character = store / cls.companion
-        cls.addClassCleanup(shutil.rmtree, cls.character, ignore_errors=True)
-        write_character(store, cls.companion, definition(), EVERY_LAYER)
-        (cls.character / ".gitignore").write_text("*\n", encoding="utf-8")
-        (cls.character / "photo.jpg").write_bytes(b"stays on the workstation")
-        freeze(load(store, cls.companion))
+        store = cls.workspace / "characters"
+        write_character(store, COMPANION, definition(), EVERY_LAYER)
+        (store / COMPANION / "photo.jpg").write_bytes(b"stays on the workstation")
+        freeze(load(store, COMPANION))
 
     @classmethod
     def worker(cls, *command: str) -> subprocess.CompletedProcess[str]:
@@ -168,20 +170,13 @@ class AnimonioRoleTest(unittest.TestCase):
 
     @classmethod
     def render_example(cls) -> None:
-        docker("cp", str(EXAMPLE), f"{cls.server.container}:{SHIPPED}")
         cls.server.run(*COMPOSE, "exec", "-T", "worker", "mkdir", "-p", RENDERS)
-        cls.server.run(*COMPOSE, "cp", SHIPPED, f"worker:{INPUT}")
         output = f"{RENDERS}/out/example.mp4"
-        cls.rendered = subprocess.run(
-            [
-                *("docker", "exec", cls.server.container, *COMPOSE, "exec", "-T", "worker"),
-                *("animonio", "render", "--engines", "/etc/animonio/engines.yml"),
-                *("--characters", f"{RENDERS}/characters", "--work", f"{RENDERS}/work"),
-                *("--workers", "2", "--output", output, f"{INPUT}/project.yml"),
-            ],
-            capture_output=True,
-            check=False,
-            text=True,
+        cls.rendered = cls.worker(
+            *("animonio", "render", "--engines", "/etc/animonio/engines.yml"),
+            *("--characters", f"{SHARED}/characters", "--environments", f"{SHARED}/environments"),
+            *("--work", f"{RENDERS}/work", "--workers", "2", "--output", output),
+            f"{SHARED}/projects/forest-walk/project.yml",
         )
         report = output.removesuffix(".mp4") + ".render.json"
         cls.report = cls.server.run(*COMPOSE, "exec", "-T", "worker", "cat", report)
@@ -220,50 +215,57 @@ class AnimonioRoleTest(unittest.TestCase):
     def test_worker_runs_the_vault_version_loaded_from_the_unreachable_registry(self) -> None:
         self.assertEqual(self.before["worker"]["Image"], f"{REPOSITORY}:{self.version}")
 
-    def test_stack_directory_holds_its_configuration_and_the_characters_directory(self) -> None:
+    def test_stack_directory_holds_its_configuration_and_the_folders_of_a_workspace(self) -> None:
         names = self.server.run(
-            *("find", STACK, "-mindepth", "1", "-not", "-path", f"{CHARACTERS}/*"),
+            *("find", STACK, "-mindepth", "1"),
+            *(argument for store in STORES for argument in ("-not", "-path", f"{store}/*")),
             *("-printf", "%P\n"),
         ).split()
         self.assertEqual(
-            sorted(names), [".env", "characters", "compose.yml", "config", "config/engines.yml"]
+            sorted(names),
+            [
+                *(".env", "characters", "compose.yml", "config", "config/engines.yml"),
+                *("environments", "projects"),
+            ],
         )
 
-    def test_character_deploy_brings_only_the_frozen_versions(self) -> None:
-        self.assertEqual(self.sent[0].returncode, 0, self.sent[0].stdout[-4000:])
-        frozen = [path for path in (self.character / "v1").rglob("*") if path.is_file()]
-        self.assertTrue(frozen)
+    def test_only_frozen_versions_and_the_project_reach_the_server(self) -> None:
+        for sent in self.sent[: len(COPIES)]:
+            self.assertEqual(sent.returncode, 0, sent.stdout[-4000:])
+        frozen = [
+            path.relative_to(self.workspace).as_posix()
+            for folder in COPIED
+            for path in (self.workspace / folder).rglob("*")
+            if path.is_file()
+        ]
         listing = self.server.run(
-            "find", CHARACTERS, "-type", "f", "-printf", "%P %m %u %g\n"
+            "find", *STORES, "-type", "f", "-printf", "%p %m %u %g\n"
         ).splitlines()
         self.assertEqual(
-            sorted(listing),
-            sorted(
-                f"{self.companion}/{path.relative_to(self.character).as_posix()} 644 root root"
-                for path in frozen
-            ),
+            sorted(listing), sorted(f"{STACK}/{name} 644 root root" for name in frozen)
         )
 
-    def test_a_second_character_deploy_changes_nothing(self) -> None:
-        self.assertEqual(self.sent[1].returncode, 0, self.sent[1].stdout[-4000:])
-        self.assertEqual(recap(self.sent[1].stdout)[HOST]["changed"], 0)
+    def test_a_second_copy_changes_nothing(self) -> None:
+        for sent in self.sent[len(COPIES) :]:
+            self.assertEqual(sent.returncode, 0, sent.stdout[-4000:])
+            self.assertEqual(recap(sent.stdout)[HOST]["changed"], 0)
 
     def test_the_running_worker_reads_the_character_without_a_restart(self) -> None:
         self.assertEqual(
             {service: container["ID"] for service, container in self.kept.items()},
             {service: container["ID"] for service, container in self.pulled.items()},
         )
-        manifest = "v1/manifest.yml"
-        read = self.worker("cat", f"/usr/share/animonio/characters/{self.companion}/{manifest}")
+        manifest = f"characters/{COMPANION}/v1/manifest.yml"
+        read = self.worker("cat", f"{SHARED}/{manifest}")
         self.assertEqual(read.returncode, 0, read.stderr)
-        self.assertEqual(read.stdout, (self.character / manifest).read_text(encoding="utf-8"))
+        self.assertEqual(read.stdout, (self.workspace / manifest).read_text(encoding="utf-8"))
 
     def test_the_engines_file_lets_rig_write_live2d_models_where_cubism_is_enabled(self) -> None:
         engines = yaml.safe_load(self.server.run("cat", f"{STACK}/config/engines.yml"))
         self.assertIsInstance(engines["cubism"], bool)
         self.assertTrue(engines["cubism"])
 
-    def test_the_worker_renders_an_example_through_the_speech_service(self) -> None:
+    def test_the_worker_renders_the_copied_project_through_the_speech_service(self) -> None:
         self.assertEqual(self.rendered.returncode, 0, self.rendered.stderr[-4000:])
         report = json.loads(self.report)
         self.assertEqual(report["status"], "succeeded")
