@@ -11,7 +11,7 @@ from animonio.character.errors import CharacterError, file_problem, located
 from animonio.generation.puppet import files as puppet
 from animonio.spec.character import Definition
 from animonio.spec.load import parse
-from animonio.spec.models import ID_PATTERN
+from animonio.spec.models import CHARACTER_ID_PATTERN
 from animonio.spec.problems import Problem, SpecError, from_validation_error
 
 if TYPE_CHECKING:
@@ -20,7 +20,12 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
 DEFINITION = "character.yml"
-NOT_AN_ID = "is not a character id: lowercase letters and digits joined by single hyphens"
+COMPANIONS = "companions"
+NOT_AN_ID = (
+    "is not a character id: lowercase letters and digits joined by single hyphens, after "
+    f"{COMPANIONS}/ for a companion"
+)
+HOLDS_COMPANIONS = "holds the companions, so no character can have this id"
 
 
 @dataclass(frozen=True)
@@ -80,10 +85,17 @@ def image_problems(path: Path, character: Definition) -> list[str]:
     return problems
 
 
-def load(store: Path, character_id: str) -> Character:
+def folder(store: Path, character_id: str) -> Path:
     directory = store / character_id
-    if not re.fullmatch(ID_PATTERN, character_id):
+    if not re.fullmatch(CHARACTER_ID_PATTERN, character_id):
         raise CharacterError([file_problem(directory, NOT_AN_ID)])
+    if character_id == COMPANIONS:
+        raise CharacterError([file_problem(directory, HOLDS_COMPANIONS)])
+    return directory
+
+
+def load(store: Path, character_id: str) -> Character:
+    directory = folder(store, character_id)
     path = directory / DEFINITION
     character = definition(path)
     found, problems = layers.find(directory, character.layer_format)
