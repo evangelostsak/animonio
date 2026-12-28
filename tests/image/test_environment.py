@@ -15,6 +15,7 @@ from PIL import Image
 from animonio.character.freeze import freeze
 from animonio.environment.frozen import freeze as freeze_world
 from animonio.environment.load import load_world
+from animonio.stages.compose.acting.lively.files import Library
 from animonio.stages.compose.acting.space import Space
 from animonio.stages.compose.build import COMPOSITION
 from animonio.stages.compose.inputs import Stores
@@ -223,7 +224,7 @@ class EnvironmentTest(unittest.TestCase):
         workspace = tempfile.TemporaryDirectory()
         cls.addClassCleanup(workspace.cleanup)
         cls.root = Path(workspace.name)
-        stores = Stores(cls.root / "characters", cls.root / "environments")
+        stores = Stores(cls.root / "characters", cls.root / "environments", Library(None))
         freeze(write_dummy(stores.characters))
         write_world(stores.environments, "yard", YARD)
         evening = LIGHT | {"side": 50, "colour": "#ff4000", "fill": 1}
