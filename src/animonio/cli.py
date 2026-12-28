@@ -12,7 +12,7 @@ from animonio.character import sheet
 from animonio.character.errors import CharacterError
 from animonio.character.figure import sheet as figure_sheet
 from animonio.character.figure.action import sheet as action_sheet
-from animonio.character.figure.action.files import load_action
+from animonio.character.figure.action.files import check_action, load_action
 from animonio.character.figure.files import Figure
 from animonio.character.figure.kinds import load_any
 from animonio.character.freeze import freeze
@@ -948,16 +948,17 @@ def photograph(composition: Path, times: Sequence[float], shots: Path) -> list[P
 def movement(arguments: argparse.Namespace) -> int:
     name = arguments.name
     try:
-        action = load_action(name)
         if arguments.action == "validate":
+            check_action(name)
             sys.stdout.write(f"{name}: valid\n")
             return 0
         found = load_any(arguments.characters, arguments.character)
+        if not isinstance(found, Figure):
+            sys.stderr.write(f"{found.directory}: only a 3D character plays actions\n")
+            return 1
+        action = load_action(name, found.skeleton.kind)
     except CharacterError as error:
         return character_problems(error)
-    if not isinstance(found, Figure):
-        sys.stderr.write(f"{found.directory}: only a 3D character plays actions\n")
-        return 1
     try:
         drawn = action_sheet.render(found, Path(name).stem, action, photograph)
     except RenderError as error:
