@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from animonio.spec.models import Project
-from animonio.stages.audio.sounds import effects, problems, used
+from animonio.stages.audio.sounds import called, effects, problems, used
 from animonio.stages.qa.probe import ProbeError
 from tests.unit.pipeline.documents import minimal
 
@@ -56,6 +56,15 @@ class UsedTest(unittest.TestCase):
 
     def test_a_project_without_sounds_plays_nothing(self) -> None:
         self.assertEqual((used(project({})), effects(project({}))), ([], []))
+
+    def test_a_character_makes_a_sound_only_where_an_act_says_so(self) -> None:
+        dog = {"type": "character", "character": "rex"}
+        silent = {
+            "elements": [{"type": "text", "text": "Hi."}, dog | {"acts": [{"look": "ahead"}]}]
+        }
+        barks = {"elements": [dog, dog | {"acts": [{"look": "ahead"}, {"sound": "bark"}]}]}
+        self.assertFalse(called(project({}, silent)))
+        self.assertTrue(called(project(silent, barks)))
 
 
 class ProblemsTest(unittest.TestCase):
