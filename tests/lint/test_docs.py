@@ -10,9 +10,8 @@ from pydantic.fields import FieldInfo
 
 from animonio.character.figure import definition as figure
 from animonio.character.figure.action import definition as action
-from animonio.character.figure.action.files import action_problems, library, load_action
+from animonio.character.figure.action.files import action_problems, shelved
 from animonio.character.figure.contract import (
-    FOLDERS,
     FOUR_LEGGED,
     SHAPES,
     SKELETONS,
@@ -42,6 +41,7 @@ ACTIONS = ROOT / "docs" / "guides" / "writing-actions.md"
 ENVIRONMENTS = ROOT / "docs" / "guides" / "building-environments.md"
 SITUATIONS = ROOT / "docs" / "guides" / "writing-situations.md"
 WORKSPACES = ROOT / "docs" / "guides" / "workspaces.md"
+LIBRARY = files.Library(None)
 SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 ROW = re.compile(
     r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
@@ -445,7 +445,8 @@ class FormatReferenceTest(unittest.TestCase):
         for kind, title in KINDS.items():
             expected = {
                 name: ("in a loop" if found.loop else "once", found.length, found.speed)
-                for name, found in ((name, load_action(name, kind)) for name in library(kind))
+                for name in LIBRARY.actions.files[kind]
+                for found in [shelved(LIBRARY.actions, name, kind)]
             }
             listed = {
                 name: (plays, float(seconds), float(speed))
@@ -460,7 +461,7 @@ class FormatReferenceTest(unittest.TestCase):
 
     def test_the_situation_example_is_a_valid_situation_that_sets_every_field(self) -> None:
         shown = lively.Situation.model_validate(example(SITUATIONS, "Example"))
-        self.assertEqual(files.problems(shown, TWO_LEGGED), [])
+        self.assertEqual(files.problems(shown, TWO_LEGGED, LIBRARY), [])
         self.assertEqual(unset_fields(shown, TABLES[SITUATIONS]), [])
 
     def test_the_guide_lists_every_situation_with_its_small_movements(self) -> None:
@@ -472,19 +473,19 @@ class FormatReferenceTest(unittest.TestCase):
                 if row.startswith("| `")
             ]
             listed = {name: named for name, *named in rows}
-            for name in files.names(files.SITUATIONS / FOLDERS[kind]):
+            for name in LIBRARY.situations.files[kind]:
                 with self.subTest(skeleton=kind, situation=name):
-                    kinds = files.situation(kind, name).movements.kinds
+                    kinds = files.situation(LIBRARY, kind, name).movements.kinds
                     self.assertEqual(listed.pop(name)[-len(kinds) :], list(kinds))
-            self.assertEqual(set(listed), files.names(files.MOVEMENTS / FOLDERS[kind]))
+            self.assertEqual(listed.keys(), LIBRARY.movements.files[kind].keys())
 
     def test_the_guide_lists_every_small_movement_with_its_length(self) -> None:
         sections = reference_sections(SITUATIONS)
         for kind, title in KINDS.items():
             rows = re.findall(r"^\| `([\w-]+)` \| ([\d.]+) \|", sections[title], re.MULTILINE)
             expected = {
-                name: files.movement(name, kind).length
-                for name in files.names(files.MOVEMENTS / FOLDERS[kind])
+                name: files.movement(name, kind, LIBRARY).length
+                for name in LIBRARY.movements.files[kind]
             }
             with self.subTest(skeleton=kind):
                 self.assertEqual({name: float(seconds) for name, seconds in rows}, expected)
