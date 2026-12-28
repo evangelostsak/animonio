@@ -11,7 +11,16 @@ from pydantic.fields import FieldInfo
 from animonio.character.figure import definition as figure
 from animonio.character.figure.action import definition as action
 from animonio.character.figure.action.files import action_problems, library, load_action
-from animonio.character.figure.contract import LIMBS, SHAPES, TRUNK, Bone, Span
+from animonio.character.figure.contract import (
+    FOLDERS,
+    FOUR_LEGGED,
+    SHAPES,
+    SKELETONS,
+    TWO_LEGGED,
+    Kind,
+    Skeleton,
+    Span,
+)
 from animonio.environment import definition as environment
 from animonio.generation.puppet import brief as puppet
 from animonio.spec import character, checks, engines, generation, models, recipe, workflow
@@ -59,6 +68,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Common Element Fields": models.Placement,
         "Character Elements": models.CharacterElement,
         "Acts": models.Act,
+        "Following": models.Follow,
         "Places": models.Place,
         "Spots": models.Spot,
         "Turns": models.Turn,
@@ -94,6 +104,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "3D Character": figure.Definition,
         "Expressions": figure.Expression,
         "Hand Shapes": figure.Hand,
+        "Character Sounds": figure.Sound,
         "Outfits File": figure.Wardrobe,
         "Outfits": figure.Outfit,
         "Accessories": figure.Accessory,
@@ -136,8 +147,10 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Gait": lively.Gait,
         "Glances": lively.Glances,
         "Movements": lively.Movements,
+        "Following": lively.Following,
     },
 }
+KINDS: dict[Kind, str] = {TWO_LEGGED: "On Two Legs", FOUR_LEGGED: "On Four Legs"}
 ELEMENTS = (
     models.CharacterElement,
     models.ImageElement,
@@ -185,12 +198,15 @@ def limits(span: Span) -> str:
     return "-" if span == (0, 0) else f"{span[0]} to {span[1]}"
 
 
-def bone_row(name: str, bone: Bone) -> str:
-    side = "<side>" if name in LIMBS else ""
-    parent = f"<side>{bone.parent}" if bone.parent in LIMBS else bone.parent
-    hangs = "-" if parent is None else f"`{parent}`"
-    spans = (limits(span) for span in (bone.x, bone.y, bone.z, bone.twist))
-    return f"| `{side}{name}` | {hangs} | {' | '.join(spans)} |"
+def bone_rows(skeleton: Skeleton) -> list[str]:
+    limbs, rows = skeleton.limbs, []
+    for name, bone in (skeleton.trunk | limbs).items():
+        side = "<side>" if name in limbs else ""
+        parent = f"<side>{bone.parent}" if bone.parent in limbs else bone.parent
+        hangs = "-" if parent is None else f"`{parent}`"
+        spans = (limits(span) for span in (bone.x, bone.y, bone.z, bone.twist))
+        rows.append(f"| `{side}{name}` | {hangs} | {' | '.join(spans)} |")
+    return rows
 
 
 def unset_fields(document: BaseModel, tables: dict[str, type[BaseModel]]) -> list[tuple[str, str]]:
@@ -330,12 +346,12 @@ class FormatReferenceTest(unittest.TestCase):
     def test_the_3d_and_outfits_examples_are_valid_and_set_every_field(self) -> None:
         tables = TABLES[CHARACTER_FORMAT]
         dummy = figure.Definition.model_validate(example(CHARACTER_FORMAT, "3D Example"))
-        titles = ("3D Character", "Expressions", "Hand Shapes")
+        titles = ("3D Character", "Expressions", "Hand Shapes", "Character Sounds")
         self.assertEqual(unset_fields(dummy, {title: tables[title] for title in titles}), [])
         document = example(CHARACTER_FORMAT, "Outfits Example", "json")
         wardrobe = figure.Wardrobe.model_validate(document)
-        titles = ("Outfits File", "Outfits", "Accessories")
-        self.assertEqual(unset_fields(wardrobe, {title: tables[title] for title in titles}), [])
+        worn = {title: tables[title] for title in ("Outfits File", "Outfits", "Accessories")}
+        self.assertEqual(unset_fields(wardrobe, worn), [])
         committed = ROOT / "characters" / "dummy" / "model" / "outfits.json"
         self.assertEqual(document, json.loads(committed.read_text(encoding="utf-8")))
 
@@ -345,11 +361,16 @@ class FormatReferenceTest(unittest.TestCase):
 
     def test_the_bones_and_shape_keys_are_the_ones_of_the_contract(self) -> None:
         sections = reference_sections(CHARACTER_FORMAT)
-        rows = [row for row in sections["Bones"].splitlines() if row.startswith("| `")]
-        bones = [bone_row(name, bone) for name, bone in (TRUNK | LIMBS).items()]
-        self.assertEqual(rows, bones)
+        for kind, title in ((TWO_LEGGED, "Bones"), (FOUR_LEGGED, "Four Legs")):
+            with self.subTest(skeleton=kind):
+                rows = [row for row in sections[title].splitlines() if row.startswith("| `")]
+                self.assertEqual(rows, bone_rows(SKELETONS[kind]))
         listed = re.findall(r"`(\w+/\w+)`", sections["Shape Keys"])
         self.assertEqual(sorted(listed), sorted(SHAPES))
+        four = SKELETONS[FOUR_LEGGED]
+        more = [name for name in four.shapes if name not in SHAPES]
+        for name in (*more, *four.empties, *four.calls):
+            self.assertIn(f"`{name}`", sections["Four Legs"])
 
     def test_the_engines_example_is_a_valid_engines_file_that_sets_every_field(self) -> None:
         document = engines.Engines.model_validate(example(SPEECH, "Example"))
@@ -415,46 +436,53 @@ class FormatReferenceTest(unittest.TestCase):
         self.assertEqual(unset_fields(shown, TABLES[ACTIONS]), [])
 
     def test_the_guide_lists_every_action_of_the_library_with_its_length_and_speed(self) -> None:
-        expected = {
-            name: ("in a loop" if found.loop else "once", found.length, found.speed)
-            for name, found in ((name, load_action(name)) for name in library())
-        }
-        listed = {
-            name: (plays, float(seconds), float(speed))
-            for name, plays, seconds, speed in re.findall(
-                r"^\| `(\w+)` \| ([^|]+) \| ([\d.]+) \| ([\d.]+) \|",
-                reference_sections(ACTIONS)["The Library"],
-                re.MULTILINE,
-            )
-        }
-        self.assertEqual(listed, expected)
+        sections = reference_sections(ACTIONS)
+        for kind, title in KINDS.items():
+            expected = {
+                name: ("in a loop" if found.loop else "once", found.length, found.speed)
+                for name, found in ((name, load_action(name, kind)) for name in library(kind))
+            }
+            listed = {
+                name: (plays, float(seconds), float(speed))
+                for name, plays, seconds, speed in re.findall(
+                    r"^\| `([\w-]+)` \| ([^|]+) \| ([\d.]+) \| ([\d.]+) \|",
+                    sections[title],
+                    re.MULTILINE,
+                )
+            }
+            with self.subTest(skeleton=kind):
+                self.assertEqual(listed, expected)
 
     def test_the_situation_example_is_a_valid_situation_that_sets_every_field(self) -> None:
         shown = lively.Situation.model_validate(example(SITUATIONS, "Example"))
-        self.assertEqual(files.problems(shown), [])
+        self.assertEqual(files.problems(shown, TWO_LEGGED), [])
         self.assertEqual(unset_fields(shown, TABLES[SITUATIONS]), [])
 
     def test_the_guide_lists_every_situation_with_its_small_movements(self) -> None:
-        rows = [
-            re.findall(r"`([\w-]+)`", row)
-            for row in reference_sections(SITUATIONS)["The Library"].splitlines()
-            if row.startswith("| `")
-        ]
-        listed = {name: named for name, *named in rows}
-        for name in files.names(files.SITUATIONS):
-            with self.subTest(situation=name):
-                kinds = files.situation(name).movements.kinds
-                self.assertEqual(listed.pop(name)[-len(kinds) :], list(kinds))
-        self.assertEqual(set(listed), files.names(files.MOVEMENTS))
+        sections = reference_sections(SITUATIONS)
+        for kind, title in KINDS.items():
+            rows = [
+                re.findall(r"`([\w-]+)`", row)
+                for row in sections[title].splitlines()
+                if row.startswith("| `")
+            ]
+            listed = {name: named for name, *named in rows}
+            for name in files.names(files.SITUATIONS / FOLDERS[kind]):
+                with self.subTest(skeleton=kind, situation=name):
+                    kinds = files.situation(kind, name).movements.kinds
+                    self.assertEqual(listed.pop(name)[-len(kinds) :], list(kinds))
+            self.assertEqual(set(listed), files.names(files.MOVEMENTS / FOLDERS[kind]))
 
     def test_the_guide_lists_every_small_movement_with_its_length(self) -> None:
-        listed = re.findall(
-            r"^\| `([\w-]+)` \| ([\d.]+) \|",
-            reference_sections(SITUATIONS)["The Library"],
-            re.MULTILINE,
-        )
-        expected = {name: files.movement(name).length for name in files.names(files.MOVEMENTS)}
-        self.assertEqual({name: float(seconds) for name, seconds in listed}, expected)
+        sections = reference_sections(SITUATIONS)
+        for kind, title in KINDS.items():
+            rows = re.findall(r"^\| `([\w-]+)` \| ([\d.]+) \|", sections[title], re.MULTILINE)
+            expected = {
+                name: files.movement(name, kind).length
+                for name in files.names(files.MOVEMENTS / FOLDERS[kind])
+            }
+            with self.subTest(skeleton=kind):
+                self.assertEqual({name: float(seconds) for name, seconds in rows}, expected)
 
     def test_the_manifest_example_is_a_valid_manifest(self) -> None:
         manifest = character.Manifest.model_validate(example(CHARACTER_FORMAT, "Frozen Versions"))
