@@ -11,6 +11,7 @@ import yaml
 from PIL import Image
 
 from animonio.character.errors import CharacterError
+from animonio.character.load import NOT_AN_ID
 from animonio.generation import cutout, prompts, studio
 from animonio.generation.client import GenerationError, Progress, Started
 from animonio.generation.studio import Studio, candidates, pick, variants
@@ -260,12 +261,7 @@ class CandidatesTest(StudioCase):
             candidates(self.store, "Max", 7, self.studio)
         self.assertEqual(
             self.problems(raised.exception),
-            [
-                (
-                    f"{self.store / 'Max'}: is not a character id: lowercase letters and digits "
-                    "joined by single hyphens"
-                )
-            ],
+            [f"{self.store / 'Max'}: {NOT_AN_ID}"],
         )
         (self.directory / "generation.yml").write_text("name: Max\n", encoding="utf-8")
         with self.assertRaises(CharacterError) as raised:
