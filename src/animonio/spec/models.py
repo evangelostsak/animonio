@@ -4,10 +4,9 @@ from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_val
 from pydantic_core import PydanticCustomError
 
 ID_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
-CHARACTER_REF_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$"
-# Exception: written unlike the pattern of a character, because the message of a mismatch hangs on
-# the pattern.
-ENVIRONMENT_REF_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*@v[1-9][0-9]*$"
+CHARACTER_ID_PATTERN = r"^(companions/)?[a-z0-9]+(-[a-z0-9]+)*$"
+CHARACTER_REF_PATTERN = r"^(companions/)?[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$"
+ENVIRONMENT_REF_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*@v[1-9][0-9]*$"
 NAME_PATTERN = r"^\S+$"
 TEXT_PATTERN = r"\S"
 LANGUAGE_PATTERN = r"^[a-z]{2}$"
@@ -121,10 +120,16 @@ class Character(Strict):
     ref: Annotated[
         str,
         Field(
-            pattern=CHARACTER_REF_PATTERN, description="Frozen character version, such as max@v2."
+            pattern=CHARACTER_REF_PATTERN,
+            description=(
+                "Frozen character version, such as max@v2, or companions/rex@v1 for a companion."
+            ),
         ),
     ]
-    voice: Annotated[Id, Field(description="Id of the voice the character speaks with.")]
+    voice: Annotated[
+        Id | None,
+        Field(description="Id of the voice the character speaks with; null for one without lines."),
+    ] = None
     outfit: Annotated[
         Id | None,
         Field(description="Outfit a 3D character wears; null means the first one it has."),
@@ -322,6 +327,21 @@ Look = Annotated[
 ]
 
 
+class Follow(Strict):
+    who: Annotated[Id, Field(description="Name of the 3D character that it follows.")]
+    distance: Annotated[
+        float,
+        Field(
+            ge=0.4,
+            le=5,
+            description=(
+                "Metres that it stays from that character; it comes closer where a situation "
+                "says so."
+            ),
+        ),
+    ]
+
+
 class Act(Strict):
     line: Annotated[
         Id | None,
@@ -331,7 +351,9 @@ class Act(Strict):
     action: Annotated[
         Id | None,
         Field(
-            description="Action of the library that the character plays; walk or run only with go."
+            description=(
+                "Action of the library that the character plays; walk, run, or trot only with go."
+            )
         ),
     ] = None
     go: Annotated[
@@ -339,7 +361,7 @@ class Act(Strict):
         Field(
             description=(
                 "Place that the character goes to, or the name of a place of the environment; it "
-                "walks unless action is run."
+                "walks unless action is run or trot."
             )
         ),
     ] = None
@@ -370,14 +392,39 @@ class Act(Strict):
         dict[Literal["left", "right"], Id | None],
         Field(description="Hand shape of each hand; null leaves the hand to the action again."),
     ] = {}
+    follow: Annotated[
+        Follow | None,
+        Field(
+            description=(
+                "Whom a character on four legs follows, until it goes somewhere, follows somebody "
+                "else, or plays an action that lasts."
+            )
+        ),
+    ] = None
+    sound: Annotated[
+        Id | None,
+        Field(description="Sound of the 3D character that it makes, such as bark."),
+    ] = None
 
     @model_validator(mode="after")
     def _says_what_to_do(self) -> Self:
-        said = (self.action, self.go, self.face, self.look, self.expression)
-        if not self.hands and all(field is None for field in said):
+        moves = (self.action, self.go, self.face, self.follow)
+        shows = (self.look, self.expression, self.sound)
+        if not self.hands and all(field is None for field in (*moves, *shows)):
             raise PydanticCustomError(
-                "empty_act", "needs an action, go, face, look, expression, or hands"
+                "empty_act",
+                "needs an action, go, face, look, expression, hands, follow, or sound",
             )
+        return self
+
+    @model_validator(mode="after")
+    def _follows_or_does_something_else(self) -> Self:
+        if self.follow is not None:
+            for name in ("action", "go", "face"):
+                if getattr(self, name) is not None:
+                    raise PydanticCustomError(
+                        "follow_alone", "has either follow or {name}", {"name": name}
+                    )
         return self
 
 
