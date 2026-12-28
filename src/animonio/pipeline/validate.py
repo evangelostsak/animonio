@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from animonio.character.errors import CharacterError
+from animonio.pipeline.cache import digest
 from animonio.spec.load import load, load_engines
 from animonio.spec.problems import SpecError
 from animonio.stages.audio import sounds
@@ -33,8 +35,16 @@ class InvalidError(Exception):
 
 @dataclass(frozen=True)
 class Validated:
+    """Args:
+    project, engines: the files, loaded and checked.
+    own_files: the SHA-256 digest of every file of the workspace that shapes the video, by its
+        path in the workspace.
+    ffmpeg_version: the version of the installed FFmpeg.
+    """
+
     project: Project
     engines: Engines
+    own_files: dict[str, str | None]
     ffmpeg_version: str
 
 
@@ -52,7 +62,8 @@ def validate(
     """Args:
     project_file: the project file to load and check.
     engines_file: the engines file whose engines speak and transcribe the lines.
-    stores: the directories that hold the frozen characters and environments the project names.
+    stores: the directories that hold the frozen characters and environments the project names, and
+        the actions, small movements, and situations that have a name.
     ffprobe: runs ffprobe on every clip the project shows and every sound it plays.
     ffmpeg_version: asks the installed FFmpeg for its version.
 
@@ -82,7 +93,12 @@ def validate(
     unfrozen = rehearse.unfrozen(project, stores)
     if unfrozen:
         raise InvalidError([str(problem) for problem in unfrozen])
+    try:
+        owned = rehearse.owned(project, stores)
+    except CharacterError as error:
+        raise InvalidError([str(problem) for problem in error.problems]) from None
     wrong = rehearse.problems(project, stores)
     if wrong:
         raise located(project_file, wrong)
-    return Validated(project, engines, ffmpeg_version())
+    own_files = {"/".join(path.parts[-3:]): digest(path) for path in owned}
+    return Validated(project, engines, own_files, ffmpeg_version())
