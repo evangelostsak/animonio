@@ -10,12 +10,10 @@ import yaml
 from animonio.character.errors import CharacterError
 from animonio.character.figure.action.files import (
     LIBRARY,
+    Shelf,
     action_problems,
     check_action,
-    gaits,
-    library,
     load_action,
-    shelf,
 )
 from animonio.character.figure.action.motion import Motion, flat, motion
 from animonio.character.figure.action.plan import Order, Planner, alone
@@ -28,7 +26,7 @@ from animonio.character.figure.contract import (
     TWO_LEGGED,
     Kind,
 )
-from tests.unit.character.figure.action.bodies import HANDS, Array, Build, build, dog
+from tests.unit.character.figure.action.bodies import HANDS, SHELF, Array, Build, build, dog
 from tests.unit.character.figure.action.test_motion import action, contact
 
 NAMES = "celebrate, idle, jump, point, run, sit, walk, wave"
@@ -51,8 +49,15 @@ BODIES = {
 }
 DOG = dog()
 DOGS = {"dog": DOG, "wolf": dog(1.8, wide=0.9), "puppy": dog(0.5, long=0.95, wide=1.1)}
-MOTIONS = {name: motion(load_action(name, TWO_LEGGED), HANDS) for name in library(TWO_LEGGED)}
-ANIMALS = {name: motion(load_action(name, FOUR_LEGGED), {}) for name in library(FOUR_LEGGED)}
+MOTIONS = {
+    name: motion(load_action(name, TWO_LEGGED, SHELF), HANDS)
+    for name in sorted(SHELF.files[TWO_LEGGED])
+}
+ANIMALS = {
+    name: motion(load_action(name, FOUR_LEGGED, SHELF), {})
+    for name in sorted(SHELF.files[FOUR_LEGGED])
+}
+NOD = {"loop": False, "seconds": 1, "contacts": [], "poses": [{"at": 0}]}
 DEEDS = {name: played for name, played in ANIMALS.items() if not played.over}
 PLAYED: list[tuple[str, Build, str, Motion]] = [
     (body, made, name, played)
@@ -105,48 +110,48 @@ class LoadActionTest(unittest.TestCase):
 
     def failure(self, name: str, kind: Kind = TWO_LEGGED) -> list[str]:
         with self.assertRaises(CharacterError) as raised:
-            load_action(name, kind)
+            load_action(name, kind, SHELF)
         return [str(problem) for problem in raised.exception.problems]
 
     def test_every_action_of_the_library_is_valid(self) -> None:
         for kind, names in ((TWO_LEGGED, NAMES), (FOUR_LEGGED, ANIMAL_NAMES)):
-            self.assertEqual(", ".join(library(kind)), names)
-            for name, path in shelf(kind).items():
+            self.assertEqual(", ".join(sorted(SHELF.files[kind])), names)
+            for name, path in SHELF.files[kind].items():
                 with self.subTest(kind=kind, name=name):
                     self.assertEqual(path.relative_to(LIBRARY).parts[0], FOLDERS[kind])
-                    self.assertEqual(load_action(name, kind), load_action(str(path), kind))
+                    self.assertEqual(
+                        load_action(name, kind, SHELF), load_action(str(path), kind, SHELF)
+                    )
 
     def test_an_unknown_action_is_reported_with_those_that_exist(self) -> None:
         for kind, names in ((TWO_LEGGED, NAMES), (FOUR_LEGGED, ANIMAL_NAMES)):
             for name in ("dance", "../library/walk"):
                 with self.subTest(kind=kind, name=name):
-                    message = f"is no {kind} action of the library, expected one of: {names}"
+                    message = f"is no {kind} action, expected one of: {names}"
                     self.assertEqual(self.failure(name, kind), [f"{name}: {message}"])
 
     def test_an_action_of_ones_own_is_loaded_by_its_path(self) -> None:
         path = self.directory / "nod.yml"
-        document = {"loop": False, "seconds": 1, "contacts": [], "poses": [{"at": 0}]}
-        path.write_text(yaml.safe_dump(document), encoding="utf-8")
-        self.assertEqual(load_action(str(path), TWO_LEGGED), action(seconds=1))
+        path.write_text(yaml.safe_dump(NOD), encoding="utf-8")
+        self.assertEqual(load_action(str(path), TWO_LEGGED, SHELF), action(seconds=1))
         message = "skeleton: is made for a two-legged character, and this one is four-legged"
         self.assertEqual(self.failure(str(path), FOUR_LEGGED), [f"{path}: {message}"])
 
     def test_an_action_is_checked_for_every_skeleton_that_has_it(self) -> None:
         path = self.directory / "nod.yml"
-        document = {"loop": False, "seconds": 1, "contacts": [], "poses": [{"at": 0}]}
         for skeleton in SKELETONS:
-            path.write_text(yaml.safe_dump(document | {"skeleton": skeleton}), encoding="utf-8")
-            check_action(str(path))
+            path.write_text(yaml.safe_dump(NOD | {"skeleton": skeleton}), encoding="utf-8")
+            check_action(str(path), SHELF)
         for name in ("walk", "wave", "wag"):
-            check_action(name)
+            check_action(name, SHELF)
         listed = ", ".join(sorted({*NAMES.split(", "), *ANIMAL_NAMES.split(", ")}))
-        path.write_text(yaml.safe_dump(document | {"poses": [{"at": 2}]}), encoding="utf-8")
+        path.write_text(yaml.safe_dump(NOD | {"poses": [{"at": 2}]}), encoding="utf-8")
         for name, message in (
-            ("dance", f"is no action of the library, expected one of: {listed}"),
+            ("dance", f"is no action, expected one of: {listed}"),
             (str(path), "poses[0].at: lies after the end of the action"),
         ):
             with self.subTest(name), self.assertRaises(CharacterError) as raised:
-                check_action(name)
+                check_action(name, SHELF)
             self.assertEqual(
                 [str(one) for one in raised.exception.problems], [f"{name}: {message}"]
             )
@@ -170,6 +175,74 @@ class LoadActionTest(unittest.TestCase):
             [
                 f"{path}: poses[0].turns.tail: unknown bone",
                 f"{path}: poses[0].turns.head.x: 26 is beyond the limits -25 to 25",
+            ],
+        )
+
+
+class ShelfTest(unittest.TestCase):
+    directory: Path
+    shelf: Shelf
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name) / "actions"
+        self.shelf = Shelf(LIBRARY, self.directory)
+
+    def write(self, name: str, **fields: object) -> Path:
+        path = self.directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(NOD | fields), encoding="utf-8")
+        return path
+
+    def failure(self) -> list[str]:
+        with self.assertRaises(CharacterError) as raised:
+            _ = self.shelf.files
+        return [str(problem) for problem in raised.exception.problems]
+
+    def test_a_shelf_without_files_of_a_workspace_holds_those_of_animonio(self) -> None:
+        self.assertEqual(self.shelf.owned, {TWO_LEGGED: {}, FOUR_LEGGED: {}})
+        self.assertEqual(self.shelf.files, SHELF.files)
+
+    def test_the_files_of_a_workspace_have_a_name_for_the_skeleton_of_their_folder(self) -> None:
+        two = self.write("two-legged/nod.yml")
+        four = self.write("four-legged/nod.yml", skeleton=FOUR_LEGGED, seconds=2)
+        only = self.write("four-legged/wave.yml", skeleton=FOUR_LEGGED)
+        (self.directory / "notes.txt").write_text("mine", encoding="utf-8")
+        self.assertEqual(
+            self.shelf.owned, {TWO_LEGGED: {"nod": two}, FOUR_LEGGED: {"nod": four, "wave": only}}
+        )
+        self.assertEqual(self.shelf.files[TWO_LEGGED].keys(), {*NAMES.split(", "), "nod"})
+        self.assertEqual(load_action("nod", TWO_LEGGED, self.shelf).seconds, 1)
+        self.assertEqual(load_action("nod", FOUR_LEGGED, self.shelf).seconds, 2)
+        self.assertEqual(self.shelf.kinds("nod", "action"), [TWO_LEGGED, FOUR_LEGGED])
+        self.assertEqual(self.shelf.kinds("walk", "action"), [TWO_LEGGED, FOUR_LEGGED])
+        self.assertEqual(self.shelf.kinds("point", "action"), [TWO_LEGGED])
+
+    def test_a_check_reads_the_file_of_every_skeleton(self) -> None:
+        self.write("two-legged/nod.yml")
+        path = self.write("four-legged/nod.yml")
+        with self.assertRaises(CharacterError) as raised:
+            check_action("nod", self.shelf)
+        message = "skeleton: is made for a two-legged character, and this one is four-legged"
+        self.assertEqual([str(one) for one in raised.exception.problems], [f"{path}: {message}"])
+
+    def test_every_file_with_a_name_of_animonio_or_without_a_skeleton_is_named(self) -> None:
+        walk = self.write("two-legged/walk.yml")
+        self.write("two-legged/nod.yml")
+        trot = self.write("four-legged/trot.yml", skeleton=FOUR_LEGGED)
+        loose, deep = self.write("skip.yml"), self.write("two-legged/old/hop.yml")
+        shipped = SHELF.files[TWO_LEGGED]["walk"], SHELF.files[FOUR_LEGGED]["trot"]
+        two, four = self.directory / "two-legged", self.directory / "four-legged"
+        stray = f"lies in no folder of a skeleton: move it into {two} or {four}"
+        taken = "has the name of {}, which comes with Animonio: rename it"
+        self.assertEqual(
+            self.failure(),
+            [
+                f"{trot}: {taken.format(shipped[1])}",
+                f"{loose}: {stray}",
+                f"{deep}: {stray}",
+                f"{walk}: {taken.format(shipped[0])}",
             ],
         )
 
@@ -345,8 +418,6 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(loops, {"celebrate", "idle", "run", "walk"})
         moving = {name for name, played in MOTIONS.items() if played.speed > 0}
         self.assertEqual(moving, {"run", "walk"})
-
-        self.assertEqual(gaits(TWO_LEGGED), moving)
         staying = {name for name, played in MOTIONS.items() if played.stays}
         self.assertEqual(staying, {"point", "sit"})
 
@@ -354,7 +425,8 @@ class LibraryTest(unittest.TestCase):
         loops = {name for name, played in ANIMALS.items() if played.loop}
         still = {"dig", "idle", "stand", "tail-still", "wag"}
         self.assertEqual(loops, {*still, "walk", "trot", "run"})
-        self.assertEqual(gaits(FOUR_LEGGED), {"walk", "trot", "run"})
+        moving = {name for name, played in ANIMALS.items() if played.speed > 0}
+        self.assertEqual(moving, {"walk", "trot", "run"})
         staying = {name for name, played in ANIMALS.items() if played.stays}
         self.assertEqual(staying, {"curious", "give-paw", "lie", "sad", "sit", "sleep"})
         self.assertEqual(ANIMALS.keys() - DEEDS.keys(), {"tail-still", "wag"})
@@ -453,7 +525,7 @@ class LibraryTest(unittest.TestCase):
     def change(self, one: str, other: str) -> list[Posed]:
         """Returns the poses from one action until the next one is reached."""
         asked = [
-            Order(starts, MOTIONS[name], (0, far) if name in gaits(TWO_LEGGED) else None, None)
+            Order(starts, MOTIONS[name], (0, far) if MOTIONS[name].speed else None, None)
             for starts, name, far in ((0, one, 0.5), (1, other, 1))
         ]
         planner = Planner(CHILD.rig, MOTIONS["idle"], 0, (0, 0), lambda _: 0)
