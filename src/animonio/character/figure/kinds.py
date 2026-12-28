@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
-from animonio.character.errors import CharacterError, file_problem, located
+from animonio.character.errors import CharacterError, located
 from animonio.character.figure.definition import KIND
 from animonio.character.figure.files import load_figure
-from animonio.character.load import DEFINITION, NOT_AN_ID, load
+from animonio.character.load import DEFINITION, folder, load
 from animonio.spec.load import parse
-from animonio.spec.models import ID_PATTERN
 from animonio.spec.problems import SpecError
 
 if TYPE_CHECKING:
@@ -28,9 +26,7 @@ def is_figure(directory: Path) -> bool:
 
 
 def load_any(store: Path, character_id: str) -> Character | Figure:
-    directory = store / character_id
-    if not re.fullmatch(ID_PATTERN, character_id):
-        raise CharacterError([file_problem(directory, NOT_AN_ID)])
+    directory = folder(store, character_id)
     if is_figure(directory):
         return load_figure(directory, character_id)
     return load(store, character_id)
