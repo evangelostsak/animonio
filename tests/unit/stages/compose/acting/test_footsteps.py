@@ -7,10 +7,9 @@ from unittest.mock import patch
 
 from animonio.character.figure.files import read_surface
 from animonio.spec.models import Project
-from animonio.stages.compose.acting import direct, footsteps, surround
-from animonio.stages.compose.acting.casting import cast
+from animonio.stages.compose.acting import direct, footsteps
 from animonio.stages.compose.acting.footsteps import walked, write
-from animonio.stages.compose.acting.rehearse import guessed, sceneries
+from animonio.stages.compose.acting.rehearse import gathered, guessed, sceneries
 from animonio.stages.timeline.layout import layout
 from tests.unit.character.figure.action.test_rig import CloseTest
 from tests.unit.stages.compose.acting.lively.roles import DUMMY, character, dog, scenery
@@ -68,12 +67,10 @@ class WriteTest(RehearseTest):
         document = self.project().model_dump(mode="json")
         document["scenes"] = list(scenes)
         project = Project.model_validate(document)
-        actors = cast(project, self.stores.characters)
-        worlds = surround.worlds(project, self.stores.environments)
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             laid = layout(project, guessed(project))
-            write(sceneries(project, laid, actors, worlds), work)
+            write(sceneries(project, laid, gathered(project, self.stores)), work)
             return (work / "steps.json").read_text(encoding="utf-8")
 
     def test_the_walk_is_planned_for_the_scene_and_the_shape_of_the_picture(self) -> None:
