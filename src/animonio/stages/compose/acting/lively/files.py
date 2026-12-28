@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING
 from animonio.character.errors import CharacterError, located
 from animonio.character.figure.action.definition import Angles, Shift
 from animonio.character.figure.action.files import SUFFIX, load_action, turn_problems
-from animonio.character.figure.contract import SHAPES
+from animonio.character.figure.contract import FOLDERS, SKELETONS
 from animonio.character.load import document
 from animonio.spec.problems import Problem, unknown
 from animonio.stages.compose.acting.lively.definition import (
+    Following,
     Gait,
     Glances,
     Movements,
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from animonio.character.figure.action.definition import Action
+    from animonio.character.figure.contract import Kind
 
 SITUATIONS = Path(__file__).with_name("situations")
 MOVEMENTS = Path(__file__).with_name("movements")
@@ -33,34 +35,34 @@ def names(folder: Path) -> set[str]:
 
 
 @cache
-def movement(name: str) -> Action:
-    return load_action(str(MOVEMENTS / f"{name}{SUFFIX}"))
+def movement(name: str, kind: Kind) -> Action:
+    return load_action(str(MOVEMENTS / FOLDERS[kind] / f"{name}{SUFFIX}"), kind)
 
 
-def problems(situation: Situation) -> list[Problem]:
-    known = names(MOVEMENTS)
+def problems(situation: Situation, kind: Kind) -> list[Problem]:
+    known, skeleton = names(MOVEMENTS / FOLDERS[kind]), SKELETONS[kind]
     return [
         *(
             problem
             for where, posture in (("stand", situation.stand), ("walk", situation.walk))
-            for problem in turn_problems(where, posture.turns)
+            for problem in turn_problems(where, posture.turns, skeleton)
         ),
         *(
             problem
             for shape in situation.face
-            for problem in unknown(f"face.{shape}", "shape key", shape, SHAPES)
+            for problem in unknown(f"face.{shape}", "shape key", shape, skeleton.shapes)
         ),
         *(
             problem
-            for kind in situation.movements.kinds
-            for problem in unknown(f"movements.kinds.{kind}", "small movement", kind, known)
+            for name in situation.movements.kinds
+            for problem in unknown(f"movements.kinds.{name}", "small movement", name, known)
         ),
     ]
 
 
-def read(path: Path) -> Situation:
+def read(path: Path, kind: Kind) -> Situation:
     situation = document(path, Situation)
-    wrong = problems(situation)
+    wrong = problems(situation, kind)
     if wrong:
         raise CharacterError(located(path, wrong))
     return situation
@@ -94,7 +96,7 @@ def together(ones: Sequence[Situation]) -> Situation:
     ones: situations that hold at the same time.
 
     Returns the one that they make: postures and kinds of movements add up, the slowest walk, the
-    strongest feeling, and the shortest pause win.
+    strongest feeling, the shortest pause, the calmest tail, and the nearest follower win.
     """
     walk = posture([one.walk for one in ones])
     glances = [one.glances for one in ones]
@@ -108,6 +110,7 @@ def together(ones: Sequence[Situation]) -> Situation:
         ),
         sway=max(one.sway for one in ones),
         tremble=max(one.tremble for one in ones),
+        wag=min(one.wag for one in ones),
         face={
             shape: max(one.face.get(shape, 0) for one in ones) for one in ones for shape in one.face
         },
@@ -123,12 +126,18 @@ def together(ones: Sequence[Situation]) -> Situation:
             every=min(one.movements.every for one in ones),
             kinds=summed(one.movements.kinds for one in ones),
         ),
+        following=Following(
+            distance=min(one.following.distance for one in ones),
+            glances=max(one.following.glances for one in ones),
+        ),
     )
 
 
 @cache
-def situation(*holds: str) -> Situation:
+def situation(kind: Kind, *holds: str) -> Situation:
     """Args:
+    kind: the skeleton of the character that is in them.
     holds: the names of situations of the library that hold together.
     """
-    return together([read(SITUATIONS / f"{name}{SUFFIX}") for name in holds])
+    folder = SITUATIONS / FOLDERS[kind]
+    return together([read(folder / f"{name}{SUFFIX}", kind) for name in holds])
