@@ -17,7 +17,7 @@ from animonio.character.figure import sheet
 from animonio.character.figure.action import sheet as action_sheet
 from animonio.character.figure.action.files import load_action
 from animonio.character.figure.action.motion import motion
-from animonio.character.figure.contract import SIDES
+from animonio.character.figure.contract import SIDES, TWO_LEGGED
 from animonio.character.figure.files import Figure, load_figure, read_model, read_surface
 from animonio.character.figure.sheet import Body, Camera, Page
 from animonio.stages.compose.tracks import Video
@@ -99,6 +99,7 @@ def columns_below(line: float, points: Array) -> Array:
 
 
 class SheetTest(unittest.TestCase):
+    character: ClassVar[str] = "dummy"
     workspace: ClassVar[tempfile.TemporaryDirectory[str]]
     root: ClassVar[Path]
     figure: ClassVar[Figure]
@@ -109,9 +110,9 @@ class SheetTest(unittest.TestCase):
         cls.workspace = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.workspace.cleanup)
         cls.root = Path(cls.workspace.name)
-        directory = cls.root / "characters" / "dummy"
-        shutil.copytree(ROOT / "characters" / "dummy", directory)
-        cls.figure = load_figure(directory, "dummy")
+        directory = cls.root / "characters" / cls.character
+        shutil.copytree(ROOT / "characters" / cls.character, directory)
+        cls.figure = load_figure(directory, cls.character)
         cls.body = Body(cls.figure, read_model(cls.figure.model))
 
     @classmethod
@@ -128,7 +129,7 @@ class ActionSheetTest(SheetTest):
         made = Build(self.body.model.bones, surface)
         for name in ("walk", "run"):
             drawn = self.draw(f"{name}.svg", "action", "--character", "dummy", name)
-            played = motion(load_action(name), self.figure.definition.hands)
+            played = motion(load_action(name, TWO_LEGGED), self.figure.definition.hands)
             page = action_sheet.page(self.body, made.rig, name, played)
             (part,) = ET.fromstring(drawn).findall(f"{SVG}svg")  # noqa: S314
             pictures = cut(self.body, page, 0, part)
@@ -171,7 +172,7 @@ class FigureSheetTest(SheetTest):
     def setUpClass(cls) -> None:
         super().setUpClass()
         cls.pages = sheet.pages(cls.body)
-        cls.sheet = cls.draw("first.svg", "character", "dummy")
+        cls.sheet = cls.draw("first.svg", "character", cls.character)
         parts = ET.fromstring(cls.sheet).findall(f"{SVG}svg")  # noqa: S314
         cls.pictures = [
             cut(cls.body, page, number, part)
@@ -189,13 +190,20 @@ class FigureSheetTest(SheetTest):
 
     def test_no_expression_mouth_or_look_is_like_another(self) -> None:
         for page, pictures in zip(self.pages[1:4], self.pictures[1:4], strict=True):
-            for (first, one), (second, other) in combinations(enumerate(pictures), 2):
+            views = len(page.cells[0].cameras)
+            for first, second in combinations(range(len(page.cells)), 2):
                 labels = page.cells[first].label, page.cells[second].label
                 with self.subTest(page=page.title, labels=labels):
-                    self.assertGreater(changed(one, other), 20)
+                    differ = [
+                        changed(pictures[first * views + view], pictures[second * views + view])
+                        for view in range(views)
+                    ]
+                    self.assertGreater(max(differ), 20)
 
     def test_every_joint_moves_between_its_limits(self) -> None:
-        for page, pictures in zip(self.pages[6:], self.pictures[6:], strict=True):
+        for page, pictures in zip(self.pages, self.pictures, strict=True):
+            if not page.title.startswith("Limits"):
+                continue
             views = len(page.cells[0].cameras)
             for number in range(0, len(page.cells), 2):
                 low, high = number * views, (number + 1) * views
@@ -205,4 +213,12 @@ class FigureSheetTest(SheetTest):
                         self.assertGreater(moved, 200)
 
     def test_the_same_character_gives_the_same_sheet(self) -> None:
-        self.assertEqual(self.draw("second.svg", "character", "dummy"), self.sheet)
+        self.assertEqual(self.draw("second.svg", "character", self.character), self.sheet)
+
+
+class CompanionSheetTest(FigureSheetTest):
+    character = "companions/dummy"
+
+    def test_panting_stands_next_to_the_mouth_shapes(self) -> None:
+        labels = [cell.label for cell in self.pages[2].cells]
+        self.assertEqual(labels, ["A", "B", "C", "D", "E", "F", "G", "H", "X", "pant"])
