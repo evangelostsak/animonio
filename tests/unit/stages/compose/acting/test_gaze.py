@@ -4,7 +4,14 @@ import numpy as np
 
 from animonio.character.figure.action.play import Posed, Shown, smooth
 from animonio.character.figure.action.rig import rotation
-from animonio.character.figure.contract import BONES, Turn
+from animonio.character.figure.contract import (
+    BONES,
+    FOUR_LEGGED,
+    SKELETONS,
+    TWO_LEGGED,
+    Skeleton,
+    Turn,
+)
 from animonio.stages.compose.acting.gaze import (
     Gaze,
     Glance,
@@ -25,7 +32,8 @@ PLACES = {
     "neck": (0.0, 1.7, 0.0),
     "head": (0.0, 1.8, 0.1),
 }
-HEAD = Head((0, 1, 0), np.eye(3))
+PERSON, ANIMAL = SKELETONS[TWO_LEGGED], SKELETONS[FOUR_LEGGED]
+HEAD = Head(PERSON, (0, 1, 0), np.eye(3))
 STILL: Turn = (0, 0, 0, 0)
 
 
@@ -50,7 +58,8 @@ def look(starts: float, yaw: float, pitch: float = 0) -> Glance:
 
 class HeadTest(CloseTest):
     def test_the_head_is_carried_by_the_place_the_heading_and_the_trunk(self) -> None:
-        found = carried(PLACES, shown(90))
+        found = carried(ANIMAL, PLACES, shown(90))
+        self.assertIs(found.skeleton, ANIMAL)
         self.assert_close(found.place, (2.3, 1.8, -3.1))
         self.assert_close(found.chest, rotation(0, 90, 0))
 
@@ -63,7 +72,7 @@ class HeadTest(CloseTest):
             ("head", (2.1, 1.8, -2.7), False),
         ):
             with self.subTest(bone=bone):
-                found = carried(PLACES, shown(0, **{bone: (90, 0, 0, 0)}))
+                found = carried(PERSON, PLACES, shown(0, **{bone: (90, 0, 0, 0)}))
                 self.assert_close(found.place, place)
                 self.assert_close(found.chest, rotation(90 if bent else 0, 0, 0))
 
@@ -87,7 +96,7 @@ class WayTest(CloseTest):
         ):
             with self.subTest(target=target):
                 self.assert_close(towards(HEAD, target, own), expected)
-        aside = Head((0, 1, 0), rotation(0, 90, 0))
+        aside = Head(PERSON, (0, 1, 0), rotation(0, 90, 0))
         self.assert_close(towards(aside, (2, 1, 0), own), (0, 0))
 
     def test_a_point_behind_the_character_is_not_looked_at(self) -> None:
@@ -111,10 +120,11 @@ class AimedTest(CloseTest):
         eyes: tuple[float, float],
         neck_turn: Turn = STILL,
         head_turn: Turn = STILL,
+        skeleton: Skeleton = PERSON,
     ) -> Gaze:
         turns = {"neck": neck_turn, "head": head_turn, "chest": STILL}
         own = np.array([neck_turn[1] + head_turn[1], neck_turn[0] + head_turn[0]])
-        return aimed(turns, own, np.array(head), np.array(eyes))
+        return aimed(skeleton, turns, own, np.array(head), np.array(eyes))
 
     def test_the_neck_and_the_head_share_the_way_and_the_eyes_do_the_rest(self) -> None:
         found = self.aimed((28, 16), (43, 6), (1, 2, 3, 4), (5, 6, 7, 8))
@@ -139,6 +149,14 @@ class AimedTest(CloseTest):
                 found = self.aimed((sign * 90, sign * 45), (0, 0)).turns
                 self.assert_close(found["neck"], (sign * 12, sign * 24, 0, 0))
                 self.assert_close(found["head"], (sign * 18, sign * 36, 0, 0))
+
+    def test_an_animal_turns_its_head_further(self) -> None:
+        for sign in (1, -1):
+            with self.subTest(sign=sign):
+                far = (sign * 170, sign * 80)
+                found = self.aimed(far, (0, 0), skeleton=ANIMAL).turns
+                self.assert_close(found["neck"], (sign * 22, sign * 36, 0, 0))
+                self.assert_close(found["head"], (sign * 33, sign * 50, 0, 0))
 
     def test_no_bone_passes_its_limits(self) -> None:
         for neck, head, goal, expected in (
