@@ -1,0 +1,21 @@
+character: companions/dummy
+version: 1
+animonio: 0.1.0
+input:
+  description: A wooden toy dog with ball joints, a block muzzle, and a simple face
+provenance:
+  models: []
+  seeds: []
+  workflows: {}
+  layers: {}
+model:
+  blender: 5.3.1
+  scripts:
+    build.py: a1ff00262edfd55e755e9680b5bd63bfcdc0d7f560982f6a98a0309dfedcd207
+files:
+  character.yml: 7fe2b4055c8e65c38c558a423bc2662e7b160ba513bbea8e1238564af16cd26d
+  model/character.glb: 5f6da5b92695e0cf7064313dd52ec4f9b8d86a2d98b44c6e8e6cebc185836e35
+  model/outfits.json: 6b72aed04782f28bcb8b2094dab9f1be9ad4550359fff13943489101958e29d1
+  sounds/bark.wav: e76657dbf22d2d10f6486146078c167b2b2592c51c752b2651f06ed1e9e400ef
+  sounds/howl.wav: 53a7f5b265c03aa925630981b6f10378fa1a2ba9eef2bbdef32b357aa2f2c543
+  sounds/whine.wav: ce165688b6a2df482396a5feb1cb228eefec97da084eed01f714fad2dd3f6aa4
