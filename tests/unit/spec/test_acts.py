@@ -12,6 +12,10 @@ def character(name: str = "max", *acts: dict[str, Any], **fields: object) -> dic
     return {"type": "character", "character": name, "acts": list(acts), **fields}
 
 
+def follow(who: str) -> dict[str, Any]:
+    return {"follow": {"who": who, "distance": 1}}
+
+
 def text(**fields: object) -> dict[str, Any]:
     return {"type": "text", "text": "Hi", **fields}
 
@@ -106,6 +110,33 @@ class ActTest(unittest.TestCase):
                 "scenes[3].elements[1].acts[0].look: 'me' is the character itself",
                 "scenes[3].elements[2].place: 'bob' is the character itself",
             ],
+        )
+
+    def test_a_companion_follows_an_element_of_the_scene_that_is_not_itself(self) -> None:
+        self.assertEqual(problems(character("rex", follow("max")), character()), [])
+        self.assertEqual(
+            problems(character("rex", {"sound": "bark"}, follow("sun")), character()),
+            [
+                (
+                    "scenes[3].elements[0].acts[1].follow.who: unknown name 'sun', "
+                    "expected one of: max, rex"
+                )
+            ],
+        )
+        (alone,) = problems(character("rex", follow("rex")))
+        self.assertTrue(alone.startswith("scenes[3].elements[0].acts[0].follow.who: "), alone)
+
+    def test_nobody_follows_in_a_circle(self) -> None:
+        chain = character("rex", follow("sky")), character("sky", follow("max")), character()
+        self.assertEqual(problems(*chain), [])
+        self.assertEqual(
+            problems(
+                character(),
+                character("sky", {"sound": "bark"}, follow("max"), follow("ann")),
+                character("ann", follow("rex")),
+                character("rex", follow("sky")),
+            ),
+            ["scenes[3].elements[1].acts: sky, ann, rex follow each other in a circle"],
         )
 
     def test_a_name_that_stands_for_two_elements_is_unclear(self) -> None:
