@@ -1,7 +1,9 @@
 import hashlib
 import json
+import shutil
 import tempfile
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Self
 
@@ -15,11 +17,14 @@ from animonio.pipeline.run import Console, Request
 from animonio.pipeline.stages import Tools
 from animonio.stages.audio.loudness import EBUR128, Loudness
 from animonio.stages.captions.align import script_words
+from animonio.stages.compose.acting.lively.files import ACTIONS, MOVEMENTS, SITUATIONS, Library
 from animonio.stages.compose.inputs import Stores
 from animonio.stages.render.port import Progress
 from animonio.stages.speech import audio
+from tests.repository import ROOT
 from tests.unit.character.samples.drawings import definition, svg, write_character
 from tests.unit.stages.audio.fakes import summary
+from tests.unit.stages.compose.studio import write_dummy
 from tests.unit.stages.qa.fakes import FakeCapture, described
 from tests.unit.stages.qa.fakes import audio as audio_stream
 from tests.unit.stages.qa.fakes import video as video_stream
@@ -158,7 +163,7 @@ class Studio:
         self.workspace = tempfile.TemporaryDirectory()
         root = Path(self.workspace.name)
         self.source, self.characters = root / "project", root / "characters"
-        self.stores = Stores(self.characters, root / "environments")
+        self.stores = Stores(self.characters, root / "environments", Library(None))
         self.work = root / "build" / "work"
         self.output = root / "out" / "renders" / "intro.mp4"
         self.project = self.source / "project.yml"
@@ -186,6 +191,31 @@ class Studio:
 
     def write_project(self, value: dict[str, Any]) -> None:
         self.project.write_text(yaml.safe_dump(value), encoding="utf-8")
+
+    def write_moves(self) -> Path:
+        """Lets a 3D character play the own files of the examples in the second scene.
+
+        Returns the workspace that holds these, and an action that the project does not name.
+        """
+        space = Path(self.workspace.name) / "space"
+        for name in (ACTIONS, MOVEMENTS, SITUATIONS):
+            shutil.copytree(ROOT / "examples" / name, space / name)
+        shrug = space / ACTIONS / "two-legged" / "shrug.yml"
+        shutil.copyfile(shrug, shrug.with_name("spare.yml"))
+        freeze(write_dummy(self.characters))
+        value = document()
+        value["characters"]["ann"] = {"ref": "dummy@v1", "voice": "narrator"}
+        value["scenes"][1] |= {
+            "elements": [{"type": "character", "character": "ann", "acts": [{"action": "shrug"}]}],
+            "situations": [{"holds": ["proud"]}],
+        }
+        self.write_project(value)
+        self.open_workspace(space)
+        return space
+
+    def open_workspace(self, space: Path) -> None:
+        """Reads the files of a workspace anew, as every command does."""
+        self.stores = replace(self.stores, library=Library(space))
 
     def write_engines(self, url: str) -> None:
         engines = {
