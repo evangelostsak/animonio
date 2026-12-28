@@ -52,6 +52,23 @@ class Movements(Strict):
     ]
 
 
+class Following(Strict):
+    distance: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=1.5,
+            description=(
+                "How near a companion stays to a character in the situation; 1 is the distance "
+                "that the scene sets."
+            ),
+        ),
+    ] = 1.0
+    glances: Annotated[
+        Share, Field(description="How often one of its glances is for that character.")
+    ] = 1.0
+
+
 class Situation(Strict):
     model_config = ConfigDict(title="Animonio situation")
 
@@ -61,7 +78,11 @@ class Situation(Strict):
         float, Field(ge=0, le=10, description="Degrees that its trunk sways at most.")
     ] = 0.0
     tremble: Annotated[
-        float, Field(ge=0, le=5, description="Degrees that its arms tremble at most.")
+        float,
+        Field(ge=0, le=5, description="Degrees that its arms, or its trunk on four legs, tremble."),
+    ] = 0.0
+    wag: Annotated[
+        float, Field(ge=0, le=45, description="Degrees that a tail wags to each side at most.")
     ] = 0.0
     face: Annotated[
         dict[str, Fraction],
@@ -72,3 +93,12 @@ class Situation(Strict):
     ] = 1.0
     glances: Annotated[Glances, Field(description="How it looks around.")]
     movements: Annotated[Movements, Field(description="Small movements while nothing is asked.")]
+    following: Annotated[
+        Following,
+        Field(
+            description=(
+                "How a companion on four legs behaves while the character that it follows is in "
+                "the situation."
+            )
+        ),
+    ] = Following()
