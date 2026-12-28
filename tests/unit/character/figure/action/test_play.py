@@ -28,7 +28,7 @@ from animonio.character.figure.action.play import (
 )
 from animonio.character.figure.action.rig import Foot, rotation
 from animonio.character.figure.contract import BONES, TWO_LEGGED, Turn
-from tests.unit.character.figure.action.bodies import HANDS, STILL, Array, build, turning
+from tests.unit.character.figure.action.bodies import HANDS, SHELF, STILL, Array, build, turning
 from tests.unit.character.figure.action.test_motion import contact, played
 from tests.unit.character.figure.action.test_rig import CloseTest
 
@@ -447,7 +447,7 @@ class ShownTest(CloseTest):
 
     def test_a_frame_is_the_same_in_any_seek_order(self) -> None:
         motions = {
-            name: motion(load_action(name, TWO_LEGGED), HANDS)
+            name: motion(load_action(name, TWO_LEGGED, SHELF), HANDS)
             for name in ("idle", "walk", "wave", "jump")
         }
         orders = [
