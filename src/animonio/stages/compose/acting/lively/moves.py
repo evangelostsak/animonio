@@ -55,12 +55,12 @@ def small(made: Motion, skeleton: Skeleton) -> Motion:
     touch, or on four legs the head that it moves, and leaves the rest of the body to the
     situation."""
     every = frozenset(skeleton.bones)
+    swung = {bone for (bone, _), track in made.turns.items() if swings(track)}
     if skeleton.kind == FOUR_LEGGED:
-        nods = any(bone in HEAD and swings(track) for (bone, _), track in made.turns.items())
-        return replace(made, loose=every - HEAD if nods else every)
+        return replace(made, loose=every - HEAD if swung & HEAD else every)
     held = set[str]()
     for side in SIDES:
-        if swings(made.turns[f"{side}UpperArm", "x"]):
+        if f"{side}UpperArm" in swung:
             held |= {bone for bone in every if bone.startswith(side) and not bone.endswith(LEGS)}
             held |= HEAD
     return replace(made, loose=every - held)
@@ -102,7 +102,7 @@ def moves(
     skeleton = role.figure.skeleton
 
     def plain(name: str) -> Motion:
-        return motion(movement(name, skeleton.kind), role.hands)
+        return motion(movement(name, skeleton.kind, role.library), role.hands)
 
     def settle(name: str, starts: float, made: Motion, because: str | None) -> None:
         deed = Deed(starts, made.length, f"plays {name}", because)
