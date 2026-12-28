@@ -744,9 +744,7 @@ def lay_out(arguments: argparse.Namespace) -> int:
     except TimelineError as error:
         sys.stderr.write(f"{arguments.project}: {error}\n")
         return 1
-    laid = written.layout
-    change = f"scene {written.changed} changed first" if written.changed else "no scene changed"
-    sys.stdout.write(f"{written.path}: {laid.frames} frames at {laid.fps} fps, {change}\n")
+    sys.stdout.write(f"{written.path}: {written.report}\n")
     return 0
 
 
