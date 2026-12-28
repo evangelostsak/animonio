@@ -10,13 +10,12 @@ import numpy as np
 
 from animonio.character.figure.action.play import smooth
 from animonio.character.figure.action.rig import rotation
-from animonio.character.figure.contract import BONES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from animonio.character.figure.action.play import Shown
-    from animonio.character.figure.contract import Turn
+    from animonio.character.figure.contract import Skeleton, Turn
     from animonio.character.figure.glb import Point
 
     type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
@@ -30,7 +29,6 @@ SEEN = (20.0, 10.0)
 HEAD_LATE = 0.08
 HEAD_SECONDS = 0.4
 EYE_SECONDS = 0.12
-MOST = (60.0, 30.0)
 SIDEWAYS = 110.0
 BEHIND = 150.0
 EYE_REACH = (30.0, 20.0)
@@ -52,10 +50,12 @@ class Glance:
 @dataclass(frozen=True)
 class Head:
     """Args:
+    skeleton: the skeleton of the character.
     place: where the head begins, in metres.
     chest: how the chest that carries it is turned in the scene, as a rotation.
     """
 
+    skeleton: Skeleton
     place: Point
     chest: Array
 
@@ -71,8 +71,9 @@ class Gaze:
     eyes: dict[str, float]
 
 
-def carried(bones: Mapping[str, Point], shown: Shown) -> Head:
+def carried(skeleton: Skeleton, bones: Mapping[str, Point], shown: Shown) -> Head:
     """Args:
+    skeleton: the skeleton of the character.
     bones: where every bone starts at rest, in metres.
     shown: where the character is and how it stands.
     """
@@ -83,7 +84,7 @@ def carried(bones: Mapping[str, Point], shown: Shown) -> Head:
         turned.append(turned[-1] @ rotation(*shown.posed.turns[bone][:3]))
         place = place + turned[-1] @ np.subtract(bones[following], bones[bone])
     x, y, z = place.tolist()
-    return Head((x, y, z), turned[1 + CHEST])
+    return Head(skeleton, (x, y, z), turned[1 + CHEST])
 
 
 def ahead(shown: Shown, aims: Aims, time: float, seconds: float) -> Array:
@@ -118,17 +119,20 @@ def towards(head: Head, target: Point, own: Array) -> Array:
     return np.asarray(own + seen * (np.array([yaw, pitch]) - own))
 
 
-def aimed(turns: Mapping[str, Turn], own: Array, head: Array, eyes: Array) -> Gaze:
+def aimed(
+    skeleton: Skeleton, turns: Mapping[str, Turn], own: Array, head: Array, eyes: Array
+) -> Gaze:
     """Args:
+    skeleton: the skeleton of the character.
     turns: the turns of the action.
     own: how far they turn the head to its left and down, in degrees.
     head, eyes: how far the head and the eyes are to turn, in degrees.
     """
-    more = np.clip(head, np.negative(MOST), MOST) - own
+    more = np.clip(head, np.negative(skeleton.sight), skeleton.sight) - own
     made: dict[str, Turn] = {}
     for bone, share in SHARES.items():
         x, y, z, twist = turns[bone]
-        (down, up), (right, left) = BONES[bone].x, BONES[bone].y
+        (down, up), (right, left) = skeleton.bones[bone].x, skeleton.bones[bone].y
         yaw, pitch = min(left, max(right, y + share * more[0])), x + share * more[1]
         made[bone] = (min(up, max(down, pitch)), float(yaw), z, twist)
     reached = np.array([sum(made[bone][axis] for bone in SHARES) for axis in (1, 0)])
@@ -174,4 +178,4 @@ def gaze(head: Head, shown: Shown, aims: Aims, glances: Sequence[Glance], time: 
         seen = 1 if already else smooth((time - glance.starts) / EYE_SECONDS)
         head_way = head_way + turned * (head_goal - head_way)
         eye_way = eye_way + seen * (eye_goal - eye_way)
-    return aimed(turns, own, head_way, eye_way)
+    return aimed(head.skeleton, turns, own, head_way, eye_way)
