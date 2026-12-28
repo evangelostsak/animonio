@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 FRAMES = 8
 GRID = Grid(FRAMES, 270)
+ANIMAL_GRID = Grid(FRAMES, 200)
 SPACE = 1.2
 VIEWS = {"front": 0, "side": 90}
 ARM = ("leftUpperArm", "leftLowerArm", "leftHand", "leftMiddle1", "leftMiddle2")
@@ -40,6 +41,9 @@ def moments(played: Motion) -> list[float]:
 
 
 def highest(body: Body) -> float:
+    if body.four:
+        back, front = body.long
+        return max(body.top, front - back)
     bones = [body.model.bones[name] for name in ARM]
     arm = sum(math.dist(one, other) for one, other in pairwise(bones))
     return max(body.top, bones[0][1] + arm)
@@ -56,6 +60,8 @@ def page(body: Body, made: Rig, title: str, played: Motion) -> Page:
     shifts = [pose.shift for pose in shown.values()]
     room = highest(body) + max(0, *(up for _, up, _ in shifts))
     across, _, depth = body.model.bones[HIPS]
+    if body.four:
+        depth = middle(body.long)
     target = (
         across + middle(left for left, _, _ in shifts),
         room / 2,
@@ -63,7 +69,7 @@ def page(body: Body, made: Rig, title: str, played: Motion) -> Page:
     )
     return Page(
         title,
-        GRID,
+        ANIMAL_GRID if body.four else GRID,
         tuple(
             Cell(
                 f"{view}, {time:.2f} s",
@@ -89,6 +95,6 @@ def render(figure: Figure, name: str, action: Action, capture: Capture) -> str:
     Returns an SVG picture with a row of frames from the front and one from the side.
     """
     body = Body(figure, read_model(figure.model))
-    made = rig(body.model.bones, read_surface(figure, body.outfit))
+    made = rig(body.skeleton, body.model.bones, read_surface(figure, body.outfit))
     shown = page(body, made, escape(name), motion(action, figure.definition.hands))
     return picture(body, [shown], f"{name}, played by {figure.definition.name}", capture)
