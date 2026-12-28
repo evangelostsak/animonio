@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from animonio.maintenance.workspace import FORMAT
 from tests.lint.test_makefile import targets
 from tests.repository import ROOT, cache_hosts, relative
 
@@ -19,6 +20,8 @@ STACK_DIRECTORY = yaml.safe_load(
     (ROOT / "roles" / "animonio" / "vars" / "main.yml").read_text(encoding="utf-8")
 )["animonio_stack_directory"]
 PLAYBOOK = "playbooks/site.yml"
+PRODUCTION = ("WORKSPACE=.", "INVENTORY=production")
+MOUNTED = "/srv/workspace"
 
 
 def make(*arguments: str, directory: Path = ROOT) -> subprocess.CompletedProcess[str]:
@@ -66,7 +69,7 @@ class MakefileBehaviourTest(unittest.TestCase):
         self.assertIn("-o python_files='test_cli.py'", result.stdout)
 
     def test_deploy_without_inventory_fails_naming_it(self) -> None:
-        result = make("deploy")
+        result = make("deploy", "WORKSPACE=.")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("INVENTORY is required: run 'make deploy INVENTORY=<value>'", result.stderr)
 
@@ -74,26 +77,30 @@ class MakefileBehaviourTest(unittest.TestCase):
         result = make(
             "--dry-run",
             "deploy",
-            "INVENTORY=inventories/production",
+            *PRODUCTION,
             "VAULT_PASSWORD_FILE=/run/vault-password",
             "SSH_AUTH_SOCK=/run/agent.sock",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        commands = [line for line in result.stdout.splitlines() if line.startswith("docker run")]
+        lines = result.stdout.replace("\\\n\t", "").splitlines()
+        commands = [line for line in lines if line.startswith("docker run")]
         self.assertEqual(len(commands), 2)
         check, playbook = commands
         self.assertIn("--entrypoint ansible-inventory", check)
         self.assertIn("--entrypoint ansible-playbook", playbook)
-        self.assertTrue(playbook.endswith(f"--inventory inventories/production  {PLAYBOOK}"))
+        inventory = f"--inventory {MOUNTED}/inventories/production"
+        self.assertTrue(playbook.endswith(f"{inventory}  {PLAYBOOK}"))
         for command in commands:
+            self.assertIn(inventory, command)
             self.assertIn(f"--volume {ROOT}:/workspace:ro", command)
+            self.assertIn(f"--volume {ROOT}:{MOUNTED}:ro", command)
             self.assertIn("--volume /run/vault-password:/run/secrets/vault-password:ro", command)
         self.assertIn("--volume /run/agent.sock:/run/ssh-agent.sock", playbook)
         self.assertNotIn("ssh-agent", check)
 
     def test_deploy_downloads_straight_from_upstream_even_with_the_cache_on(self) -> None:
         result = make(
-            *("--dry-run", "deploy", "INVENTORY=inventories/production"),
+            *("--dry-run", "deploy", *PRODUCTION),
             *("VAULT_PASSWORD_FILE=/run/vault-password", "SSH_AUTH_SOCK=/run/agent.sock"),
             *("ANIMONIO_CACHE=true", "CACHE_ADDRESS=10.9.8.7"),
         )
@@ -106,13 +113,13 @@ class MakefileBehaviourTest(unittest.TestCase):
         result = make(
             "--dry-run",
             "deploy-check",
-            "INVENTORY=inventories/production",
+            *PRODUCTION,
             "VAULT_PASSWORD_FILE=/run/vault-password",
             "SSH_AUTH_SOCK=/run/agent.sock",
         )
         self.assertTrue(
             result.stdout.rstrip().endswith(
-                f"--inventory inventories/production --check --diff {PLAYBOOK}"
+                f"--inventory {MOUNTED}/inventories/production --check --diff {PLAYBOOK}"
             )
         )
 
@@ -120,14 +127,14 @@ class MakefileBehaviourTest(unittest.TestCase):
         result = make(
             "--dry-run",
             "deploy",
-            "INVENTORY=inventories/production",
+            *PRODUCTION,
             "VAULT_PASSWORD_FILE=/run/vault-password",
             "SSH_AUTH_SOCK=/run/agent.sock",
             "TAGS=animonio",
         )
         self.assertTrue(
             result.stdout.rstrip().endswith(
-                f"--inventory inventories/production --tags animonio {PLAYBOOK}"
+                f"--inventory {MOUNTED}/inventories/production --tags animonio {PLAYBOOK}"
             )
         )
 
@@ -333,49 +340,97 @@ class MakefileBehaviourTest(unittest.TestCase):
         )
 
     def test_vault_encrypt_without_file_fails_naming_it(self) -> None:
-        result = make("vault-encrypt")
+        result = make("vault-encrypt", "WORKSPACE=.")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FILE is required: run 'make vault-encrypt FILE=<value>'", result.stderr)
 
-    def test_render_without_project_or_output_fails_naming_it(self) -> None:
-        for arguments, missing in (
-            ((), "PROJECT is required: run 'make render PROJECT=<value>'"),
-            (
-                ("PROJECT=examples/a/project.yml",),
-                "OUTPUT is required: run 'make render OUTPUT=<value>'",
-            ),
-        ):
-            with self.subTest(arguments=arguments):
-                result = make("render", *arguments)
+    def test_every_target_that_takes_something_of_a_user_needs_a_workspace(self) -> None:
+        given = {
+            *("CHARACTER=dummy", "ENVIRONMENT=forest", "PROJECT=tour", "INVENTORY=production"),
+            *("NAME=production", "ACTION=walk", "OUTPUT=a.svg", "ARCHIVE=a.tar", "FILE=a.yml"),
+            *("VAULT_PASSWORD_FILE=password", "SSH_AUTH_SOCK=agent"),
+        }
+        taking = re.compile(r"\((?:.*, )?(?:WORKSPACE|CHARACTER|ENVIRONMENT|PROJECT|INVENTORY)\b")
+        found = {name for name, rest in targets().items() if taking.search(rest)}
+        self.assertLessEqual(
+            {"render", "deploy", "character-build", "environment-build", "inventory-check"}, found
+        )
+        for target in sorted(found):
+            with self.subTest(target=target):
+                result = make(target, *given, "WORKSPACE=")
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn(missing, result.stderr)
+                self.assertIn(
+                    f"WORKSPACE is required: run 'make {target} WORKSPACE=<value>'", result.stderr
+                )
+                self.assertEqual(result.stdout, "")
+
+    def test_a_folder_that_is_no_workspace_of_this_version_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = Path(directory) / "workspace.yml"
+            for text in (None, "format: 2\n", "format: 11\n"):
+                with self.subTest(text=text):
+                    if text is not None:
+                        layout.write_text(text, encoding="utf-8")
+                    result = make("render", f"WORKSPACE={directory}", "PROJECT=tour")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(
+                        f"{layout} does not say 'format: {FORMAT}': 'animonio workspace check "
+                        f"{directory}' says what is wrong",
+                        result.stderr,
+                    )
+                    self.assertEqual(result.stdout, "")
+        result = make("render", "WORKSPACE=my videos", "PROJECT=tour")
+        self.assertIn("WORKSPACE must be a path without spaces; got my videos", result.stderr)
+
+    def test_render_refuses_a_project_that_the_workspace_does_not_hold(self) -> None:
+        for project, message in (
+            ("", "PROJECT is required: run 'make render PROJECT=<value>'"),
+            (
+                "projects/tour",
+                (
+                    "PROJECT must be a folder below projects/ such as speaking-dummy; got "
+                    "projects/tour"
+                ),
+            ),
+            ("tour", "./projects/tour/project.yml is missing"),
+        ):
+            with self.subTest(project=project):
+                result = make("render", "WORKSPACE=.", f"PROJECT={project}")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
                 self.assertEqual(result.stdout, "")
 
     def test_render_copies_the_project_in_renders_in_the_worker_and_copies_the_files_out(
         self,
     ) -> None:
-        result = make(
-            "--dry-run", "render", "PROJECT=examples/a/project.yml", "OUTPUT=build/renders/a.mp4"
-        )
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        space = Path(workspace.name)
+        (space / "workspace.yml").write_text("format: 1\n", encoding="utf-8")
+        (space / "projects" / "tour").mkdir(parents=True)
+        (space / "projects" / "tour" / "project.yml").touch()
+        result = make("--dry-run", "render", f"WORKSPACE={space}", "PROJECT=tour")
         worker = f"docker compose --project-directory {STACK_DIRECTORY} exec -T worker"
         lines = [line.strip() for line in result.stdout.replace("\\\n", " ").splitlines()]
         flat = " ".join(" ".join(lines).split())
-        self.assertIn(f"{worker} rm -rf /var/lib/animonio/input/examples-a ", flat)
+        self.assertIn(f"{worker} rm -rf /var/lib/animonio/input/tour ", flat)
         self.assertIn(
-            "tar --create --file - --directory examples/a/ . | ANIMONIO_CONTROLLER_IMAGE=", flat
-        )
-        self.assertIn(
-            f"{worker} animonio render --engines /etc/animonio/engines.yml "
-            "--characters /var/lib/animonio/input/examples-a/characters "
-            "--environments /var/lib/animonio/input/examples-a/environments "
-            "--work /var/lib/animonio/work/examples-a --workers 2 "
-            "--output /var/lib/animonio/output/examples-a/a.mp4 "
-            "/var/lib/animonio/input/examples-a/project/project.yml || status=$?;",
+            f"tar --create --file - --directory {space}/projects/tour . "
+            "| ANIMONIO_CONTROLLER_IMAGE=",
             flat,
         )
         self.assertIn(
-            f"{worker} tar --create --file - --directory /var/lib/animonio/output/examples-a . "
-            "| tar --extract --file - --directory build/renders/; exit $status",
+            f"{worker} animonio render --engines /etc/animonio/engines.yml "
+            "--characters /var/lib/animonio/input/tour/characters "
+            "--environments /var/lib/animonio/input/tour/environments "
+            "--work /var/lib/animonio/work/tour --workers 2 "
+            "--output /var/lib/animonio/output/tour/tour.mp4 "
+            "/var/lib/animonio/input/tour/project/project.yml || status=$?;",
+            flat,
+        )
+        self.assertIn(
+            f"{worker} tar --create --file - --directory /var/lib/animonio/output/tour . "
+            f"| tar --extract --file - --directory {space}/videos; exit $status",
             flat,
         )
 
@@ -389,16 +444,16 @@ class MakefileBehaviourTest(unittest.TestCase):
         )
 
     def test_inventory_new_without_name_fails_naming_it(self) -> None:
-        result = make("inventory-new")
+        result = make("inventory-new", "WORKSPACE=.")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("NAME is required: run 'make inventory-new NAME=<value>'", result.stderr)
 
     def test_inventory_new_scaffolds_under_inventories_from_the_schema(self) -> None:
-        result = make("--dry-run", "inventory-new", "NAME=staging")
+        result = make("--dry-run", "inventory-new", "WORKSPACE=.", "NAME=staging")
         self.assertTrue(
             result.stdout.rstrip().endswith(
                 "python -m animonio.maintenance.inventory new --schema inventories/schema.yml"
-                " --inventory inventories/staging"
+                " --inventory ./inventories/staging"
             )
         )
 
