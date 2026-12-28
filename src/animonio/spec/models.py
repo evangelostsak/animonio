@@ -350,11 +350,7 @@ class Act(Strict):
     after: Annotated[Seconds, Field(description="Seconds from there until it starts.")] = 0.0
     action: Annotated[
         Id | None,
-        Field(
-            description=(
-                "Action of the library that the character plays; walk, run, or trot only with go."
-            )
-        ),
+        Field(description="Action that the character plays; walk, run, or trot only with go."),
     ] = None
     go: Annotated[
         Named | None,
