@@ -21,6 +21,8 @@ def validate(project: Path) -> subprocess.CompletedProcess[str]:
             str(ROOT / "characters"),
             "--environments",
             str(ROOT / "environments"),
+            "--workspace",
+            str(ROOT / "examples"),
             str(project),
         ],
         capture_output=True,
