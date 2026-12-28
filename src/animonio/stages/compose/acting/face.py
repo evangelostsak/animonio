@@ -35,6 +35,25 @@ class Mood:
     expression: Expression | None
 
 
+def acted(own: Mapping[str, float], shown: Mapping[str, float]) -> Weights:
+    """Args:
+    own: how strongly each shape key shows without an action.
+    shown: how strongly the actions show each of theirs.
+
+    Returns how strongly each shape key shows: an action takes the place of the others on the same
+    part of the face, such as the eyes, as far as it shows its own.
+    """
+    taken: dict[str, float] = {}
+    for name, weight in shown.items():
+        part = name.split("/")[0]
+        taken[part] = taken.get(part, 0) + weight
+    found = {
+        name: weight * (1 - min(1, taken.get(name.split("/")[0], 0)))
+        for name, weight in own.items()
+    }
+    return found | {name: found.get(name, 0) + weight for name, weight in shown.items()}
+
+
 def blended(moods: Sequence[Mood], own: Weights, time: float) -> Weights:
     """Args:
     moods: the expressions in the order of time.
