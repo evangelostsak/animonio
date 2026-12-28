@@ -8,11 +8,15 @@ WORKDIR /opt/hyperframes
 COPY package.json package-lock.json ./
 # Exception: the slim Node image has no system CA store, so npm trusts the download cache's bundle only when make
 # passes it as the animonio-cache secret, and an empty NODE_EXTRA_CA_CERTS adds nothing otherwise.
+# Exception: HyperFrames brings GSAP, whose license is not a free one, for its editor and for pages that load GSAP from
+# a CDN. Animonio uses neither, so both folders go, and rm without --force fails when a new release moves them.
 RUN --mount=type=secret,id=animonio-cache,target=/run/secrets/animonio-cache,mode=0444 \
     NODE_EXTRA_CA_CERTS="$(test -s /run/secrets/animonio-cache && echo /run/secrets/animonio-cache)" \
-    npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+    npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+ && rm -r node_modules/hyperframes/dist/studio node_modules/hyperframes/dist/vendor
 
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad AS base
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV LANG=C.UTF-8 \
     PYTHONDONTWRITEBYTECODE=1 \
