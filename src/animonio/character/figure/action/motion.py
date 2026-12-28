@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from animonio.character.figure.action.rig import HIPS
-from animonio.character.figure.contract import RELAXED, SIDES
+from animonio.character.figure.contract import SIDES, SKELETONS
 from animonio.character.figure.definition import bent, standing
 
 if TYPE_CHECKING:
@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 
     type Key = tuple[float, float]
 
-FEET = ("leftFoot", "rightFoot")
 OTHER = {"left": "right", "right": "left"}
 TURNS = ("x", "y", "z", "twist")
 SHIFTS = ("left", "up", "ahead")
@@ -107,7 +106,11 @@ class Motion:
     shifts: the track of every way in which a pose moves the hips, in leg lengths.
     touches: when each foot and the hips touch the ground, in the order of time, with those of the
         round before and the round after when it is a loop.
-    loose: the bones that the manner of a character may turn further.
+    feet: the bones that a character stands on.
+    face: the track of every shape key that a pose names.
+    over: whether it plays on top of other actions.
+    loose: the bones that the manner of a character may turn further, and the hips if it may move
+        them.
     """
 
     length: float
@@ -118,6 +121,9 @@ class Motion:
     turns: dict[tuple[str, str], Track]
     shifts: dict[str, Track]
     touches: dict[str, tuple[Touch, ...]]
+    feet: tuple[str, ...]
+    face: dict[str, Track]
+    over: bool = False
     loose: frozenset[str] = frozenset()
 
     @property
@@ -127,7 +133,7 @@ class Motion:
 
     @property
     def stands(self) -> bool:
-        """Whether both feet rest on the ground all the time and carry the whole body."""
+        """Whether all feet rest on the ground all the time and carry the whole body."""
 
         def rests(touches: Sequence[Touch]) -> bool:
             until = 0.0
@@ -136,19 +142,22 @@ class Motion:
                     until = touch.rises
             return until >= self.length
 
-        return HIPS not in self.touches and all(rests(self.touches.get(foot, ())) for foot in FEET)
+        return HIPS not in self.touches and all(
+            rests(self.touches.get(foot, ())) for foot in self.feet
+        )
 
     def settles(self, time: float) -> float:
         """Args:
         time: seconds from the start of the action.
 
-        Returns the first time from then on at which both feet rest on the ground.
+        Returns the first time from then on at which all feet rest on the ground, or that time when
+        the action keeps one raised.
         """
         moment = self.phase(time)
-        both = [self.touches[foot] for foot in FEET]
-        later = sorted(max(moment, touch.flat) for touches in both for touch in touches)
-        found = next(at for at in later if all(flat(touches, at) for touches in both))
-        return time + found - moment
+        every = [self.touches.get(foot, ()) for foot in self.feet]
+        later = sorted(max(moment, touch.flat) for touches in every for touch in touches)
+        resting = (at for at in later if all(flat(touches, at) for touches in every))
+        return time + next(resting, moment) - moment
 
     def unrolled(self, bone: str, since: float, until: float) -> list[Touch]:
         """Args:
@@ -190,6 +199,11 @@ class Motion:
         )
         return left, up, ahead
 
+    def shapes(self, time: float) -> dict[str, float]:
+        """Returns how strongly each shape key of its poses shows."""
+        moment = self.phase(time)
+        return {shape: track.at(moment) for shape, track in self.face.items()}
+
 
 def mirrored(name: str) -> str:
     for side in SIDES:
@@ -206,8 +220,10 @@ def varied(motion: Motion, pace: float, size: float, *, swapped: bool = False) -
     swapped: whether left and right change places.
     """
 
-    def changed(track: Track, name: str) -> Track:
-        sign = -1 if swapped and name in SWAPPED else 1
+    def sign(name: str) -> int:
+        return -1 if swapped and name in SWAPPED else 1
+
+    def changed(track: Track, sign: int, size: float) -> Track:
         first = track.at(0)
         return Track(
             tuple(
@@ -230,13 +246,15 @@ def varied(motion: Motion, pace: float, size: float, *, swapped: bool = False) -
         length=motion.length / pace,
         speed=motion.speed * pace,
         turns={
-            (side(bone), axis): changed(track, axis) for (bone, axis), track in motion.turns.items()
+            (side(bone), axis): changed(track, sign(axis), size)
+            for (bone, axis), track in motion.turns.items()
         },
-        shifts={way: changed(track, way) for way, track in motion.shifts.items()},
+        shifts={way: changed(track, sign(way), size) for way, track in motion.shifts.items()},
         touches={
             side(bone): tuple(touched(touch) for touch in touches)
             for bone, touches in motion.touches.items()
         },
+        face={shape: changed(track, 1, 1) for shape, track in motion.face.items()},
         loose=frozenset(side(bone) for bone in motion.loose),
     )
 
@@ -281,11 +299,15 @@ def motion(action: Action, hands: Mapping[str, Hand]) -> Motion:
     action: the action, checked.
     hands: the hand shapes of the character by name.
     """
+    skeleton = SKELETONS[action.skeleton]
     turns: dict[tuple[str, str], list[Key]] = {}
     shifts: dict[str, list[Key]] = {}
+    face: dict[str, list[Key]] = {}
     for half in range(2 if action.mirrored else 1):
         for pose in action.poses:
             time = pose.at + half * action.seconds
+            for shape, weight in pose.face.items():
+                face.setdefault(shape, []).append((time, weight))
             for (bone, axis), value in named(pose, hands).items():
                 name, sign = (mirrored(bone), -1 if axis in SWAPPED else 1) if half else (bone, 1)
                 turns.setdefault((name, axis), []).append((time, sign * value))
@@ -304,8 +326,12 @@ def motion(action: Action, hands: Mapping[str, Hand]) -> Motion:
         loop=action.loop,
         stays=action.stays,
         speed=action.speed,
-        still=standing(hands[RELAXED]),
+        still=standing(skeleton, hands),
         turns=tracks(turns),
         shifts=tracks(shifts),
         touches=touches(action),
+        feet=skeleton.feet,
+        face=tracks(face),
+        over=action.over,
+        loose=skeleton.free,
     )
