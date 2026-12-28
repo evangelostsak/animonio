@@ -46,6 +46,7 @@ from animonio.stages.qa.probe import ProbeError
 from animonio.stages.render.hyperframes import HyperFrames
 from animonio.stages.render.port import RenderError
 from tests.repository import ROOT
+from tests.unit.character.figure.action.bodies import SHELF
 from tests.unit.character.figure.glbs import write_figure
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.character.samples.kit import recipe, write_style
@@ -83,6 +84,10 @@ RESERVED_ARGUMENTS = {"--", "--help", "--version"}
 ENVIRONMENTS_HELP = (
     "--environments DIR the directory that holds the environments (environments/ when left out)"
 )
+WORKSPACE_HELP = (
+    "--workspace DIR the workspace whose actions/, movements/, and situations/ have a name too"
+)
+EXAMPLES = ROOT / "examples"
 SPEECH = Loudness(-22.2, -5.0)
 MUSIC = Loudness(-8.5, -0.5)
 FINAL = Loudness(-16.0, -1.5)
@@ -194,6 +199,7 @@ class MainTest(unittest.TestCase):
             "character describe, build, generate, validate, review, and freeze characters", listed
         )
         self.assertIn("action validate and review the actions of 3D characters", listed)
+        self.assertIn("situation validate the situations of 3D characters", listed)
         self.assertIn("environment validate and freeze the environments of scenes", listed)
         self.assertIn(
             "generate run an image generation workflow on ComfyUI and download its images", listed
@@ -205,10 +211,12 @@ class MainTest(unittest.TestCase):
         self.assertTrue(
             described.startswith(
                 "usage: animonio render [-h] --engines FILE --characters DIR --work DIR "
-                "--workers N --output FILE [--from STAGE] [--environments DIR] project "
+                "--workers N --output FILE [--from STAGE] [--environments DIR] [--workspace DIR] "
+                "project "
             )
         )
         self.assertIn(ENVIRONMENTS_HELP, described)
+        self.assertIn(WORKSPACE_HELP, described)
         self.assertIn("project the project file", described)
         self.assertIn("--engines FILE the engines file", described)
         self.assertIn("--characters DIR the directory that holds the characters", described)
@@ -236,10 +244,12 @@ class MainTest(unittest.TestCase):
         described = words(validate)
         self.assertTrue(
             described.startswith(
-                "usage: animonio validate [-h] --characters DIR [--environments DIR] project "
+                "usage: animonio validate [-h] --characters DIR [--environments DIR] "
+                "[--workspace DIR] project "
             )
         )
         self.assertIn(ENVIRONMENTS_HELP, described)
+        self.assertIn(WORKSPACE_HELP, described)
         self.assertIn("project the project file", described)
         self.assertIn("--characters DIR the directory that holds the characters", described)
         self.assertTrue(words(schema).startswith("usage: animonio schema [-h] --output OUTPUT "))
@@ -289,10 +299,11 @@ class MainTest(unittest.TestCase):
         self.assertTrue(
             described.startswith(
                 "usage: animonio compose [-h] --characters DIR --work DIR [--environments DIR] "
-                "project "
+                "[--workspace DIR] project "
             )
         )
         self.assertIn(ENVIRONMENTS_HELP, described)
+        self.assertIn(WORKSPACE_HELP, described)
         self.assertIn("project the project file", described)
         self.assertIn("--characters DIR the directory that holds the characters", described)
         self.assertIn(
@@ -388,26 +399,47 @@ class MainTest(unittest.TestCase):
             "write a row of frames from the front and one from the side",
             listed,
         )
-        named = "NAME an action of the library, or the path of a .yml file"
+        named = "NAME the name of an action, or the path of a .yml file"
         _, validate, _ = run_main(["action", "validate", "--help"])
-        self.assertTrue(words(validate).startswith("usage: animonio action validate [-h] NAME "))
+        self.assertTrue(
+            words(validate).startswith(
+                "usage: animonio action validate [-h] [--workspace DIR] NAME "
+            )
+        )
         self.assertIn(named, words(validate))
+        self.assertIn(WORKSPACE_HELP, words(validate))
         _, drawer, _ = run_main(["action", "sheet", "--help"])
         described = words(drawer)
         self.assertTrue(
             described.startswith(
                 "usage: animonio action sheet [-h] --characters DIR --character ID --output FILE "
-                "NAME "
+                "[--workspace DIR] NAME "
             )
         )
         for part in (
             named,
+            WORKSPACE_HELP,
             "--characters DIR the directory that holds the characters",
             "--character ID the 3D character that plays the action",
             "--output FILE the SVG file to write",
         ):
             with self.subTest(part=part):
                 self.assertIn(part, described)
+
+    def test_situation_help_describes_its_arguments(self) -> None:
+        _, actions, _ = run_main(["situation", "--help"])
+        listed = words(actions)
+        self.assertTrue(listed.startswith("usage: animonio situation [-h] ACTION ... "))
+        self.assertIn(
+            "validate check a situation and its small movements for every skeleton", listed
+        )
+        _, validate, _ = run_main(["situation", "validate", "--help"])
+        described = words(validate)
+        self.assertTrue(
+            described.startswith("usage: animonio situation validate [-h] [--workspace DIR] NAME ")
+        )
+        self.assertIn(WORKSPACE_HELP, described)
+        self.assertIn("NAME the name of a situation", described)
 
     def test_build_and_random_help_describes_their_arguments(self) -> None:
         _, actions, _ = run_main(["character", "--help"])
@@ -622,6 +654,45 @@ class ValidateTest(unittest.TestCase):
         )
         self.project(path.read_text("utf-8").replace("dance", "wave").replace("odd", "sad"))
         self.assertEqual(self.validate(path), (0, f"{path}: valid\n", ""))
+
+    def test_the_files_of_a_workspace_have_a_name_and_are_checked_like_the_project(self) -> None:
+        write_figure(self.directory, "doll")
+        run_main(["character", "freeze", "--characters", str(self.directory), "doll"])
+        shown = "{type: character, character: ann, acts: [{action: shrug}]}"
+        path = self.project(
+            f"{VALID}    elements: [{shown}]\n    situations: [{{holds: [proud]}}]\n"
+            "characters: {ann: {ref: doll@v1, voice: narrator}}\n"
+        )
+        code, _, stderr = self.validate(path)
+        self.assertEqual((code, len(stderr.splitlines())), (1, 2))
+        space = self.directory / "space"
+        shutil.copytree(EXAMPLES, space)
+        argv = ["validate", "--characters", str(self.directory), "--workspace", str(space)]
+        self.assertEqual(run_main([*argv, str(path)]), (0, f"{path}: valid\n", ""))
+        shrug = space / "actions" / "two-legged" / "shrug.yml"
+        shrug.write_text(
+            shrug.read_text("utf-8").replace("head: {x: 4}", "head: {x: 40}"), encoding="utf-8"
+        )
+        proud = space / "situations" / "two-legged" / "proud.yml"
+        proud.write_text(proud.read_text("utf-8") + "shine: 1\n", encoding="utf-8")
+        self.assertEqual(
+            run_main([*argv, str(path)]),
+            (
+                1,
+                "",
+                (
+                    f"{shrug}: poses[1].turns.head.x: 40 is beyond the limits -25 to 25\n"
+                    f"{proud}: shine: is not a known field\n"
+                ),
+            ),
+        )
+
+    def test_a_workspace_has_to_be_a_folder(self) -> None:
+        missing = self.directory / "mine"
+        argv = ["validate", "--characters", "c", "--workspace", str(missing), "p.yml"]
+        code, _, stderr = run_main(argv)
+        self.assertEqual(code, 2)
+        self.assertIn(f"argument --workspace: '{missing}' is no folder\n", stderr)
 
     def test_an_invalid_project_prints_its_problem_and_returns_one(self) -> None:
         path = self.project(VALID.replace("fps: 30", "fps: 0"))
@@ -1148,6 +1219,17 @@ class ComposeCommandTest(unittest.TestCase):
             (1, "", f"{self.project}: format.fps: Input should be greater than or equal to 1\n"),
         )
 
+    def test_the_files_of_the_workspace_that_the_command_names_shape_the_scenes(self) -> None:
+        freeze(write_dummy(self.studio.characters))
+        value = document()
+        value["characters"]["max"]["ref"] = "dummy@v1"
+        shown = {"type": "character", "character": "max", "acts": [{"action": "shrug"}]}
+        value["scenes"][0] |= {"elements": [shown], "situations": [{"holds": ["proud"]}]}
+        self.studio.project(value)
+        unknown = "scenes[0].situations[0].holds[0]: unknown situation 'proud'"
+        self.assertIn(unknown, self.command()[2])
+        self.assertEqual(self.command("--workspace", str(EXAMPLES))[::2], (0, ""))
+
     def test_clips_are_cut_by_the_installed_ffmpeg_and_ffprobe(self) -> None:
         value = document()
         value["assets"]["forest"] = "forest.mp4"
@@ -1229,6 +1311,14 @@ class ActingCommandTest(unittest.TestCase):
             ],
         )
 
+    def test_a_situation_of_the_workspace_that_the_command_names_is_known(self) -> None:
+        self.value["scenes"][0]["situations"] = [{"holds": ["proud"]}]
+        self.studio.project(self.value)
+        self.assertEqual(self.command()[0], 1)
+        code, listed, problems = self.command("--workspace", str(EXAMPLES))
+        self.assertEqual((code, problems), (0, ""))
+        self.assertIn("max looks at the viewer", listed)
+
     def test_another_seed_is_tried_without_a_change_of_the_project(self) -> None:
         own, other = self.command()[1], self.command("--seed", "4")[1]
         self.assertEqual(self.command("--seed", "3")[1], own)
@@ -1272,9 +1362,10 @@ class ActingCommandTest(unittest.TestCase):
         self.assertTrue(
             described.startswith(
                 "usage: animonio acting [-h] [--seed N] --characters DIR --work DIR "
-                "[--environments DIR] project "
+                "[--environments DIR] [--workspace DIR] project "
             )
         )
+        self.assertIn(WORKSPACE_HELP, described)
         self.assertIn("project the project file", described)
         self.assertIn("--seed N the seed to try instead of that of the project", described)
         self.assertIn("--characters DIR the directory that holds the characters", described)
@@ -1669,12 +1760,14 @@ class RenderCommandTest(unittest.TestCase):
         reported = f"warned\n{self.project}: 1 of 2 frames rendered\n"
         self.assertEqual(self.command(), (0, "said\n", reported))
         ((request, tools, _, clock, stages),) = self.calls
+        library = request.stores.library
+        self.assertIsNone(library.workspace)
         self.assertEqual(
             request,
             Request(
                 self.project,
                 self.directory / "engines.yml",
-                Stores(self.directory / "characters", Path("environments")),
+                Stores(self.directory / "characters", Path("environments"), library),
                 self.work,
                 self.output,
                 None,
@@ -1690,10 +1783,12 @@ class RenderCommandTest(unittest.TestCase):
         )
         self.assertEqual((clock, stages), (time.monotonic, STAGES))
 
-    def test_the_environments_may_be_somewhere_else(self) -> None:
-        self.command("--environments", "worlds")
+    def test_the_environments_may_be_somewhere_else_and_a_workspace_may_be_named(self) -> None:
+        self.command("--environments", "worlds", "--workspace", str(EXAMPLES))
+        stores = self.calls[0][0].stores
         self.assertEqual(
-            self.calls[0][0].stores, Stores(self.directory / "characters", Path("worlds"))
+            (stores.characters, stores.environments, stores.library.workspace),
+            (self.directory / "characters", Path("worlds"), EXAMPLES),
         )
 
     def test_a_failed_render_exits_with_one(self) -> None:
@@ -1883,10 +1978,27 @@ class ActionCommandTest(unittest.TestCase):
         figure = load_figure(CHARACTERS / "dummy", "dummy")
         self.assertEqual(
             self.output.read_text(encoding="utf-8"),
-            action_sheet.render(figure, "stroll", load_action("walk", TWO_LEGGED), FakeCapture()),
+            action_sheet.render(
+                figure, "stroll", load_action("walk", TWO_LEGGED, SHELF), FakeCapture()
+            ),
         )
         composition, _, _ = capture.calls[0]
         self.assertEqual(caches, [composition.parent / "cache" / "hyperframes"])
+
+    def test_an_action_of_the_workspace_is_named_like_one_of_the_library(self) -> None:
+        self.assertEqual(run_main(["action", "validate", "shrug"])[0], 1)
+        named = ("--workspace", str(EXAMPLES), "shrug")
+        self.assertEqual(run_main(["action", "validate", *named]), (0, "shrug: valid\n", ""))
+        options = ("--characters", str(CHARACTERS), "--character", "dummy")
+        capture = FakeCapture()
+
+        def snapshot(composition: Path, times: list[float], shots: Path, _: Path) -> list[Path]:
+            return capture(composition, times, shots)
+
+        with mock.patch.object(cli, "snapshot", snapshot):
+            drawn = run_main(["action", "sheet", *options, "--output", str(self.output), *named])
+        self.assertEqual(drawn, (0, "", ""))
+        self.assertIn("shrug", self.output.read_text(encoding="utf-8"))
 
     def test_only_a_3d_character_plays_actions(self) -> None:
         write_character(self.store, "max", definition(), EVERY_LAYER)
@@ -1917,6 +2029,28 @@ class ActionCommandTest(unittest.TestCase):
                 code, _, stderr = run_main(argv)
                 self.assertEqual(code, 2)
                 self.assertIn(f"the following arguments are required: {missing}\n", stderr)
+
+
+class SituationCommandTest(unittest.TestCase):
+    def test_validate_checks_a_situation_of_the_library_and_of_the_workspace(self) -> None:
+        self.assertEqual(run_main(["situation", "validate", "cold"]), (0, "cold: valid\n", ""))
+        code, _, stderr = run_main(["situation", "validate", "proud"])
+        known = "calm, cold, dark, joyful, steep, tired, unwell"
+        self.assertEqual((code, stderr), (1, f"proud: is no situation, expected one of: {known}\n"))
+        self.assertEqual(
+            run_main(["situation", "validate", "--workspace", str(EXAMPLES), "proud"]),
+            (0, "proud: valid\n", ""),
+        )
+
+    def test_an_action_and_a_name_are_required_and_written_out(self) -> None:
+        for argv, missing in ((["situation"], "ACTION"), (["situation", "validate"], "NAME")):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}\n", stderr)
+        code, _, stderr = run_main(["situation", "validate", "--work", "x", "cold"])
+        self.assertEqual(code, 2)
+        self.assertIn("unrecognized arguments: --work", stderr)
 
 
 class EnvironmentCommandTest(unittest.TestCase):
@@ -2004,10 +2138,10 @@ class WorkspaceCommandTest(unittest.TestCase):
 
     def test_a_new_workspace_is_created_from_the_named_checkout_and_is_whole(self) -> None:
         created = run_main(["workspace", "new", "--source", str(ROOT), str(self.space)])
-        self.assertEqual(created, (0, f"{self.space}: created with 5 example projects\n", ""))
+        self.assertEqual(created, (0, f"{self.space}: created with 6 example projects\n", ""))
         self.assertEqual(
             run_main(["workspace", "check", str(self.space)]),
-            (0, f"{self.space}: 3 frozen versions and 5 projects are whole\n", ""),
+            (0, f"{self.space}: 3 frozen versions, 3 own files, and 6 projects are whole\n", ""),
         )
 
     def test_the_current_folder_is_the_checkout_when_no_other_is_named(self) -> None:
@@ -2044,7 +2178,9 @@ class WorkspaceCommandTest(unittest.TestCase):
             "new create a workspace with the public dummies, the forest, and the examples", listed
         )
         self.assertIn(
-            "check check every frozen version against its manifest, and every project", listed
+            "check check every frozen version against its manifest, every action, small movement, "
+            "and situation, and every project",
+            listed,
         )
         _, described, _ = run_main(["workspace", "new", "--help"])
         listed = words(described)
