@@ -49,6 +49,13 @@ def make(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def new_inventory(workspace: Path) -> Path:
+    (workspace / "workspace.yml").write_text("format: 1\n", encoding="utf-8")
+    inventory = workspace / "inventories" / "test"
+    inventory.mkdir(parents=True)
+    return inventory
+
+
 def local_playbook(tags: str, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
@@ -411,15 +418,12 @@ class OllamaStoreTest(RoleTasksTest):
 
 class ControllerAnsibleTest(unittest.TestCase):
     workspace: tempfile.TemporaryDirectory[str]
-    inventory: str
     password: Path
 
     @classmethod
     def setUpClass(cls) -> None:
-        (ROOT / "build").mkdir(exist_ok=True)
-        cls.workspace = tempfile.TemporaryDirectory(dir=ROOT / "build")
-        root = Path(cls.workspace.name)
-        cls.inventory = root.relative_to(ROOT).as_posix()
+        cls.workspace = tempfile.TemporaryDirectory()
+        root = new_inventory(Path(cls.workspace.name))
         cls.password = root / "vault-password"
         cls.password.write_text("correct horse battery staple\n", encoding="utf-8")
         (root / "hosts.yml").write_text(INVENTORY, encoding="utf-8")
@@ -445,7 +449,8 @@ class ControllerAnsibleTest(unittest.TestCase):
 
     def test_inventory_check_reads_a_vault_encrypted_inventory(self) -> None:
         result = make(
-            "inventory-check", f"INVENTORY={self.inventory}", f"VAULT_PASSWORD_FILE={self.password}"
+            *("inventory-check", f"WORKSPACE={self.workspace.name}", "INVENTORY=test"),
+            f"VAULT_PASSWORD_FILE={self.password}",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -453,19 +458,17 @@ class ControllerAnsibleTest(unittest.TestCase):
         for inventory in sorted(path for path in (ROOT / "inventories").iterdir() if path.is_dir()):
             with self.subTest(inventory=inventory.name):
                 result = make(
-                    "inventory-check",
-                    f"INVENTORY=inventories/{inventory.name}",
+                    *("inventory-check", "WORKSPACE=.", f"INVENTORY={inventory.name}"),
                     f"VAULT_PASSWORD_FILE={self.password}",
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_inventory_check_rejects_a_schema_violation(self) -> None:
-        with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
-            hosts = Path(directory) / "hosts.yml"
+        with tempfile.TemporaryDirectory() as directory:
+            hosts = new_inventory(Path(directory)) / "hosts.yml"
             hosts.write_text(INVENTORY + "      colour: red\n", encoding="utf-8")
             result = make(
-                "inventory-check",
-                f"INVENTORY={Path(directory).relative_to(ROOT).as_posix()}",
+                *("inventory-check", f"WORKSPACE={directory}", "INVENTORY=test"),
                 f"VAULT_PASSWORD_FILE={self.password}",
             )
         self.assertNotEqual(result.returncode, 0)
@@ -473,12 +476,11 @@ class ControllerAnsibleTest(unittest.TestCase):
         self.assertIn("controller: docker_log_max_file is required for local hosts", result.stderr)
 
     def test_vault_encrypt_encrypts_in_place_and_keeps_the_owner(self) -> None:
-        with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
-            secret = Path(directory) / "vault.yml"
+        with tempfile.TemporaryDirectory() as directory:
+            secret = new_inventory(Path(directory)) / "vault.yml"
             secret.write_text("docker_log_max_file: 5\n", encoding="utf-8")
             result = make(
-                "vault-encrypt",
-                f"FILE={secret.relative_to(ROOT).as_posix()}",
+                *("vault-encrypt", f"WORKSPACE={directory}", "FILE=inventories/test/vault.yml"),
                 f"VAULT_PASSWORD_FILE={self.password}",
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -490,8 +492,7 @@ class ControllerAnsibleTest(unittest.TestCase):
             wrong.write("wrong\n")
             wrong.flush()
             result = make(
-                "inventory-check",
-                f"INVENTORY={self.inventory}",
+                *("inventory-check", f"WORKSPACE={self.workspace.name}", "INVENTORY=test"),
                 f"VAULT_PASSWORD_FILE={wrong.name}",
             )
         self.assertNotEqual(result.returncode, 0)
