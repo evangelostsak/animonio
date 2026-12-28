@@ -54,6 +54,7 @@ class ReadTest(unittest.TestCase):
                 blender=BLENDER,
                 bones={name: place(position) for position, name in enumerate(BONES)},
                 shapes=frozenset(SHAPES),
+                empties=frozenset(),
                 triangles={"body": 30, "tunic": 5, "coat": 6, "hat": 7},
                 boxes={
                     "body": Box((-2, 0, -3), (1, 3, 2)),
@@ -82,6 +83,11 @@ class ReadTest(unittest.TestCase):
             {"joints": first[:2], "inverseBindMatrices": 0},
         ]
         self.assertEqual(loaded(document).bones, {"hips": place(0), "spine": place(1)})
+
+    def test_the_empties_are_the_places_without_a_mesh_that_are_no_bones(self) -> None:
+        document = model()
+        document["nodes"] += [{"name": "collarRing"}, {"name": "mouthGrip", "children": []}]
+        self.assertEqual(loaded(document).empties, frozenset({"collarRing", "mouthGrip"}))
 
     def test_the_first_scene_names_the_blender_release(self) -> None:
         for scenes, release in (
