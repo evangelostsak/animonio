@@ -153,7 +153,8 @@ class CharacterVariableTest(CharacterTargetTest):
                 )
 
     def test_a_character_outside_the_characters_folder_is_refused(self) -> None:
-        for character in ("../max", "/etc", "max/", ".", "-x", "a/b/c", "max_1", "max;id"):
+        outside = ("../max", "/etc", "max/", ".", "-x", "a/b", "a/b/c", "max_1", "max;id")
+        for character in (*outside, "companions", "companions/", "companions/a/b"):
             with self.subTest(character=character):
                 self.refused(
                     "CHARACTER must be a folder below characters/ such as dummy or "
