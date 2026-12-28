@@ -1,0 +1,12 @@
+skeleton: four-legged
+over: true
+loop: true
+seconds: 1
+contacts: []
+poses:
+  - at: 0
+    turns:
+      tail1: {x: 0, y: 0}
+      tail2: {x: 0, y: 0}
+      tail3: {x: 0, y: 0}
+      tail4: {x: 0, y: 0}
