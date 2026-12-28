@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from animonio.spec.character import FILE_PATTERN, ID_PATH_PATTERN, SHA256_PATTERN
 from animonio.spec.engines import URL_PATTERN
 from animonio.spec.models import (
+    CHARACTER_ID_PATTERN,
     CHARACTER_REF_PATTERN,
     ENVIRONMENT_REF_PATTERN,
     ID_PATTERN,
@@ -36,7 +37,10 @@ MESSAGES = {
 }
 PATTERN_MESSAGES = {
     ID_PATTERN: "must be lowercase letters and digits joined by single hyphens, such as intro-2",
-    CHARACTER_REF_PATTERN: "must name a frozen character version as <id>@v<N>, such as max@v2",
+    CHARACTER_ID_PATTERN: "must be a character id, such as max or companions/rex",
+    CHARACTER_REF_PATTERN: (
+        "must name a frozen character version as <id>@v<N>, such as max@v2 or companions/rex@v1"
+    ),
     ENVIRONMENT_REF_PATTERN: (
         "must name a frozen environment version as <id>@v<N>, such as forest@v2"
     ),
