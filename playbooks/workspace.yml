@@ -1,0 +1,46 @@
+# Args:
+#   animonio_workspace: the folder that the controller reads the workspace from.
+#   animonio_workspace_folders: the folders of the workspace to copy, such as characters/dummy/v1 or projects/tour.
+- name: Copy folders of a workspace
+  hosts: animonio_servers
+  gather_facts: false
+  vars_files:
+    - ../roles/animonio/vars/main.yml
+  tasks:
+    - name: Look for the directories of the stack that hold them
+      ansible.builtin.stat:
+        path: "{{ animonio_stack_directory }}/{{ item }}"
+      register: animonio_stores_found
+      loop: "{{ animonio_workspace_folders | map('split', '/') | map('first') | unique }}"
+
+    - name: Require a stack that reads them
+      ansible.builtin.assert:
+        that:
+          - item.stat.isdir is defined
+          - item.stat.isdir
+        fail_msg: >-
+          {{ animonio_stack_directory }}/{{ item.item }} is missing on {{ inventory_hostname }};
+          run make deploy first, which creates it and mounts it into the worker
+        quiet: true
+      loop: "{{ animonio_stores_found.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Create every folder
+      ansible.builtin.file:
+        path: "{{ animonio_stack_directory }}/{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ animonio_workspace_folders }}"
+
+    - name: Copy the files of every folder
+      ansible.builtin.copy:
+        src: "{{ animonio_workspace }}/{{ item }}/"
+        dest: "{{ animonio_stack_directory }}/{{ item }}/"
+        owner: root
+        group: root
+        mode: "0644"
+        directory_mode: "0755"
+      loop: "{{ animonio_workspace_folders }}"
