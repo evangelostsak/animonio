@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -33,6 +34,8 @@ ENGINES = {
 EXAMPLES = sorted(path.parent.name for path in (ROOT / "examples").glob("*/project.yml"))
 CHANGED = "narrated-explainer"
 HEARD = "forest-walk"
+OWN = "own-moves"
+SHRUG = "actions/two-legged/shrug.yml"
 STAGES = ["validate", "speak", "align", "lip-sync", "timeline", "compose", "mix"]
 LATER = ["render", "mux", "verify"]
 STARTUP_SECONDS = 180
@@ -144,6 +147,12 @@ class RenderTest(unittest.TestCase):
         for sound in ("ambience", "sounds"):
             cls.quieten(HEARD, sound)
             cls.runs[sound] = cls.render(HEARD, sound, "none")
+        shrug = cls.root / "examples" / SHRUG
+        shrug.write_text(
+            shrug.read_text(encoding="utf-8").replace("head: {x: 4}", "head: {x: 9}"),
+            encoding="utf-8",
+        )
+        cls.runs["shrug"] = cls.render(OWN, "shrug", "none")
 
     @classmethod
     def quieten(cls, example: str, sound: str) -> None:
@@ -193,6 +202,7 @@ class RenderTest(unittest.TestCase):
                 *("--engines", str(root / "engines.yml")),
                 *("--characters", str(root / "characters")),
                 *("--environments", str(root / "environments")),
+                *("--workspace", str(root / "examples")),
                 *("--work", str(root / "work" / example), "--workers", "2"),
                 *("--output", str(cls.output(name)), *options),
                 str(cls.project(example)),
@@ -350,6 +360,24 @@ class RenderTest(unittest.TestCase):
             sorted(stem.name for stem in stems.iterdir()),
             ["ambience.wav", "effects.wav", "voice.wav"],
         )
+
+    def test_a_changed_action_of_the_workspace_renders_again_and_the_report_names_it(self) -> None:
+        changed = self.runs["shrug"]
+        self.assertEqual(changed.returncode, 0, changed.stderr[-4000:])
+        ran = [name for name, status in self.statuses("shrug").items() if status == "ran"]
+        self.assertEqual(ran, ["validate", "compose", "render", "mux", "verify"])
+        first, second = (self.report(name)["own_files"] for name in (OWN, "shrug"))
+        self.assertEqual(
+            sorted(first),
+            [SHRUG, "movements/two-legged/nod.yml", "situations/two-legged/proud.yml"],
+        )
+        for named, folder in ((first, ROOT / "examples"), (second, self.root / "examples")):
+            for name, digest in named.items():
+                self.assertEqual(digest, hashlib.sha256((folder / name).read_bytes()).hexdigest())
+        self.assertNotEqual(first[SHRUG], second[SHRUG])
+        deeds = {deed["does"] for scene in self.report(OWN)["acting"].values() for deed in scene}
+        self.assertIn("plays nod", deeds)
+        self.assertEqual(self.report(HEARD)["own_files"], {})
 
     def test_from_forces_that_stage_and_every_later_one(self) -> None:
         forced = self.runs["from"]
