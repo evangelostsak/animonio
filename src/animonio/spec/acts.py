@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING
 
 from animonio.spec.models import CharacterElement
@@ -92,6 +93,9 @@ def uses(path: str, scene: Scene, around: Around) -> Iterator[Use]:
             ):
                 if isinstance(target, str):
                     yield Use(f"{at}.acts[{number}].{field}", target, known, index)
+            if act.follow is not None:
+                known = tuple(named(scene))
+                yield Use(f"{at}.acts[{number}].follow.who", act.follow.who, known, index)
     for number, shot in enumerate(scene.camera):
         for place, name in enumerate(shot.show):
             yield Use(f"{path}.camera[{number}].show[{place}]", name, names, None)
@@ -108,6 +112,28 @@ def unclear(use: Use, names: dict[str, list[int]]) -> list[Problem]:
         return [Problem(use.path, message)]
     if names.get(use.name) == [use.own]:
         return [Problem(use.path, f"{use.name!r} is the character itself")]
+    return []
+
+
+def circle_problems(path: str, scene: Scene) -> list[Problem]:
+    """Returns a problem when characters follow each other in a circle."""
+    names = named(scene)
+    leads = {
+        name: {
+            act.follow.who
+            for number in numbers
+            if isinstance(element := scene.elements[number], CharacterElement)
+            for act in element.acts
+            if act.follow is not None and act.follow.who != name
+        }
+        for name, numbers in names.items()
+    }
+    try:
+        TopologicalSorter(leads).prepare()
+    except CycleError as error:
+        circle = sorted({*error.args[1]}, key=lambda name: names[name])
+        message = f"{', '.join(circle)} follow each other in a circle"
+        return [Problem(f"{path}.elements[{names[circle[0]][0]}].acts", message)]
     return []
 
 
@@ -153,7 +179,7 @@ def name_problems(path: str, scene: Scene, around: Around) -> list[Problem]:
 def acting(path: str, scene: Scene) -> list[Problem]:
     """Returns what is wrong without a look into the environment of the scene."""
     names = named(scene)
-    problems = id_problems(path, scene) + line_problems(path, scene)
+    problems = id_problems(path, scene) + line_problems(path, scene) + circle_problems(path, scene)
     problems += [problem for use in uses(path, scene, NOTHING) for problem in unclear(use, names)]
     if scene.environment is None:
         problems += name_problems(path, scene, NOTHING)
