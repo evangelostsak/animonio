@@ -4,6 +4,7 @@ from itertools import pairwise
 
 import numpy as np
 
+from animonio.character.figure.action.files import LIBRARY, Shelf
 from animonio.character.figure.action.play import Posed
 from animonio.character.figure.action.rig import Rig, rig
 from animonio.character.figure.contract import (
@@ -19,6 +20,7 @@ from animonio.character.figure.definition import Hand
 type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
 type Point = tuple[float, float, float]
 
+SHELF = Shelf(LIBRARY, None)
 HANDS = {
     "relaxed": Hand(thumb=5, index=10, middle=15, little=20),
     "open": Hand(thumb=0, index=1, middle=2, little=3),
