@@ -6,6 +6,7 @@ from typing import Any
 import yaml
 
 from animonio.character.errors import CharacterError, FileProblem, file_problem
+from animonio.character.load import NOT_AN_ID
 from animonio.character.recipe import (
     build,
     random_recipe,
@@ -267,12 +268,7 @@ class RecipeProblemsTest(RecipeTest):
             build(self.store, self.parts, "Max")
         self.assertEqual(
             raised.exception.problems,
-            [
-                file_problem(
-                    self.store / "Max",
-                    "is not a character id: lowercase letters and digits joined by single hyphens",
-                )
-            ],
+            [file_problem(self.store / "Max", NOT_AN_ID)],
         )
 
 
