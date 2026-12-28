@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ValidationError
 
+from animonio.spec.models import CharacterElement
 from animonio.spec.problems import Problem
 from animonio.stages.qa.probe import EXECUTABLE, ProbeError
 
@@ -37,6 +38,17 @@ def effects(project: Project) -> list[str]:
     """Returns the assets that a scene plays as a footstep or a sound effect, by their id."""
     steps = {scene.footsteps.asset for scene in project.scenes if scene.footsteps is not None}
     return sorted(steps.union(sound.asset for scene in project.scenes for sound in scene.sounds))
+
+
+def called(project: Project) -> bool:
+    """Returns whether an act has a character make a sound."""
+    return any(
+        act.sound is not None
+        for scene in project.scenes
+        for element in scene.elements
+        if isinstance(element, CharacterElement)
+        for act in element.acts
+    )
 
 
 def used(project: Project) -> list[str]:
