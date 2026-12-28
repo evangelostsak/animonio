@@ -245,6 +245,23 @@ class MixTest(unittest.TestCase):
         everything = self.stems("voice", "music", "ambience", "effects")
         self.assertEqual(recorder.calls[9:12], self.normalised(everything, summed(4), 6.8))
 
+    def test_the_sounds_of_the_characters_are_effects_from_the_work_directory(self) -> None:
+        self.lay_out()
+        value = document(music=False)
+        dog = {"type": "character", "character": "rex", "acts": [{"sound": "bark"}]}
+        value["scenes"][0]["elements"] = [dog]
+        call = {"at": 0.5, "file": "calls/rex/bark.wav"}
+        first, *others = (scene["id"] for scene in value["scenes"])
+        found = {first: [call], **{scene: [] for scene in others}}
+        (self.work / "calls.json").write_text(json.dumps(found), encoding="utf-8")
+        recorder = Recorder([SPEECH, SUM, FINAL, FINAL])
+        mix(Project.model_validate(value), self.directory, self.work, recorder)
+        self.assertIn(
+            ["-i", self.path("calls", "rex", "bark.wav"), self.path("stems", "effects.raw")],
+            [[*call[:2], call[-1]] for call in recorder.calls],
+        )
+        self.assertIn(self.path("stems", "effects.wav"), [call[-1] for call in recorder.calls])
+
     def test_a_broken_ambience_is_named(self) -> None:
         self.lay_out()
         value = document(music=False)
