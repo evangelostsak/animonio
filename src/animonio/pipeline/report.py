@@ -112,6 +112,7 @@ def document(summary: Summary) -> dict[str, object]:
             "rhubarb": rhubarb.VERSION,
         },
         "models": None if valid is None else models(valid),
+        "own_files": None if valid is None else valid.own_files,
         "acting": acting(summary),
         "verification": None
         if verification is None
