@@ -1,0 +1,78 @@
+format: {width: 1280, height: 720, fps: 25}
+seed: 6
+voices:
+  host: {engine: speech, model: kokoro, voice: am_puck}
+  friend: {engine: speech, model: kokoro, voice: af_heart}
+characters:
+  walker: {ref: dummy@v1, voice: host}
+  red: {ref: companions/dummy@v1, voice: friend, outfit: light}
+  blue: {ref: companions/dummy@v1, outfit: dark}
+captions: {burn_in: true}
+verification: {warn_silence: 8, fail_silence: 9}
+scenes:
+  - id: walk
+    environment: forest@v1
+    min_duration: 12
+    situations:
+      - {holds: [joyful], who: [red]}
+    camera:
+      - {frame: wide, show: [walker, red, blue], follow: true}
+    elements:
+      - type: character
+        character: walker
+        place: gate
+        acts:
+          - {after: 0.5, go: clearing, face: viewer}
+          - {line: walk-2, go: bend, face: half-left}
+      - type: character
+        character: red
+        across: -3.7
+        depth: 0.2
+        acts:
+          - {face: right}
+          - {after: 0.5, follow: {who: walker, distance: 0.8}}
+          - {line: walk-1, after: 1.5, action: bark, sound: bark}
+      - type: character
+        character: blue
+        across: -3.5
+        depth: 1.1
+        acts:
+          - {face: right}
+          - {after: 0.5, follow: {who: walker, distance: 0.9}}
+          - {line: walk-1, action: wag}
+    lines:
+      - {id: walk-1, speaker: walker, text: "Come on, you two, the path goes on.", hold: 1.5}
+      - {id: walk-2, speaker: walker, text: "Stay close to me.", hold: 4}
+  - id: rest
+    environment: forest@v1
+    min_duration: 9
+    situations:
+      - {holds: [tired], who: [walker]}
+    camera:
+      - {frame: wide}
+      - {line: rest-2, frame: medium, show: [red], seconds: 1}
+    elements:
+      - type: character
+        character: walker
+        place: clearing
+        acts:
+          - {after: 1, action: sit}
+          - {line: rest-2, look: red, expression: happy}
+      - type: character
+        character: red
+        across: 1.8
+        depth: 0.5
+        acts:
+          - {follow: {who: walker, distance: 1.2}, look: walker}
+          - {line: rest-2, look: viewer, expression: happy}
+      - type: character
+        character: blue
+        across: -2
+        depth: 0.9
+        acts:
+          - {follow: {who: walker, distance: 1.2}}
+          - {line: rest-1, after: 0.8, action: curious, sound: whine}
+          - {line: rest-2, action: lie}
+    lines:
+      - {id: rest-1, speaker: walker, text: "Let us sit down for a moment.", hold: 1.5}
+      - {id: rest-2, speaker: red, text: "Good idea, I am hungry anyway.", hold: 1}
