@@ -50,6 +50,11 @@ class AppImageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), HYPERFRAMES)
 
+    def test_gsap_whose_license_is_not_free_is_not_shipped(self) -> None:
+        notice = "gsap.com/standard-license"
+        result = run(self.image_name, "grep", "-rlF", notice, "/opt/hyperframes")
+        self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+
     def test_hyperframes_renders_with_the_pinned_chrome_headless_shell(self) -> None:
         browser = run(self.image_name, "printenv", "HYPERFRAMES_BROWSER_PATH").stdout.strip()
         self.assertEqual(browser, "/opt/chrome/chrome-headless-shell")
