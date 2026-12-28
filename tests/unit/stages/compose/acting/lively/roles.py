@@ -8,6 +8,7 @@ from animonio.environment.load import World
 from animonio.spec.models import CharacterElement, Scene
 from animonio.stages.compose.acting.camera import Filmed
 from animonio.stages.compose.acting.direct import Role, Scenery, begun
+from animonio.stages.compose.acting.lively.files import Library
 from animonio.stages.compose.acting.lively.life import life
 from animonio.stages.compose.acting.space import Space
 from animonio.stages.compose.acting.stage import play
@@ -19,6 +20,7 @@ from tests.unit.environment.worlds import definition
 
 DUMMY = open_figure(ROOT / "characters" / "dummy" / "v1", "dummy")
 DOG = open_figure(ROOT / "characters" / "companions" / "dummy" / "v1", "companions/dummy")
+LIBRARY = Library(None)
 DOGS = ("rex", "sky")
 MEADOW = Environment.model_validate(definition())
 FPS = 10
@@ -82,6 +84,7 @@ def scenery(
                 begun(f"elements[{number}]", element, timed, window, FPS),
                 lines,
                 timing or Schedule((), 4.0, 0.0),
+                LIBRARY,
             )
     return Scenery(SPACE, scene, roles, life(SEED, scene, timed, FPS), around)
 
