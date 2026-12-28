@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import re
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -15,7 +14,7 @@ from pydantic import BaseModel, ValidationError
 from animonio import textfile
 from animonio.character.errors import CharacterError, file_problem, located
 from animonio.character.layers import LAYERS
-from animonio.character.load import DEFINITION, NOT_AN_ID, definition, load
+from animonio.character.load import DEFINITION, definition, folder, load
 from animonio.generation import cutout, prompts
 from animonio.generation.client import GenerationError
 from animonio.generation.generate import Request, generate
@@ -23,7 +22,6 @@ from animonio.generation.workflow import GRAPH_SUFFIX, WorkflowError, load_workf
 from animonio.spec.character import Canvas, Definition, Made, ModelVersion, Provenance
 from animonio.spec.generation import Brief, Candidate, Draft
 from animonio.spec.load import parse
-from animonio.spec.models import ID_PATTERN
 from animonio.spec.problems import Problem, SpecError, from_validation_error
 
 if TYPE_CHECKING:
@@ -85,13 +83,6 @@ def comfyui(engine: Generation, progress: Callable[[Workflow, Progress], None]) 
             return made.images[IMAGE][0].read_bytes()
 
     return run
-
-
-def folder(store: Path, character_id: str) -> Path:
-    directory = store / character_id
-    if not re.fullmatch(ID_PATTERN, character_id):
-        raise CharacterError([file_problem(directory, NOT_AN_ID)])
-    return directory
 
 
 def read[T: BaseModel](path: Path, model: type[T]) -> T:
