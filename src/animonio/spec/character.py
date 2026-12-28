@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, JsonValue
 
-from animonio.spec.models import Id, Name, Strict, Text, Voice
+from animonio.spec.models import CHARACTER_ID_PATTERN, Name, Strict, Text, Voice
 
 SHA256_PATTERN = r"^[0-9a-f]{64}$"
 FILE_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*\.[a-z0-9]+$"
@@ -91,7 +91,9 @@ class ModelSource(Strict):
 class Manifest(Strict):
     model_config = ConfigDict(title="Animonio frozen character")
 
-    character: Annotated[Id, Field(description="Id of the frozen character.")]
+    character: Annotated[
+        str, Field(pattern=CHARACTER_ID_PATTERN, description="Id of the frozen character.")
+    ]
     version: Annotated[int, Field(ge=1, description="Frozen version, such as 2 for max@v2.")]
     animonio: Annotated[Name, Field(description="Animonio version that froze the character.")]
     input: Annotated[Input, Field(description="Creation input, copied from character.yml.")]
