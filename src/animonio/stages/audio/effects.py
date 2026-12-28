@@ -4,13 +4,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from animonio import textfile
 from animonio.stages.audio import graph
 from animonio.stages.audio.ffmpeg import FFmpegError
-from animonio.stages.audio.sounds import MixError
+from animonio.stages.audio.sounds import MixError, called
 from animonio.stages.compose.acting.footsteps import STEPS
+from animonio.stages.compose.acting.lively.calls import CALLS
 from animonio.stages.compose.tracks import moment
 
 if TYPE_CHECKING:
@@ -29,7 +30,6 @@ FRAME = np.dtype((SAMPLE, CHANNELS))
 RAW = ("-f", "f32le")
 # Exception: a step is too short for a loudness measurement, so effects are levelled by their peak.
 PEAK = 10 ** (-9 / 20)
-STEPS_FILE = TypeAdapter(dict[str, list[float]])
 
 
 @dataclass(frozen=True)
@@ -45,21 +45,57 @@ class Strike:
     start: int
 
 
+class Made(BaseModel):
+    """Args:
+    at: when a character makes a sound, in seconds of the video.
+    file: the sound, in the work directory.
+    """
+
+    at: float
+    file: str
+
+
+STEPS_FILE = TypeAdapter(dict[str, list[float]])
+CALLS_FILE = TypeAdapter(dict[str, list[Made]])
+
+
+def composed[Found](
+    path: Path, form: TypeAdapter[dict[str, Found]], what: str, scenes: Sequence[str]
+) -> dict[str, Found]:
+    """Args:
+    path: a file that animonio compose wrote.
+    form: what it holds for each scene.
+    what: how to call that in a message.
+    scenes: the scenes to take from it.
+    """
+    if not path.is_file():
+        message = f"no {what} at {path}; run animonio compose first"
+        raise MixError(message)
+    try:
+        found = form.validate_json(textfile.read(path))
+        return {scene: found[scene] for scene in scenes}
+    except (ValidationError, KeyError):
+        message = f"{path} lacks the {what} of a scene; run animonio compose again"
+        raise MixError(message) from None
+
+
 def walked(project: Project, work: Path) -> dict[str, list[float]]:
     """Returns when a foot comes down in every scene that names a footstep, in seconds."""
     scenes = [scene.id for scene in project.scenes if scene.footsteps is not None]
-    if not scenes:
-        return {}
-    path = work / STEPS
-    if not path.is_file():
-        message = f"no footsteps at {path}; run animonio compose first"
-        raise MixError(message)
-    try:
-        found = STEPS_FILE.validate_json(textfile.read(path))
-        return {scene: found[scene] for scene in scenes}
-    except (ValidationError, KeyError):
-        message = f"{path} lacks the footsteps of a scene; run animonio compose again"
-        raise MixError(message) from None
+    return composed(work / STEPS, STEPS_FILE, "footsteps", scenes) if scenes else {}
+
+
+def calls(project: Project, work: Path) -> list[Strike]:
+    """Returns every sound that a character makes, each by its file in the work directory."""
+    if not called(project):
+        return []
+    scenes = [scene.id for scene in project.scenes]
+    found = composed(work / CALLS, CALLS_FILE, "character sounds", scenes)
+    return [
+        Strike(made.file, 1.0, round(made.at * graph.RATE))
+        for scene in scenes
+        for made in found[scene]
+    ]
 
 
 def strikes(project: Project, laid: Layout, work: Path) -> list[Strike]:
