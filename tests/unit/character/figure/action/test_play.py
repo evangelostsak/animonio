@@ -16,6 +16,7 @@ from animonio.character.figure.action.play import (
     Performer,
     Plan,
     Posed,
+    Ride,
     Stance,
     Step,
     current,
@@ -26,7 +27,7 @@ from animonio.character.figure.action.play import (
     smooth,
 )
 from animonio.character.figure.action.rig import Foot, rotation
-from animonio.character.figure.contract import BONES, Turn
+from animonio.character.figure.contract import BONES, TWO_LEGGED, Turn
 from tests.unit.character.figure.action.bodies import HANDS, STILL, Array, build, turning
 from tests.unit.character.figure.action.test_motion import contact, played
 from tests.unit.character.figure.action.test_rig import CloseTest
@@ -34,7 +35,7 @@ from tests.unit.character.figure.action.test_rig import CloseTest
 MADE = build()
 RIG = MADE.rig
 LENGTH = RIG.leg_length
-REST = RIG.hips + RIG.legs["left"].ankle
+REST = RIG.places["leftFoot"]
 SOLE = RIG.legs["left"].sole
 FEET = [contact("leftFoot", 0, 0, 2, 2), contact("rightFoot", 0, 0, 2, 2)]
 STANDING = played(contacts=FEET)
@@ -122,6 +123,18 @@ class CourseTest(CloseTest):
     def test_a_movement_without_a_ramp_keeps_its_speed(self) -> None:
         move = Move(1, 4, 0, (0,), (8,))
         self.assertEqual([move.at(time) for time in (1, 2, 5)], [(0,), (2,), (8,)])
+
+    def test_a_movement_ends_after_as_long_as_it_lasts(self) -> None:
+        self.assertEqual(Move(1, 4, 1, (0,), (6,)).until, 5)
+
+    def test_a_ride_comes_by_each_of_its_values_in_time(self) -> None:
+        ride = Ride(np.array([1.0, 2, 4]), np.array([[0.0, 10], [4, 10], [4, 0]]))
+        self.assertEqual((ride.starts, ride.until), (1, 4))
+        self.assertEqual(
+            [ride.at(time) for time in (0, 1, 1.5, 2, 3, 9)],
+            [(0, 10), (0, 10), (2, 10), (4, 10), (4, 5), (4, 0)],
+        )
+        self.assertEqual(Course((7, 7), (ride,)).at(1.5), (2, 10))
 
     def test_the_last_movement_that_has_begun_counts(self) -> None:
         course = Course((5,), (Move(1, 1, 0, (0,), (2,)), Move(3, 1, 0, (10,), (12,))))
@@ -216,7 +229,7 @@ class MannerTest(CloseTest):
         return replace(performer(shown), manner=manner).stance(time), asked
 
     def test_a_manner_moves_the_hips_and_turns_the_loose_bones(self) -> None:
-        shown = replace(nodding(4), loose=frozenset({"head"}))
+        shown = replace(nodding(4), loose=frozenset({"head", "hips"}))
         found, asked = self.stance(shown, 3.5)
         self.assertEqual(asked, [(3.5, False)])
         self.assertEqual(found.turns["head"], (9, 6, 7, 0))
@@ -224,6 +237,11 @@ class MannerTest(CloseTest):
         self.assert_close(found.hips, RIG.hips + lengths(0.1, -0.2, 0.3))
         _, walked = self.stance(replace(shown, speed=0.5), 1)
         self.assertEqual(walked, [(1, True)])
+
+    def test_the_hips_stay_where_the_action_has_them_unless_they_are_loose(self) -> None:
+        found, _ = self.stance(replace(nodding(4), loose=frozenset({"head"})), 1)
+        self.assertEqual(found.turns["head"], (9, 6, 7, 0))
+        self.assert_close(found.hips, RIG.hips)
 
     def test_an_action_without_loose_bones_is_played_as_it_is(self) -> None:
         found, asked = self.stance(nodding(4), 1)
@@ -234,13 +252,37 @@ class MannerTest(CloseTest):
 
     def test_no_bone_goes_beyond_its_limits(self) -> None:
         limits = BONES["leftUpperArm"]
-        self.assertEqual(further("leftUpperArm", (1, 2, 3, 4), (4, 3, 2, 1)), (5, 5, 5, 5))
+        self.assertEqual(further(limits, (1, 2, 3, 4), (4, 3, 2, 1)), (5, 5, 5, 5))
         for place, far in ((0, -500), (1, 500)):
             with self.subTest(far=far):
                 self.assertEqual(
-                    further("leftUpperArm", (1, 2, 3, 4), (far, far, far, far)),
+                    further(limits, (1, 2, 3, 4), (far, far, far, far)),
                     (limits.x[place], limits.y[place], limits.z[place], limits.twist[place]),
                 )
+
+
+class FaceTest(unittest.TestCase):
+    def smiling(self, **shapes: float) -> Motion:
+        return played(poses=[{"at": 0, "face": {"mouth/happy": 0}}, {"at": 2, "face": shapes}])
+
+    def test_the_face_of_an_action_changes_with_its_poses(self) -> None:
+        shown = performer(self.smiling(**{"mouth/happy": 0.8}))
+        self.assertEqual(shown.face(0), {"mouth/happy": 0})
+        self.assertEqual(shown.face(5), {"mouth/happy": 0.8})
+        self.assertEqual(performer(STANDING).face(1), {})
+
+    def test_one_face_goes_over_into_the_next_during_its_blend(self) -> None:
+        shown = plan(
+            Cue(0, self.smiling(**{"mouth/happy": 0.8}), 2, 0),
+            Cue(3, played(poses=[{"at": 0, "face": {"eyes/half": 0.4}}]), 0, 1),
+        )
+        for time, happy, half in ((3.25, 0.84375 * 0.8, 0.15625 * 0.4), (3.5, 0.4, 0.2)):
+            with self.subTest(time=time):
+                found = shown.face(time)
+                self.assertEqual(set(found), {"mouth/happy", "eyes/half"})
+                self.assertAlmostEqual(found["mouth/happy"], happy)
+                self.assertAlmostEqual(found["eyes/half"], half)
+        self.assertEqual(shown.face(4), {"eyes/half": 0.4})
 
 
 class FootTest(CloseTest):
@@ -308,6 +350,18 @@ class FootTest(CloseTest):
                 np.testing.assert_allclose(foot.place, expected, atol=1e-7)
                 np.testing.assert_allclose(foot.turned, np.eye(3), atol=1e-7)
 
+    def test_a_foot_that_is_long_in_the_air_comes_down_during_the_last_half_second(self) -> None:
+        steps = (step(0, 0, 1, 1, x=1), step(5, 5, 6, 6, z=2, arc=0.5))
+        shown = plan(steps={"left": steps})
+        flat = SOLE.touch(0)[0]
+        for time, expected in (
+            (1.5, (1, flat, 0)),
+            (4.5, (1, flat, 0)),
+            (4.75, (0.5, flat + 0.5, 1)),
+        ):
+            with self.subTest(time=time):
+                self.assert_close(shown.foot("left", time).place, expected)
+
 
 class PosedTest(CloseTest):
     def crouching(self, up: float) -> Stance:
@@ -316,7 +370,7 @@ class PosedTest(CloseTest):
 
     def feet(self, **moved: Array) -> dict[str, Foot]:
         return {
-            side: Foot(RIG.hips + RIG.legs[side].ankle + moved.get(side, 0), np.eye(3))
+            side: Foot(RIG.places[f"{side}Foot"] + moved.get(side, 0), np.eye(3))
             for side in ("left", "right")
         }
 
@@ -325,7 +379,7 @@ class PosedTest(CloseTest):
         self.assert_close(stance.hips, RIG.hips + lengths(0, 0.5, 0))
         feet = self.feet(left=lengths(0, 0, 0.3))
         found = posed(RIG, stance, feet)
-        needed = [RIG.drop(side, stance.hips, foot, STILL) for side, foot in feet.items()]
+        needed = [RIG.drop(side, stance.hips, foot, stance.turns) for side, foot in feet.items()]
         self.assertGreater(needed[0], needed[1])
         self.assertAlmostEqual(found.shift[1], LENGTH / 2 - needed[0])
         np.testing.assert_allclose(
@@ -364,7 +418,7 @@ class ShownTest(CloseTest):
         found = plan(places=Course((3, -2), ()), headings=Course((90,), ()), steps=steps).at(1)
         self.assertEqual((found.place, found.heading), ((3, -2), 90))
         for side, (one,) in steps.items():
-            ankle = RIG.hips + RIG.legs[side].ankle
+            ankle = RIG.places[f"{side}Foot"]
             own = MADE.surface[f"{side}Foot"] - [ankle[0], 0, ankle[2]]
             expected = own @ turning((0, one.yaw, 0, 0)).T + [one.x, 0, one.z]
             np.testing.assert_allclose(
@@ -393,7 +447,8 @@ class ShownTest(CloseTest):
 
     def test_a_frame_is_the_same_in_any_seek_order(self) -> None:
         motions = {
-            name: motion(load_action(name), HANDS) for name in ("idle", "walk", "wave", "jump")
+            name: motion(load_action(name, TWO_LEGGED), HANDS)
+            for name in ("idle", "walk", "wave", "jump")
         }
         orders = [
             Order(0.5, motions["walk"], (0.4, -0.3), None),
