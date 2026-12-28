@@ -23,7 +23,7 @@ from animonio.stages.compose.acting import footsteps, surround
 from animonio.stages.compose.acting.camera import Filmed
 from animonio.stages.compose.acting.casting import PUPPET, cast
 from animonio.stages.compose.acting.direct import Role, Scenery, begun
-from animonio.stages.compose.acting.lively import told
+from animonio.stages.compose.acting.lively import calls, told
 from animonio.stages.compose.acting.lively.life import life
 from animonio.stages.compose.acting.rehearse import sceneries, settled
 from animonio.stages.compose.acting.space import Space
@@ -557,7 +557,8 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
     source: the directory of the project file, which asset paths start from.
     stores: the directories that hold the frozen characters and environments.
     work: the work directory that holds the timeline, the cues, and the words, and receives the
-        composition, the times of the footsteps, and what the 3D characters do on their own.
+        composition, the times of the footsteps, the sounds that the 3D characters make, and what
+        they do on their own.
     tools: runs FFmpeg and ffprobe, only for a project that shows clips.
 
     Returns where the composition is, with its length and frame rate.
@@ -585,5 +586,6 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
         composed = publish(context, laid)
     directed = sceneries(project, laid, actors, worlds)
     footsteps.write(directed, work)
+    calls.write(directed, work)
     told.write(directed, work)
     return composed
