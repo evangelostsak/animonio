@@ -67,6 +67,7 @@ class StagesTest(unittest.TestCase):
             studio.project,
             valid.engines,
             studio.stores,
+            valid.own_files,
             studio.work,
             studio.tools(),
             FFMPEG_VERSION,
@@ -265,6 +266,7 @@ class InputsTest(StagesTest):
             ],
             "characters": self.frozen(),
             "environments": {},
+            "own_files": {},
             "assets": {
                 "paper": {
                     "path": "paper.svg",
@@ -279,6 +281,11 @@ class InputsTest(StagesTest):
         self.assertEqual(
             self.stage("compose").inputs(self.sounding()),
             {**expected, "scenes": [intro, {**outro, "sounds": [bark]}]},
+        )
+        own: dict[str, str | None] = {"actions/two-legged/shrug.yml": "abc"}
+        self.assertEqual(
+            self.stage("compose").inputs(replace(job, own_files=own)),
+            {**expected, "own_files": own},
         )
         unburnt = self.job(captions={"burn_in": False})
         self.assertIsNone(self.stage("compose").inputs(unburnt)["words"])
