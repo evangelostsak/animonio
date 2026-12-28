@@ -18,6 +18,8 @@ from tests.repository import ROOT
 from tests.unit.environment.worlds import definition
 
 DUMMY = open_figure(ROOT / "characters" / "dummy" / "v1", "dummy")
+DOG = open_figure(ROOT / "characters" / "companions" / "dummy" / "v1", "companions/dummy")
+DOGS = ("rex", "sky")
 MEADOW = Environment.model_validate(definition())
 FPS = 10
 SEED = 7
@@ -27,6 +29,10 @@ SPACE = Space(16 / 9)
 
 def character(*acts: dict[str, Any], **fields: object) -> dict[str, Any]:
     return {"type": "character", "character": "max", "acts": list(acts), **fields}
+
+
+def dog(*acts: dict[str, Any], **fields: object) -> dict[str, Any]:
+    return character(*acts, **{"character": "rex"} | fields)
 
 
 def scenery(
@@ -39,8 +45,8 @@ def scenery(
     **fields: Sequence[dict[str, Any]],
 ) -> Scenery:
     """Args:
-    elements: the elements of the scene, whose characters are all the dummy and do nothing on their
-        own but where an element says how lively it is.
+    elements: the elements of the scene, whose characters are all the dummy, or the dummy dog for
+        those in DOGS, and do nothing on their own but where an element says how lively it is.
     windows: when an element is on screen, by its number, if not during the whole scene.
     lines: what every character says.
     timing: when every character blinks and how it breathes.
@@ -66,10 +72,11 @@ def scenery(
     for number, element in enumerate(scene.elements):
         if isinstance(element, CharacterElement):
             window = (windows or {}).get(number, (timed.start, timed.end))
+            four = element.character in DOGS
             roles[number] = Role(
                 element,
-                DUMMY,
-                "plain",
+                DOG if four else DUMMY,
+                "light" if four else "plain",
                 window,
                 FPS,
                 begun(f"elements[{number}]", element, timed, window, FPS),
