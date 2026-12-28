@@ -6,7 +6,14 @@ import numpy as np
 
 from animonio.character.figure.action.play import Posed
 from animonio.character.figure.action.rig import Rig, rig
-from animonio.character.figure.contract import SIDES, Turn
+from animonio.character.figure.contract import (
+    FOUR_LEGGED,
+    SIDES,
+    SKELETONS,
+    TWO_LEGGED,
+    Skeleton,
+    Turn,
+)
 from animonio.character.figure.definition import Hand
 
 type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
@@ -21,8 +28,30 @@ HANDS = {
 STILL: Turn = (0, 0, 0, 0)
 ANKLE = 0.06
 SOLE = ((-0.05, 0.015), (-0.04, 0), (0.07, 0), (0.1, 0.012), (0.11, 0.03), (0, 0.05))
-LEG = ("UpperLeg", "LowerLeg", "Foot")
+SPINE: dict[str, Point] = {
+    "hips": (0, 0.4, -0.15),
+    "spine": (0, 0.405, -0.06),
+    "chest": (0, 0.405, 0.06),
+}
+LEGS: dict[str, Point] = {
+    "FrontShoulder": (0.062, 0.44, 0.11),
+    "FrontUpper": (0.07, 0.335, 0.175),
+    "FrontLower": (0.07, 0.225, 0.125),
+    "FrontPaw": (0.07, 0.085, 0.14),
+    "HindUpper": (0.066, 0.385, -0.15),
+    "HindLower": (0.076, 0.25, -0.085),
+    "HindHock": (0.072, 0.145, -0.195),
+    "HindPaw": (0.072, 0.055, -0.18),
+}
+PAW = ((-0.033, 0.012), (-0.025, 0), (0.055, 0), (0.068, 0.02))
 AXES = {"x": (1, 2), "y": (2, 0), "z": (0, 1)}
+
+
+def given[Value](value: Value | None) -> Value:
+    if value is None:
+        message = "expected a value"
+        raise AssertionError(message)
+    return value
 
 
 def about(axis: str, degrees: float) -> Array:
@@ -46,22 +75,24 @@ def turning(turn: Turn) -> Array:
 @dataclass(frozen=True)
 class Build:
     """Args:
-    bones: where the hips and the bones of the legs start at rest, in metres.
+    bones: where the hips and the bones that carry the legs start at rest, in metres.
     surface: the points around them at rest, in metres.
+    skeleton: the skeleton that the bones belong to.
     """
 
     bones: dict[str, Point]
     surface: dict[str, Array]
+    skeleton: Skeleton = SKELETONS[TWO_LEGGED]
 
     @property
     def rig(self) -> Rig:
-        return rig(self.bones, self.surface)
+        return rig(self.skeleton, self.bones, self.surface)
 
     def points(self, bone: str, shift: Point, turns: Mapping[str, Turn]) -> Array:
         """Returns where the points around a bone are in a pose."""
-        parts = {f"{side}{part}": side for side in SIDES for part in LEG}
-        leg = [f"{parts[bone]}{part}" for part in LEG] if bone in parts else []
-        chain = ["hips", *leg[: leg.index(bone) + 1 if leg else 0]]
+        chain = [bone]
+        while (parent := self.skeleton.bones[chain[0]].parent) is not None:
+            chain.insert(0, parent)
         places = {name: np.array(place) for name, place in self.bones.items()}
         place, turned = places["hips"] + shift, turning(turns.get("hips", STILL))
         for parent, child in pairwise(chain):
@@ -70,7 +101,7 @@ class Build:
         return np.asarray((self.surface[bone] - places[bone]) @ turned.T + place)
 
     def foot(self, side: str, posed: Posed) -> Array:
-        return self.points(f"{side}Foot", posed.shift, posed.turns)
+        return self.points(self.skeleton.legs[side].foot, posed.shift, posed.turns)
 
 
 def build(
@@ -102,4 +133,39 @@ def build(
     return Build(
         {name: (scale * x, scale * y, scale * z) for name, (x, y, z) in bones.items()},
         {name: scale * points for name, points in surface.items()},
+    )
+
+
+def dog(scale: float = 1, tall: float = 1, long: float = 1, wide: float = 1) -> Build:
+    """Args:
+    scale: how large the animal is, as a share of one whose hips are 40 cm high.
+    tall, long, wide: how much taller, longer, and wider it is than one of its size.
+    """
+    bones = SPINE | {
+        f"{side}{part}": (sign * x, y, z)
+        for side, sign in zip(SIDES, (1, -1), strict=True)
+        for part, (x, y, z) in LEGS.items()
+    }
+    surface = {
+        "hips": np.array([(0, 0.302, -0.09), (0.06, 0.34, -0.21), (-0.06, 0.34, -0.21)]),
+        "chest": np.array([(0, 0.292, 0.13), (0, 0.35, 0.19)]),
+    }
+    for side, sign in zip(SIDES, (1, -1), strict=True):
+        surface[f"{side}HindUpper"] = np.array(
+            [(sign * 0.075, 0.252, -0.115), (sign * 0.1, 0.35, -0.19)]
+        )
+        for paw in ("FrontPaw", "HindPaw"):
+            across, _, ankle = LEGS[paw]
+            surface[f"{side}{paw}"] = np.array(
+                [
+                    (sign * (across + x), up, ankle + ahead)
+                    for x in (-0.02, 0.02)
+                    for ahead, up in PAW
+                ]
+            )
+    size = scale * np.array([wide, tall, long])
+    return Build(
+        {name: (x * size[0], y * size[1], z * size[2]) for name, (x, y, z) in bones.items()},
+        {name: points * size for name, points in surface.items()},
+        SKELETONS[FOUR_LEGGED],
     )
