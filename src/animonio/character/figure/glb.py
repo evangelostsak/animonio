@@ -111,6 +111,7 @@ class Model:
     blender: the Blender release that built the model, when its script recorded one.
     bones: where every bone starts in the rest pose, in metres.
     shapes: the names of all shape keys.
+    empties: the names of all places on it that hold no mesh and are no bones.
     triangles: how many triangles each group has.
     boxes: the space each group fills in the rest pose, in metres.
     problems: what its objects and files get wrong, one line each.
@@ -119,6 +120,7 @@ class Model:
     blender: str | None
     bones: dict[str, Point]
     shapes: frozenset[str]
+    empties: frozenset[str]
     triangles: dict[str, int]
     boxes: dict[str, Box]
     problems: tuple[str, ...]
@@ -228,10 +230,13 @@ def read(data: bytes) -> Model:
                 triangles[group] = triangles.get(group, 0) + count
                 places = document.accessors[primitive.attributes["POSITION"]]
                 boxes.setdefault(group, []).append(Box(point(places.min), point(places.max)))
+        bones = rest(document, binary)
         return Model(
             blender=next((scene.extras.blender for scene in document.scenes), None),
-            bones=rest(document, binary),
+            bones=bones,
             shapes=frozenset(name for mesh in document.meshes for name in mesh.extras.targetNames),
+            empties=frozenset(node.name for node in document.nodes if node.mesh is None)
+            - bones.keys(),
             triangles=triangles,
             boxes={group: united(found) for group, found in boxes.items()},
             problems=(
