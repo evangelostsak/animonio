@@ -2,6 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
+from animonio.character.figure.contract import FOUR_LEGGED, SKELETONS, TWO_LEGGED
 from animonio.character.figure.definition import (
     KIND,
     Definition,
@@ -50,14 +51,11 @@ class DefinitionTest(unittest.TestCase):
         self.assertEqual((character.name, character.kind, KIND), ("Doll", "3d", "3d"))
         self.assertEqual(character.hands["open"], Hand(thumb=5, index=10, middle=15, little=20))
 
-    def test_every_field_is_required_and_a_canvas_is_unknown(self) -> None:
+    def test_the_fields_of_every_character_are_required_and_a_canvas_is_unknown(self) -> None:
         self.assertEqual(
             errors(Definition, {"canvas": {"width": 64, "height": 96}}),
             [
-                *(
-                    (field, "missing")
-                    for field in ("name", "kind", "input", "voice", "expressions", "hands")
-                ),
+                *((field, "missing") for field in ("name", "kind", "input", "expressions")),
                 ("canvas", "extra_forbidden"),
             ],
         )
@@ -133,7 +131,35 @@ class DefinitionTest(unittest.TestCase):
 
     def test_a_standing_character_holds_both_hands_alike_beside_its_body(self) -> None:
         arms = {"leftUpperArm": (0, 0, -25, 0), "rightUpperArm": (0, 0, 25, 0)}
-        self.assertEqual(standing(BENT), arms | LEFT | RIGHT)
+        self.assertEqual(
+            standing(SKELETONS[TWO_LEGGED], {"open": Hand(**HAND), "relaxed": BENT}),
+            arms | LEFT | RIGHT,
+        )
+
+    def test_a_character_without_hands_stands_in_its_rest_pose(self) -> None:
+        self.assertEqual(standing(SKELETONS[FOUR_LEGGED], {}), {})
+
+    def test_a_character_is_two_legged_and_makes_no_sounds_until_it_says_otherwise(self) -> None:
+        character = Definition.model_validate(definition())
+        self.assertEqual((character.skeleton, character.sounds), ("two-legged", {}))
+        self.assertEqual(errors(Definition, definition(skeleton="four-legged")), [])
+        self.assertEqual(
+            errors(Definition, definition(skeleton="six-legged")), [("skeleton", "literal_error")]
+        )
+
+    def test_a_character_that_never_speaks_has_no_voice(self) -> None:
+        self.assertIsNone(Definition.model_validate(definition(voice=None)).voice)
+
+    def test_a_sound_names_its_file_its_source_and_its_license(self) -> None:
+        self.assertEqual(
+            errors(Definition, definition(sounds={"bark": {}})),
+            [("sounds", "bark", field, "missing") for field in ("file", "source", "license")],
+        )
+        sound = {"file": "../bark.wav", "source": "Made", "license": "MIT"}
+        self.assertEqual(
+            errors(Definition, definition(sounds={"bark": sound})),
+            [("sounds", "bark", "file", "string_pattern_mismatch")],
+        )
 
 
 class WardrobeTest(unittest.TestCase):

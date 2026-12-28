@@ -5,6 +5,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from animonio import textfile
+from animonio.character.figure.contract import TWO_LEGGED
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -30,10 +31,12 @@ def footfalls(plan: Plan) -> list[float]:
 
 
 def walked(scenery: Scenery) -> list[float]:
-    """Returns when a foot of any 3D character comes down while the video shows it, in seconds of
-    the video, in the order of time."""
+    """Returns when a foot of any 3D character on two legs comes down while the video shows it, in
+    seconds of the video, in the order of time. Nobody hears paws."""
     found = []
     for number, role in scenery.roles.items():
+        if role.figure.skeleton.kind != TWO_LEGGED:
+            continue
         times = (role.enters + step for step in footfalls(scenery.performer(number).plan))
         found += [time for time in times if time < role.leaves]
     return sorted(found)

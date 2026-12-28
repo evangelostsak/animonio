@@ -18,8 +18,9 @@ from animonio.character.figure.sheet import Camera, Grid
 from animonio.stages.compose import glyphs
 from tests.repository import ROOT
 from tests.unit.character.figure.action.bodies import build
+from tests.unit.character.figure.action.bodies import dog as animal
 from tests.unit.character.figure.action.test_motion import action, played
-from tests.unit.character.figure.test_sheet import body
+from tests.unit.character.figure.test_sheet import body, dog
 
 SVG = "{http://www.w3.org/2000/svg}"
 DUMMY = ROOT / "characters" / "dummy"
@@ -82,6 +83,15 @@ class PageTest(unittest.TestCase):
         self.assertEqual(len(page.cells), 16)
         self.assertEqual(glyphs.missing("".join(cell.label for cell in page.cells)), [])
 
+    def test_the_picture_holds_an_animal_from_nose_to_tail(self) -> None:
+        self.assertEqual(sheet.highest(dog()), 8)
+        self.assertEqual(sheet.highest(dog(boxes={"body": Box((0, 0, 0), (1, 9, 8))})), 9)
+        self.assertEqual(sheet.ANIMAL_GRID, Grid(8, 200))
+        made = animal().rig
+        page = sheet.page(dog(), made, "nap", played(skeleton="four-legged", loop=True))
+        self.assertEqual(page.grid, sheet.ANIMAL_GRID)
+        self.assertEqual(page.cells[0].cameras, (Camera((0, 4, 1), 9.6, 0),))
+
     def test_a_character_that_only_sinks_has_as_much_room_as_when_it_stands(self) -> None:
         shown = body({}, {"body": Box((0, 0, 0), (1, 6, 1))})
         page = sheet.page(shown, MADE.rig, "low", played(poses=[{"at": 0, "hips": {"up": -0.5}}]))
@@ -112,7 +122,8 @@ class RenderTest(unittest.TestCase):
         figures = [node["stage"]["cast"][0] for node in nodes if "stage" in node]
         self.assertEqual(len(figures), 16)
         outfit = next(iter(figure.wardrobe.outfits))
-        made = rig(read_model(figure.model).bones, read_surface(figure, outfit))
+        bones = read_model(figure.model).bones
+        made = rig(figure.skeleton, bones, read_surface(figure, outfit))
         played = motion(waving, figure.definition.hands)
         posed = Performer(made, alone(made, played)).at(0).posed
         self.assertEqual(figures[0]["groups"], sorted(figure.wardrobe.worn(outfit)))

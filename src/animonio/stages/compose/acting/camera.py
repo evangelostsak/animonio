@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,7 @@ WIDE = "wide"
 CLOSE = "close"
 STATURE = 1.2
 CUTS = {WIDE: 0.0, "medium": 0.36, CLOSE: 0.54}
+ANIMAL_CUTS = {"medium": 0.1, CLOSE: 0.3}
 TOPS = {WIDE: 0.12, "medium": 0.1, CLOSE: 0.1}
 BOTTOMS = {WIDE: 0.88, "medium": 1.0, CLOSE: 1.0}
 ABOVE_CAPTIONS = 0.8
@@ -151,8 +153,22 @@ def shown(played: Played, frame: str, index: int) -> list[Point]:
     top, height = y + played.hair, played.height
     if frame == WIDE:
         across, near = played.shown[number].place
+        if played.ends is not None:
+            top = max(top, height + played.shown[number].posed.shift[1])
+            heading = math.radians(played.shown[number].heading)
+            return [
+                corner
+                for end in played.ends
+                for corner in box(
+                    (across + end * math.sin(heading), top, near + end * math.cos(heading)),
+                    top,
+                    0,
+                    height * HALF_WIDTH,
+                )
+            ]
         return box((x, top, z), top, near - z, height * HALF_WIDTH + abs(across - x))
-    return box((x, top, z), height * (1 - CUTS[frame]), 0, height * HALF_WIDTH)
+    cuts = CUTS if played.ends is None else ANIMAL_CUTS
+    return box((x, top, z), height * (1 - cuts[frame]), 0, height * HALF_WIDTH)
 
 
 def subjects(filmed: Filmed, take: Take) -> Array:

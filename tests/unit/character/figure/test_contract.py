@@ -3,16 +3,23 @@ import unittest
 from animonio.character.figure.contract import (
     BONES,
     FEELINGS,
+    FOUR_LEGGED,
     HAND_SHAPES,
     LIMBS,
     RELAXED,
     SHAPES,
     SIDES,
+    SKELETONS,
     STANCE,
     TRUNK,
+    TWO_LEGGED,
     Bone,
+    Limb,
+    front,
+    hind,
     limb,
     mirrored,
+    paired,
 )
 
 
@@ -43,12 +50,44 @@ class BonesTest(unittest.TestCase):
         )
         self.assertEqual(len(BONES), 33)
 
+    def test_an_animal_has_28_bones(self) -> None:
+        skeleton = SKELETONS[FOUR_LEGGED]
+        self.assertEqual(
+            list(skeleton.trunk),
+            ["hips", "spine", "chest", "neck", "head", "jaw", "tail1", "tail2", "tail3", "tail4"],
+        )
+        self.assertEqual(
+            list(skeleton.limbs),
+            [
+                "Ear",
+                "FrontShoulder",
+                "FrontUpper",
+                "FrontLower",
+                "FrontPaw",
+                "HindUpper",
+                "HindLower",
+                "HindHock",
+                "HindPaw",
+            ],
+        )
+        self.assertEqual(
+            list(skeleton.bones),
+            [
+                *skeleton.trunk,
+                *(f"{side}{name}" for side in SIDES for name in skeleton.limbs),
+            ],
+        )
+        self.assertEqual(len(skeleton.bones), 28)
+        self.assertEqual(skeleton.bones["rightHindHock"].parent, "rightHindLower")
+
     def test_every_bone_but_the_hips_hangs_on_a_bone_listed_before_it(self) -> None:
-        names = list(BONES)
-        self.assertEqual([name for name in names if BONES[name].parent is None], ["hips"])
-        for position, name in enumerate(names[1:], start=1):
-            with self.subTest(bone=name):
-                self.assertIn(BONES[name].parent, names[:position])
+        for kind, skeleton in SKELETONS.items():
+            bones = skeleton.bones
+            names = list(bones)
+            self.assertEqual([name for name in names if bones[name].parent is None], ["hips"])
+            for position, name in enumerate(names[1:], start=1):
+                with self.subTest(kind=kind, bone=name):
+                    self.assertIn(bones[name].parent, names[:position])
 
     def test_a_limb_hangs_on_its_own_side_or_on_the_trunk(self) -> None:
         for bone, parent in (
@@ -64,26 +103,109 @@ class BonesTest(unittest.TestCase):
     def test_a_bone_of_the_trunk_keeps_its_name_as_the_parent_of_a_limb(self) -> None:
         for side in SIDES:
             with self.subTest(side=side):
-                self.assertEqual(limb(side, Bone("chest")), Bone("chest"))
+                self.assertEqual(limb(side, Bone("chest"), LIMBS), Bone("chest"))
 
     def test_the_left_side_keeps_the_limits_and_the_right_side_mirrors_all_but_x(self) -> None:
         bone = Bone("Shoulder", x=(-160, 50), y=(-60, 40), z=(-45, 110), twist=(-70, 30))
         self.assertEqual(
-            limb("left", bone),
+            limb("left", bone, LIMBS),
             Bone("leftShoulder", x=(-160, 50), y=(-60, 40), z=(-45, 110), twist=(-70, 30)),
         )
         self.assertEqual(
-            limb("right", bone),
+            limb("right", bone, LIMBS),
             Bone("rightShoulder", x=(-160, 50), y=(-40, 60), z=(-110, 45), twist=(-30, 70)),
         )
 
+    def test_both_sides_have_every_limb_and_hang_on_the_trunk(self) -> None:
+        trunk = {"hips": Bone(None)}
+        limbs = {"Upper": Bone("hips", y=(-1, 2)), "Lower": Bone("Upper", x=(-3, 4))}
+        self.assertEqual(
+            paired(trunk, limbs),
+            {
+                "hips": Bone(None),
+                "leftUpper": Bone("hips", y=(-1, 2)),
+                "leftLower": Bone("leftUpper", x=(-3, 4)),
+                "rightUpper": Bone("hips", y=(-2, 1)),
+                "rightLower": Bone("rightUpper", x=(-3, 4)),
+            },
+        )
+
     def test_every_limit_holds_the_rest_pose_and_mirrors_back_to_itself(self) -> None:
-        for name, bone in BONES.items():
+        for kind, name, bone in (
+            (kind, name, bone)
+            for kind, skeleton in SKELETONS.items()
+            for name, bone in skeleton.bones.items()
+        ):
             for axis, span in (("x", bone.x), ("y", bone.y), ("z", bone.z), ("twist", bone.twist)):
-                with self.subTest(bone=name, axis=axis):
+                with self.subTest(kind=kind, bone=name, axis=axis):
                     self.assertLessEqual(span[0], 0)
                     self.assertGreaterEqual(span[1], 0)
                     self.assertEqual(mirrored(mirrored(span)), span)
+
+
+class SkeletonsTest(unittest.TestCase):
+    def test_a_skeleton_is_listed_under_its_kind(self) -> None:
+        self.assertEqual(list(SKELETONS), ["two-legged", "four-legged"])
+        for kind, skeleton in SKELETONS.items():
+            self.assertEqual(skeleton.kind, kind)
+
+    def test_the_legs_are_chains_of_bones_that_end_in_a_foot(self) -> None:
+        self.assertEqual(SKELETONS[TWO_LEGGED].feet, ("leftFoot", "rightFoot"))
+        self.assertEqual(
+            SKELETONS[FOUR_LEGGED].feet,
+            ("leftFrontPaw", "rightFrontPaw", "leftHindPaw", "rightHindPaw"),
+        )
+        for kind, skeleton in SKELETONS.items():
+            for name, leg in skeleton.legs.items():
+                with self.subTest(kind=kind, leg=name):
+                    chain = [bone for bone in (leg.upper, leg.lower, leg.hock, leg.foot) if bone]
+                    self.assertEqual(
+                        [skeleton.bones[bone].parent for bone in chain[1:]], chain[:-1]
+                    )
+                    self.assertEqual(leg.elbow, "Front" in name)
+                    self.assertEqual(leg.hock is not None, "Hind" in name)
+
+    def test_an_animal_has_elbows_in_front_and_hocks_behind(self) -> None:
+        self.assertEqual(
+            front("left"),
+            Limb("leftFrontUpper", "leftFrontLower", None, "leftFrontPaw", elbow=True),
+        )
+        self.assertEqual(
+            hind("right"),
+            Limb("rightHindUpper", "rightHindLower", "rightHindHock", "rightHindPaw"),
+        )
+
+    def test_the_legs_that_turn_a_character_take_turns(self) -> None:
+        for kind, skeleton in SKELETONS.items():
+            with self.subTest(kind=kind):
+                self.assertCountEqual(
+                    [leg for beat in skeleton.beats for leg in beat], skeleton.legs
+                )
+        self.assertEqual(
+            SKELETONS[FOUR_LEGGED].beats, (("leftFront", "rightHind"), ("rightFront", "leftHind"))
+        )
+
+    def test_the_bones_that_a_skeleton_names_are_its_own(self) -> None:
+        for kind, skeleton in SKELETONS.items():
+            with self.subTest(kind=kind):
+                named = {*skeleton.seat, *skeleton.stance, *skeleton.free}
+                self.assertEqual(named - skeleton.bones.keys(), set())
+
+    def test_an_animal_pants_barks_and_whines_and_has_no_hands(self) -> None:
+        human, animal = SKELETONS[TWO_LEGGED], SKELETONS[FOUR_LEGGED]
+        self.assertEqual(animal.shapes, (*SHAPES, "mouth/pant"))
+        self.assertEqual(animal.empties, ("mouthGrip", "collarRing"))
+        self.assertEqual(animal.calls, ("bark", "whine"))
+        self.assertEqual(animal.hand_shapes, ())
+        self.assertEqual((human.shapes, human.empties, human.calls), (SHAPES, (), ()))
+        self.assertEqual(human.hand_shapes, HAND_SHAPES)
+
+    def test_only_the_tail_and_the_ears_move_on_top_of_every_action(self) -> None:
+        self.assertEqual(SKELETONS[TWO_LEGGED].free, frozenset())
+        self.assertEqual(
+            SKELETONS[FOUR_LEGGED].free,
+            {"tail1", "tail2", "tail3", "tail4", "leftEar", "rightEar"},
+        )
 
 
 class NamesTest(unittest.TestCase):

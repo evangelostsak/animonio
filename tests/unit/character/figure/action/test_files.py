@@ -11,18 +11,32 @@ from animonio.character.errors import CharacterError
 from animonio.character.figure.action.files import (
     LIBRARY,
     action_problems,
+    check_action,
     gaits,
     library,
     load_action,
+    shelf,
 )
-from animonio.character.figure.action.motion import FEET, Motion, flat, motion
+from animonio.character.figure.action.motion import Motion, flat, motion
 from animonio.character.figure.action.plan import Order, Planner, alone
 from animonio.character.figure.action.play import Performer, Posed
-from animonio.character.figure.contract import BONES, SIDES
-from tests.unit.character.figure.action.bodies import HANDS, Array, Build, build
+from animonio.character.figure.contract import (
+    FOLDERS,
+    FOUR_LEGGED,
+    SIDES,
+    SKELETONS,
+    TWO_LEGGED,
+    Kind,
+)
+from tests.unit.character.figure.action.bodies import HANDS, Array, Build, build, dog
 from tests.unit.character.figure.action.test_motion import action, contact
 
 NAMES = "celebrate, idle, jump, point, run, sit, walk, wave"
+ANIMAL_NAMES = (
+    "bark, curious, dig, give-paw, howl, idle, jump, lie, play-bow, run, sad, shake, sit, sleep, "
+    "sniff, stand, tail-still, trot, wag, walk"
+)
+RAISED = {("curious", "leftFrontPaw"), ("give-paw", "leftFrontPaw")}
 FPS = 30
 MILLIMETRE = 0.001
 TOUCHING = 0.0005
@@ -35,7 +49,17 @@ BODIES = {
     "long legs": build(thigh=1.6, shin=1.5),
     "short legs": build(thigh=0.8, shin=0.75, wide=1.2),
 }
-MOTIONS = {name: motion(load_action(name), HANDS) for name in library()}
+DOG = dog()
+DOGS = {"dog": DOG, "wolf": dog(1.8, wide=0.9), "puppy": dog(0.5, long=0.95, wide=1.1)}
+MOTIONS = {name: motion(load_action(name, TWO_LEGGED), HANDS) for name in library(TWO_LEGGED)}
+ANIMALS = {name: motion(load_action(name, FOUR_LEGGED), {}) for name in library(FOUR_LEGGED)}
+DEEDS = {name: played for name, played in ANIMALS.items() if not played.over}
+PLAYED: list[tuple[str, Build, str, Motion]] = [
+    (body, made, name, played)
+    for bodies, motions in ((BODIES, MOTIONS), (DOGS, DEEDS))
+    for body, made in bodies.items()
+    for name, played in motions.items()
+]
 
 
 def problems(**fields: object) -> list[str]:
@@ -50,9 +74,16 @@ def frames(played: Motion) -> Iterator[float]:
     return (frame / FPS for frame in range(round(played.length * FPS) + 2))
 
 
-def down(played: Motion, side: str, time: float) -> bool:
+def down(played: Motion, foot: str, time: float) -> bool:
     moment = played.phase(time)
-    return any(touch.starts <= moment <= touch.ends for touch in played.touches[f"{side}Foot"])
+    return any(touch.starts <= moment <= touch.ends for touch in played.touches.get(foot, ()))
+
+
+def aloft(played: Motion) -> list[int]:
+    """Returns how many feet are on the ground in each frame of a round."""
+    return [
+        sum(down(played, foot, time) for foot in played.feet) for time in list(frames(played))[:-2]
+    ]
 
 
 def fastest(before: Posed, after: Posed) -> float:
@@ -72,30 +103,53 @@ class LoadActionTest(unittest.TestCase):
         self.addCleanup(workspace.cleanup)
         self.directory = Path(workspace.name)
 
-    def failure(self, name: str) -> list[str]:
+    def failure(self, name: str, kind: Kind = TWO_LEGGED) -> list[str]:
         with self.assertRaises(CharacterError) as raised:
-            load_action(name)
+            load_action(name, kind)
         return [str(problem) for problem in raised.exception.problems]
 
     def test_every_action_of_the_library_is_valid(self) -> None:
-        self.assertEqual(", ".join(library()), NAMES)
-        for name in library():
-            with self.subTest(name):
-                self.assertEqual(load_action(name), load_action(str(LIBRARY / f"{name}.yml")))
+        for kind, names in ((TWO_LEGGED, NAMES), (FOUR_LEGGED, ANIMAL_NAMES)):
+            self.assertEqual(", ".join(library(kind)), names)
+            for name, path in shelf(kind).items():
+                with self.subTest(kind=kind, name=name):
+                    self.assertEqual(path.relative_to(LIBRARY).parts[0], FOLDERS[kind])
+                    self.assertEqual(load_action(name, kind), load_action(str(path), kind))
 
     def test_an_unknown_action_is_reported_with_those_that_exist(self) -> None:
-        for name in ("dance", "../library/walk"):
-            with self.subTest(name):
-                self.assertEqual(
-                    self.failure(name),
-                    [f"{name}: is no action of the library, expected one of: {NAMES}"],
-                )
+        for kind, names in ((TWO_LEGGED, NAMES), (FOUR_LEGGED, ANIMAL_NAMES)):
+            for name in ("dance", "../library/walk"):
+                with self.subTest(kind=kind, name=name):
+                    message = f"is no {kind} action of the library, expected one of: {names}"
+                    self.assertEqual(self.failure(name, kind), [f"{name}: {message}"])
 
     def test_an_action_of_ones_own_is_loaded_by_its_path(self) -> None:
         path = self.directory / "nod.yml"
         document = {"loop": False, "seconds": 1, "contacts": [], "poses": [{"at": 0}]}
         path.write_text(yaml.safe_dump(document), encoding="utf-8")
-        self.assertEqual(load_action(str(path)), action(seconds=1))
+        self.assertEqual(load_action(str(path), TWO_LEGGED), action(seconds=1))
+        message = "skeleton: is made for a two-legged character, and this one is four-legged"
+        self.assertEqual(self.failure(str(path), FOUR_LEGGED), [f"{path}: {message}"])
+
+    def test_an_action_is_checked_for_every_skeleton_that_has_it(self) -> None:
+        path = self.directory / "nod.yml"
+        document = {"loop": False, "seconds": 1, "contacts": [], "poses": [{"at": 0}]}
+        for skeleton in SKELETONS:
+            path.write_text(yaml.safe_dump(document | {"skeleton": skeleton}), encoding="utf-8")
+            check_action(str(path))
+        for name in ("walk", "wave", "wag"):
+            check_action(name)
+        listed = ", ".join(sorted({*NAMES.split(", "), *ANIMAL_NAMES.split(", ")}))
+        path.write_text(yaml.safe_dump(document | {"poses": [{"at": 2}]}), encoding="utf-8")
+        for name, message in (
+            ("dance", f"is no action of the library, expected one of: {listed}"),
+            (str(path), "poses[0].at: lies after the end of the action"),
+        ):
+            with self.subTest(name), self.assertRaises(CharacterError) as raised:
+                check_action(name)
+            self.assertEqual(
+                [str(one) for one in raised.exception.problems], [f"{name}: {message}"]
+            )
 
     def test_mistakes_are_reported_with_the_path_of_the_file(self) -> None:
         path = self.directory / "nod.yml"
@@ -122,7 +176,7 @@ class LoadActionTest(unittest.TestCase):
 
 class PoseProblemsTest(unittest.TestCase):
     def test_every_unknown_bone_and_hand_shape_is_named(self) -> None:
-        shapes = "relaxed, open, pointing, gripping"
+        shapes = "gripping, open, pointing, relaxed"
         self.assertEqual(
             problems(
                 poses=[
@@ -157,6 +211,51 @@ class PoseProblemsTest(unittest.TestCase):
                 "poses[0].turns.rightUpperArm.z: 31 is beyond the limits -110 to 30",
                 "poses[0].turns.leftLowerLeg.y: 1 is beyond the limits 0 to 0",
             ],
+        )
+
+    def test_the_bones_and_the_face_are_those_of_the_skeleton(self) -> None:
+        poses = [
+            {"at": 0, "turns": {"tail1": {"x": -91}, "leftFoot": {}}, "face": {"mouth/pant": 1}}
+        ]
+        beyond = "poses[0].turns.tail1.x: -91 is beyond the limits -90 to 60"
+        self.assertEqual(
+            problems(skeleton="four-legged", poses=poses),
+            [beyond, "poses[0].turns.leftFoot: unknown bone"],
+        )
+        found = problems(poses=[{"at": 0, "face": {"mouth/happy": 1, "mouth/pant": 1}}])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(
+            found[0].startswith(
+                "poses[0].face.mouth/pant: unknown shape key 'mouth/pant', expected"
+            )
+        )
+        hands = problems(skeleton="four-legged", poses=[{"at": 0, "hands": {"left": "open"}}])
+        self.assertEqual(len(hands), 1)
+        self.assertTrue(hands[0].startswith("poses[0].hands.left: unknown hand shape 'open'"))
+
+
+class OverProblemsTest(unittest.TestCase):
+    def test_only_tail_and_ears_move_on_top_of_other_actions(self) -> None:
+        poses = [{"at": 0, "turns": {"tail1": {"x": 5}, "leftEar": {"z": 5}}}, {"at": 1}]
+        self.assertEqual(problems(skeleton="four-legged", over=True, poses=poses), [])
+        poses[1] = {"at": 1, "hips": {"up": 0}, "turns": {"head": {"x": 5}, "rightEar": {}}}
+        contacts = [contact("leftHindPaw", 0, 0, 1, 1)]
+        moving = {"skeleton": "four-legged", "poses": poses, "contacts": contacts, "speed": 1}
+        self.assertEqual(problems(**moving), [])
+        self.assertEqual(
+            problems(over=True, **moving),
+            [
+                "contacts: must be empty with over",
+                "speed: must be 0 with over",
+                "poses[1].hips: must be left out with over",
+                "poses[1].turns.head: does not move on top of other actions",
+            ],
+        )
+
+    def test_nothing_of_a_two_legged_character_moves_on_top(self) -> None:
+        self.assertEqual(
+            problems(over=True, poses=[{"at": 0, "turns": {"head": {"x": 5}}}]),
+            ["poses[0].turns.head: does not move on top of other actions"],
         )
 
 
@@ -221,6 +320,15 @@ class ContactProblemsTest(unittest.TestCase):
             [f"contacts: hips {message}"],
         )
 
+    def test_a_contact_names_a_foot_of_the_skeleton(self) -> None:
+        feet = "hips, leftFrontPaw, leftHindPaw, rightFrontPaw, rightHindPaw"
+        contacts = [contact("hips", 0, 0, 1, 1), contact("leftFoot", 0, 0, 1, 1)]
+        self.assertEqual(problems(contacts=contacts), [])
+        self.assertEqual(
+            problems(skeleton="four-legged", contacts=contacts),
+            [f"contacts[1].bone: unknown foot 'leftFoot', expected one of: {feet}"],
+        )
+
     def test_only_a_foot_stands_somewhere(self) -> None:
         self.assertEqual(problems(contacts=[contact("leftFoot", 0, 0, 1, 1, left=1, ahead=1)]), [])
         for place in ({"left": 0.5}, {"ahead": 0.5}):
@@ -233,33 +341,57 @@ class ContactProblemsTest(unittest.TestCase):
 
 class LibraryTest(unittest.TestCase):
     def test_the_library_holds_the_eight_actions(self) -> None:
-        self.assertEqual(", ".join(library()), NAMES)
         loops = {name for name, played in MOTIONS.items() if played.loop}
         self.assertEqual(loops, {"celebrate", "idle", "run", "walk"})
         moving = {name for name, played in MOTIONS.items() if played.speed > 0}
         self.assertEqual(moving, {"run", "walk"})
 
-        self.assertEqual(gaits(), moving)
+        self.assertEqual(gaits(TWO_LEGGED), moving)
         staying = {name for name, played in MOTIONS.items() if played.stays}
         self.assertEqual(staying, {"point", "sit"})
 
-    def test_an_action_that_plays_once_begins_and_ends_on_both_feet(self) -> None:
-        for (name, played), foot in itertools.product(MOTIONS.items(), FEET):
-            with self.subTest(action=name, foot=foot):
-                for time in () if played.loop else (0, played.length):
-                    self.assertTrue(flat(played.touches[foot], time))
+    def test_the_library_holds_the_twenty_actions_of_an_animal(self) -> None:
+        loops = {name for name, played in ANIMALS.items() if played.loop}
+        still = {"dig", "idle", "stand", "tail-still", "wag"}
+        self.assertEqual(loops, {*still, "walk", "trot", "run"})
+        self.assertEqual(gaits(FOUR_LEGGED), {"walk", "trot", "run"})
+        staying = {name for name, played in ANIMALS.items() if played.stays}
+        self.assertEqual(staying, {"curious", "give-paw", "lie", "sad", "sit", "sleep"})
+        self.assertEqual(ANIMALS.keys() - DEEDS.keys(), {"tail-still", "wag"})
+        speeds = [ANIMALS[name].speed for name in ("walk", "trot", "run")]
+        self.assertEqual(speeds, sorted(speeds))
+
+    def test_an_animal_walks_on_two_paws_at_least_and_trots_on_two_at_once(self) -> None:
+        self.assertGreaterEqual(min(aloft(ANIMALS["walk"])), 2)
+        self.assertGreaterEqual(max(aloft(ANIMALS["walk"])), 3)
+        self.assertEqual(set(aloft(ANIMALS["trot"])), {0, 2})
+        self.assertIn(0, aloft(ANIMALS["run"]))
+        touches = ANIMALS["trot"].touches
+        for one, other in (("leftFrontPaw", "rightHindPaw"), ("rightFrontPaw", "leftHindPaw")):
+            self.assertEqual(
+                [touch.starts for touch in touches[one]],
+                [touch.starts for touch in touches[other]],
+            )
+
+    def test_an_action_that_plays_once_begins_and_ends_on_all_feet(self) -> None:
+        for name, played in (*MOTIONS.items(), *DEEDS.items()):
+            for foot in played.feet:
+                with self.subTest(action=name, foot=foot):
+                    for time in () if played.loop else (0, played.length):
+                        raised = time > 0 and (name, foot) in RAISED
+                        self.assertEqual(flat(played.touches[foot], time), not raised)
 
     def test_a_foot_on_the_ground_stays_there_on_every_body(self) -> None:
-        for (body, made), (name, played) in itertools.product(BODIES.items(), MOTIONS.items()):
+        for body, made, name, played in PLAYED:
             shown = performer(made, played)
             before: dict[str, Array] = {}
             for time in frames(played):
                 found = shown.at(time)
-                for side in SIDES:
+                for side, limb in made.skeleton.legs.items():
                     points = made.foot(side, found.posed) + np.array([0, 0, found.place[1]])
                     lowest = points[:, 1].min()
                     self.assertGreater(lowest, -1e-9, (body, name, side, time))
-                    if not down(played, side, time):
+                    if not down(played, limb.foot, time):
                         before.pop(side, None)
                         continue
                     self.assertLess(lowest, 1e-9, (body, name, side, time))
@@ -270,12 +402,12 @@ class LibraryTest(unittest.TestCase):
                     before[side] = points
 
     def test_every_turn_stays_within_the_limits_of_its_bone(self) -> None:
-        for (body, made), (name, played) in itertools.product(BODIES.items(), MOTIONS.items()):
+        for body, made, name, played in PLAYED:
             shown = performer(made, played)
             for time in frames(played):
                 for bone, turn in shown.at(time).posed.turns.items():
                     for axis, degrees in zip(AXES, turn, strict=True):
-                        low, high = getattr(BONES[bone], axis)
+                        low, high = getattr(made.skeleton.bones[bone], axis)
                         place = (body, name, bone, axis, time)
                         self.assertGreater(degrees, low - 1e-6, place)
                         self.assertLess(degrees, high + 1e-6, place)
@@ -294,11 +426,24 @@ class LibraryTest(unittest.TestCase):
                     turns = [played.turn(bone, time) for time in frames(played)]
                     self.assertGreater(max(np.ptp(turns, axis=0)), 1.5)
 
+    def test_every_action_of_an_animal_moves_more_than_its_legs(self) -> None:
+        for name, played in ANIMALS.items():
+            with self.subTest(action=name):
+                trunk = SKELETONS[FOUR_LEGGED].trunk
+                moved = [
+                    max(np.ptp([played.turn(bone, time) for time in frames(played)], axis=0))
+                    for bone in trunk
+                ]
+                self.assertEqual(max(moved) > 1.5, name != "tail-still")
+
     def test_a_loop_goes_on_without_a_jump(self) -> None:
-        for name, played in MOTIONS.items():
+        for made, name, played in (
+            *((CHILD, *item) for item in MOTIONS.items()),
+            *((DOG, *item) for item in DEEDS.items()),
+        ):
             if played.loop:
-                with self.subTest(action=name):
-                    shown = performer(CHILD, played)
+                with self.subTest(action=name, skeleton=made.skeleton.kind):
+                    shown = performer(made, played)
                     last, first = (
                         shown.at(time).posed for time in (played.length - 1e-6, played.length)
                     )
@@ -308,7 +453,7 @@ class LibraryTest(unittest.TestCase):
     def change(self, one: str, other: str) -> list[Posed]:
         """Returns the poses from one action until the next one is reached."""
         asked = [
-            Order(starts, MOTIONS[name], (0, far) if name in gaits() else None, None)
+            Order(starts, MOTIONS[name], (0, far) if name in gaits(TWO_LEGGED) else None, None)
             for starts, name, far in ((0, one, 0.5), (1, other, 1))
         ]
         planner = Planner(CHILD.rig, MOTIONS["idle"], 0, (0, 0), lambda _: 0)

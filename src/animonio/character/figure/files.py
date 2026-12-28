@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import wave
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
@@ -9,11 +10,10 @@ from animonio.character.errors import CharacterError, file_problem, located
 from animonio.character.figure import glb
 from animonio.character.figure.contract import (
     BODY,
-    BONES,
     FEELINGS,
-    HAND_SHAPES,
     MOST_TRIANGLES,
-    SHAPES,
+    SKELETONS,
+    TWO_LEGGED,
 )
 from animonio.character.figure.definition import Definition, Wardrobe
 from animonio.character.load import DEFINITION, document
@@ -25,11 +25,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from animonio.character.errors import FileProblem
+    from animonio.character.figure.contract import Skeleton
 
 FOLDER = "model"
 MODEL = f"{FOLDER}/character.glb"
 OUTFITS = f"{FOLDER}/outfits.json"
 SCRIPT = f"{FOLDER}/build.py"
+SOUNDS = "sounds/"
+WAVE = ".wav"
+SAMPLE = 2
 NO_RELEASE = (
     "does not say which Blender release built it; its script has to set the scene property blender"
 )
@@ -47,8 +51,13 @@ class Figure:
         return self.directory / MODEL
 
     @property
+    def skeleton(self) -> Skeleton:
+        return SKELETONS[self.definition.skeleton]
+
+    @property
     def files(self) -> list[Path]:
-        return [self.directory / name for name in (DEFINITION, MODEL, OUTFITS)]
+        sounds = sorted({sound.file for sound in self.definition.sounds.values()})
+        return [self.directory / name for name in (DEFINITION, MODEL, OUTFITS, *sounds)]
 
 
 def lacking(what: str, wanted: Iterable[str], found: Collection[str]) -> list[Problem]:
@@ -57,15 +66,19 @@ def lacking(what: str, wanted: Iterable[str], found: Collection[str]) -> list[Pr
 
 
 def definition_problems(definition: Definition, shapes: Collection[str]) -> list[Problem]:
+    skeleton = SKELETONS[definition.skeleton]
     problems = [
         Problem(field, f"lacks {name}")
         for field, wanted, found in (
             ("expressions", FEELINGS, definition.expressions),
-            ("hands", HAND_SHAPES, definition.hands),
+            ("hands", skeleton.hand_shapes, definition.hands),
+            ("sounds", skeleton.calls if definition.sounds else (), definition.sounds),
         )
         for name in wanted
         if name not in found
     ]
+    if definition.hands and not skeleton.hand_shapes:
+        problems.append(Problem("hands", f"is only for a {TWO_LEGGED} character"))
     for name, expression in definition.expressions.items():
         for field, value in (("brows", expression.brows), ("mouth", expression.mouth)):
             if value is not None and f"{field}/{value}" not in shapes:
@@ -109,10 +122,35 @@ def weight_problems(wardrobe: Wardrobe, model: glb.Model) -> list[Problem]:
     ]
 
 
-def model_problems(model: glb.Model) -> list[Problem]:
+def sound_problem(path: Path) -> str | None:
+    try:
+        with wave.open(str(path)) as opened:
+            if opened.getsampwidth() != SAMPLE:
+                return "must have 16 bits per sample"
+            return None if opened.getnframes() else "is empty"
+    except OSError as error:
+        return f"cannot be read: {error.strerror}"
+    except (EOFError, wave.Error):
+        return "is not a WAV file with uncompressed samples"
+
+
+def sound_problems(directory: Path, definition: Definition) -> list[FileProblem]:
+    problems: list[FileProblem] = []
+    for name, sound in definition.sounds.items():
+        path = directory / sound.file
+        if not (sound.file.startswith(SOUNDS) and path.suffix == WAVE):
+            wrong = Problem(f"sounds.{name}.file", f"must be a {WAVE} file below {SOUNDS}")
+            problems += located(directory / DEFINITION, [wrong])
+        elif (message := sound_problem(path)) is not None:
+            problems.append(file_problem(path, message))
+    return problems
+
+
+def model_problems(model: glb.Model, skeleton: Skeleton) -> list[Problem]:
     return [
-        *lacking("bones", BONES, model.bones),
-        *lacking("shape keys", SHAPES, model.shapes),
+        *lacking("bones", skeleton.bones, model.bones),
+        *lacking("shape keys", skeleton.shapes, model.shapes),
+        *lacking("empties", skeleton.empties, model.empties),
         *(Problem("", problem) for problem in model.problems),
         *([] if model.blender else [Problem("", NO_RELEASE)]),
     ]
@@ -155,7 +193,8 @@ def load_figure(directory: Path, character_id: str) -> Figure:
     problems += located(
         directory / DEFINITION, definition_problems(figure.definition, model.shapes)
     )
-    problems += located(figure.model, model_problems(model))
+    problems += sound_problems(directory, figure.definition)
+    problems += located(figure.model, model_problems(model, figure.skeleton))
     wardrobe = figure.wardrobe
     misfits = wardrobe_problems(wardrobe, model.triangles) or weight_problems(wardrobe, model)
     problems += located(directory / OUTFITS, misfits)

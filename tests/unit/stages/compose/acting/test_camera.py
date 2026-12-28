@@ -134,8 +134,36 @@ class CornerTest(CloseTest):
         role = scenery(character(), windows={0: (105, 108)}).roles[0]
         still = Posed((0, 0, 0), {})
         places = tuple(Shown((number, -number), 0, still) for number in range(3))
-        heads = tuple(Head((number + 0.1, 0.8, 0.2 - number), np.eye(3)) for number in range(3))
+        heads = tuple(
+            Head(role.figure.skeleton, (number + 0.1, 0.8, 0.2 - number), np.eye(3))
+            for number in range(3)
+        )
         return Played(role, (), places, heads, 1.2, 0.4)
+
+    def test_a_wide_shot_shows_an_animal_from_nose_to_tail(self) -> None:
+        body = replace(self.played(), ends=(-0.5, 0.75))
+        for up, heading, ends in (
+            (0, 0, ((0, -0.5), (0, 0.75))),
+            (0.3, 90, ((-0.5, 0), (0.75, 0))),
+        ):
+            with self.subTest(heading=heading):
+                posed = Posed((0, up, 0), {})
+                stands = replace(body, shown=(Shown((1, -2), heading, posed),))
+                top = 1.2 + up
+                self.assert_close(
+                    np.ravel(shown(stands, "wide", 105)),
+                    np.ravel(
+                        [
+                            (1 + across + side * 0.36, high, -2 + near)
+                            for across, near in ends
+                            for side in (-1, 1)
+                            for high in (top, 0)
+                        ]
+                    ),
+                )
+        raised = replace(body, hair=0.9)
+        tops = {round(corner[1], 9) for corner in shown(raised, "wide", 105)}
+        self.assertEqual(tops, {0, 1.7})
 
     def test_a_wide_shot_shows_a_character_from_the_hair_to_the_feet(self) -> None:
         for index, number in ((0, 0), (104, 0), (105, 0), (106, 1), (107, 2), (108, 2), (150, 2)):
@@ -167,6 +195,13 @@ class CornerTest(CloseTest):
                         ]
                     ),
                 )
+
+    def test_a_nearer_shot_reaches_below_the_low_head_of_an_animal(self) -> None:
+        animal = replace(self.played(), ends=(-0.5, 0.75))
+        for frame, low in (("medium", 1.2 * 0.1), ("close", 1.2 * 0.3)):
+            with self.subTest(frame=frame):
+                found = shown(animal, frame, 106)
+                self.assert_close([up for _, up, _ in found], (1.2, low, 1.2, low))
 
 
 class SubjectTest(CloseTest):

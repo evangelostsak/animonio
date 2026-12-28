@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import random
-import re
 import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import yaml
@@ -11,17 +11,15 @@ from pydantic import ValidationError
 from animonio import textfile
 from animonio.character.errors import CharacterError, FileProblem, file_problem, located
 from animonio.character.layers import EXTENDED_MOUTHS, LAYERS, REQUIRED
-from animonio.character.load import DEFINITION, NOT_AN_ID, load
+from animonio.character.load import DEFINITION, folder, load
 from animonio.character.parts import HAIR, OUTFIT, SKIN, SVG, library, read_part, styles
 from animonio.spec.character import Definition
 from animonio.spec.load import parse
-from animonio.spec.models import ID_PATTERN
 from animonio.spec.problems import Problem, SpecError, from_validation_error, unknown
 from animonio.spec.recipe import Garment, Hair, Recipe
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from animonio.character.load import Character
     from animonio.character.parts import Library
@@ -39,10 +37,7 @@ type Part = tuple[Path, dict[str, str]]
 
 
 def recipe_path(store: Path, character_id: str) -> Path:
-    directory = store / character_id
-    if not re.fullmatch(ID_PATTERN, character_id):
-        raise CharacterError([file_problem(directory, NOT_AN_ID)])
-    return directory / RECIPE
+    return folder(store, character_id) / RECIPE
 
 
 def read_recipe(path: Path) -> Recipe:
@@ -195,7 +190,7 @@ def build(store: Path, parts: Path, character_id: str) -> Character:
 
 
 def title(character_id: str) -> str:
-    return " ".join(word.capitalize() for word in character_id.split("-"))
+    return " ".join(word.capitalize() for word in Path(character_id).name.split("-"))
 
 
 def draw(rng: random.Random, options: Sequence[str], folder: Path, what: str) -> str:

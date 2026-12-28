@@ -22,6 +22,7 @@ from animonio.character import sheet
 from animonio.character.figure import sheet as figure_sheet
 from animonio.character.figure.action import sheet as action_sheet
 from animonio.character.figure.action.files import LIBRARY, load_action
+from animonio.character.figure.contract import TWO_LEGGED
 from animonio.character.figure.files import load_figure
 from animonio.character.freeze import freeze
 from animonio.character.frozen import verify
@@ -1844,11 +1845,11 @@ class ActionCommandTest(unittest.TestCase):
         path = self.store / "nod.yml"
         path.write_text(
             "{loop: false, seconds: 1, contacts: [], "
-            "poses: [{at: 0, turns: {tail: {x: 5}, head: {x: 30}}}]}",
+            "poses: [{at: 0, turns: {wing: {x: 5}, head: {x: 30}}}]}",
             encoding="utf-8",
         )
         problems = (
-            f"{path}: poses[0].turns.tail: unknown bone\n"
+            f"{path}: poses[0].turns.wing: unknown bone\n"
             f"{path}: poses[0].turns.head.x: 30 is beyond the limits -25 to 25\n"
         )
         self.assertEqual(run_main(["action", "validate", str(path)]), (1, "", problems))
@@ -1863,14 +1864,14 @@ class ActionCommandTest(unittest.TestCase):
             return capture(composition, times, shots)
 
         path = self.store / "stroll.yml"
-        path.write_bytes((LIBRARY / "walk.yml").read_bytes())
+        path.write_bytes((LIBRARY / "two_legged" / "walk.yml").read_bytes())
         with mock.patch.object(cli, "snapshot", snapshot):
             drawn = self.sheet(str(path), CHARACTERS, "dummy")
         self.assertEqual(drawn, (0, "", ""))
         figure = load_figure(CHARACTERS / "dummy", "dummy")
         self.assertEqual(
             self.output.read_text(encoding="utf-8"),
-            action_sheet.render(figure, "stroll", load_action("walk"), FakeCapture()),
+            action_sheet.render(figure, "stroll", load_action("walk", TWO_LEGGED), FakeCapture()),
         )
         composition, _, _ = capture.calls[0]
         self.assertEqual(caches, [composition.parent / "cache" / "hyperframes"])

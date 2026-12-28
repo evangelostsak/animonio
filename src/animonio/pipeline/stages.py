@@ -15,6 +15,7 @@ from animonio.stages.audio.mix import AMBIENCE, EFFECTS, MIX, MUSIC, STEMS, VOIC
 from animonio.stages.captions.build import SRT, VTT, WORDS, align_takes, transcriber
 from animonio.stages.compose import clips
 from animonio.stages.compose.acting.footsteps import STEPS
+from animonio.stages.compose.acting.lively import calls
 from animonio.stages.compose.acting.lively.told import ACTING
 from animonio.stages.compose.acting.surround import refs
 from animonio.stages.compose.build import COMPOSITION, compose
@@ -268,7 +269,8 @@ def compose_inputs(job: Job) -> Material:
 
 
 def compose_outputs(job: Job) -> list[Path]:
-    return [job.work / COMPOSITION, job.work / STEPS, job.work / ACTING]
+    made = (COMPOSITION, STEPS, calls.CALLS, calls.FOLDER, ACTING)
+    return [job.work / name for name in made]
 
 
 def compose_run(job: Job, log: Log) -> Outcome:
@@ -288,6 +290,9 @@ def mix_inputs(job: Job) -> Material:
         "scenes": [scene.model_dump(include=HEARD) for scene in project.scenes],
         "sounds": {name: digest(source / project.assets[name]) for name in sounds.used(project)},
         "steps": digest(job.work / STEPS) if walking else None,
+        "calls": [digest(job.work / calls.CALLS), tree(job.work / calls.FOLDER)]
+        if sounds.called(project)
+        else None,
         "loudness": project.loudness.model_dump(),
         "ffmpeg": job.ffmpeg_version,
     }
@@ -300,7 +305,7 @@ def mix_outputs(job: Job) -> list[Path]:
         stems.append(MUSIC)
     if any(scene.ambience is not None for scene in project.scenes):
         stems.append(AMBIENCE)
-    if sounds.effects(project):
+    if sounds.effects(project) or sounds.called(project):
         stems.append(EFFECTS)
     return [job.work / MIX, *(job.work / STEMS / name for name in stems)]
 

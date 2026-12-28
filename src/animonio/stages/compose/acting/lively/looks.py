@@ -190,12 +190,17 @@ class Watcher:
                 "around": glances.around,
                 "ground": glances.ground,
             }
+            leader = self.scenery.leader(self.number, time)
+            if leader is not None and leader in others:
+                now = time + self.role.enters
+                shares["leader"] = glances.others * self.scenery.closeness(leader, now).glances
             lasts, sign = between(chance, GLANCES), 1 if likely(chance, HALF) else -1
             aside, up = between(chance, AROUND), between(chance, UP)
             before, other = between(chance, BEFORE), chance.random()
             kind = pick(chance, shares)
-            if kind == "others":
-                yield self.toward(others[int(other * len(others))], time, lasts, None)
+            if kind in {"others", "leader"}:
+                whom = [one for one in others if kind == "others" or one == leader]
+                yield self.toward(whom[int(other * len(whom))], time, lasts, None)
             else:
                 aims: dict[str, tuple[str, Toward]] = {
                     VIEWER: ("looks at the viewer", VIEWER),

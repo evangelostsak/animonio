@@ -121,7 +121,7 @@ class RenderTest(unittest.TestCase):
         for model in MODELS:
             download(speech, model)
         shutil.copytree(ROOT / "examples", cls.root / "examples")
-        for folder in ("characters/dummy", "environments/forest"):
+        for folder in ("characters/dummy", "characters/companions/dummy", "environments/forest"):
             for version in (ROOT / folder).glob("v*"):
                 shutil.copytree(version, cls.root / folder / version.name)
         (cls.root / "engines.yml").write_text(yaml.safe_dump(ENGINES), encoding="utf-8")

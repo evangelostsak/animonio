@@ -1,0 +1,29 @@
+stand:
+  hips: {up: 0.01}
+  turns:
+    neck: {x: -8}
+    head: {x: 3}
+    tail1: {x: 16}
+    leftEar: {x: 6}
+    rightEar: {x: 6}
+walk:
+  pace: 1.15
+  stride: 1.1
+  hips: {up: 0.01}
+  turns:
+    neck: {x: -10}
+    head: {x: 4}
+    tail1: {x: 16}
+wag: 32
+face: {mouth/happy: 0.7, brows/happy: 0.5}
+glances:
+  every: 2.5
+  viewer: 0.6
+  others: 4
+  around: 2
+movements:
+  every: 4.5
+  kinds: {prance: 4, head-tilt: 2, shift-weight: 1, ear-flick: 1}
+following:
+  distance: 0.9
+  glances: 1.5

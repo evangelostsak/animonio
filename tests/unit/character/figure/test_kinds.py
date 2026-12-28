@@ -54,6 +54,12 @@ class LoadAnyTest(KindsTest):
         self.assertEqual(load_any(self.store, "max"), load(self.store, "max"))
         self.assertIsInstance(load_any(self.store, "doll"), Figure)
 
+    def test_a_companion_is_loaded_from_the_folder_of_the_companions(self) -> None:
+        directory = write_figure(self.store, "companions/rex")
+        self.assertEqual(
+            load_any(self.store, "companions/rex"), load_figure(directory, "companions/rex")
+        )
+
     def test_an_id_that_is_not_an_id_is_refused_before_any_path_is_read(self) -> None:
         write_figure(self.store, "doll")
         for character_id in ("Doll", "../doll", "doll/v1", "doll\n", ""):

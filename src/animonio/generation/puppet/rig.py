@@ -14,12 +14,12 @@ from PIL import Image
 
 from animonio.character.errors import CharacterError, file_problem
 from animonio.character.layers import LAYERS
-from animonio.character.load import DEFINITION, load
+from animonio.character.load import DEFINITION, folder, load
 from animonio.generation import cutout
 from animonio.generation.puppet.brief import Brief
 from animonio.generation.puppet.files import FOLDER, LIVE2D, MODEL
 from animonio.generation.puppet.model import EYES, MOUTH_FORM, MOUTH_OPEN, MOUTHS
-from animonio.generation.studio import folder, read, save
+from animonio.generation.studio import read, save
 from animonio.spec.character import Canvas, Definition
 from animonio.spec.generation import Box, Regions
 

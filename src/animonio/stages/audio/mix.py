@@ -198,12 +198,14 @@ class Studio:
 
     def effects(self) -> Path | None:
         used = sounds.effects(self.project)
-        if not used:
+        if not used and not sounds.called(self.project):
             return None
         strikes = effects.strikes(self.project, self.laid, self.work)
+        made = effects.calls(self.project, self.work)
         sources = {asset: self.source(asset) for asset in used}
+        sources |= {strike.asset: self.work / strike.asset for strike in made}
         stem = self.stem(EFFECTS)
-        effects.play(strikes, sources, self.length, stem, self.ffmpeg)
+        effects.play(strikes + made, sources, self.length, stem, self.ffmpeg)
         return stem
 
     def stems(self) -> Stems:
@@ -248,8 +250,8 @@ def mix(project: Project, directory: Path, work: Path, ffmpeg: FFmpeg) -> Mixed:
     """Args:
     project: the project whose takes, music, ambience, footsteps, and sound effects are mixed.
     directory: the directory of the project file, which asset paths are relative to.
-    work: the work directory that holds the takes, the timeline, and the times of the
-        footsteps, and receives the stems and the mix.
+    work: the work directory that holds the takes, the timeline, the times of the footsteps, and
+        the sounds of the characters, and receives the stems and the mix.
     ffmpeg: runs FFmpeg with the given arguments and returns what it printed on standard error.
 
     Returns the mix with its measured loudness, None when it is silent, and the voice margins

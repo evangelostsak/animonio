@@ -698,6 +698,8 @@ class ActTest(unittest.TestCase):
                 look=None,
                 expression=None,
                 hands={},
+                follow=None,
+                sound=None,
             ),
         )
 
@@ -709,6 +711,8 @@ class ActTest(unittest.TestCase):
             ("look", "ahead"),
             ("expression", "happy"),
             ("hands", {"left": None}),
+            ("follow", {"who": "max", "distance": 1}),
+            ("sound", "bark"),
         ):
             with self.subTest(field=field):
                 self.assertEqual(self.errors({field: value}), [])
@@ -720,7 +724,29 @@ class ActTest(unittest.TestCase):
             Act()
         self.assertEqual(
             caught.exception.errors()[0]["msg"],
-            "needs an action, go, face, look, expression, or hands",
+            "needs an action, go, face, look, expression, hands, follow, or sound",
+        )
+
+    def test_who_follows_somebody_goes_nowhere_else(self) -> None:
+        follow = {"who": "max", "distance": 1}
+        self.assertEqual(
+            self.errors({"follow": follow, "look": "max", "sound": "bark", "expression": "happy"}),
+            [],
+        )
+        for field, value in (("action", "run"), ("go", {"x": 0.5}), ("face", "max")):
+            with self.subTest(field=field), self.assertRaises(ValidationError) as caught:
+                Act.model_validate({"follow": follow, field: value})
+            self.assertEqual(caught.exception.errors()[0]["msg"], f"has either follow or {field}")
+
+    def test_somebody_is_followed_at_40_centimetres_to_5_metres(self) -> None:
+        for distance, kind in ((0.39, "greater_than_equal"), (5.1, "less_than_equal")):
+            with self.subTest(distance=distance):
+                self.assertEqual(
+                    self.errors({"follow": {"who": "max", "distance": distance}}),
+                    [("follow", "distance", kind)],
+                )
+        self.assertEqual(
+            self.errors({"follow": {"who": "max"}}), [("follow", "distance", "missing")]
         )
 
     def test_an_act_never_starts_before_its_line(self) -> None:

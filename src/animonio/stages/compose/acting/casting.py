@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from animonio.character.figure.action.files import gaits, library
+from animonio.character.figure.contract import FOLDERS, FOUR_LEGGED, SKELETONS, TWO_LEGGED
 from animonio.character.figure.files import Figure
 from animonio.character.frozen import load_version, verify
 from animonio.spec.acts import named
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from animonio.character.errors import FileProblem
+    from animonio.character.figure.contract import Kind
     from animonio.character.load import Character
     from animonio.spec.models import Project, Scene
 
@@ -58,6 +60,17 @@ def misused(path: str, used: dict[str, bool], message: str) -> list[Problem]:
     ]
 
 
+def action_problems(path: str, action: str | None, ref: str, kind: Kind) -> list[Problem]:
+    """Returns what is wrong with an action that a 3D character with a skeleton is to play."""
+    if action is None or action in library(kind):
+        return []
+    made = [other for other in SKELETONS if action in library(other)]
+    if made:
+        message = f"{action!r} is made for a {made[0]} character, and {ref} is {kind}"
+        return [Problem(path, message)]
+    return unknown(path, "action", action, library(kind))
+
+
 def figure_problems(
     path: str, element: CharacterElement, ref: str, figure: Figure
 ) -> list[Problem]:
@@ -74,18 +87,26 @@ def figure_problems(
     expressions, hands = figure.definition.expressions, figure.definition.hands
     for number, act in enumerate(element.acts):
         at = f"{path}.acts[{number}]"
-        problems += unknown(f"{at}.action", "action", act.action, library())
-        if act.action in gaits() and act.go is None:
+        kind = figure.skeleton.kind
+        problems += action_problems(f"{at}.action", act.action, ref, kind)
+        if act.action in gaits(kind) and act.go is None:
             problems.append(Problem(f"{at}.go", f"is required with {act.action}"))
-        if act.action in set(library()) - gaits() and act.go is not None:
-            listed = ", ".join(sorted(gaits()))
+        if act.action in set(library(kind)) - gaits(kind) and act.go is not None:
+            listed = ", ".join(sorted(gaits(kind)))
             message = f"{act.action!r} goes nowhere, expected one of: {listed}"
             problems.append(Problem(f"{at}.action", message))
         problems += unknown(
             f"{at}.expression", "expression", act.expression, {NEUTRAL, *expressions}
         )
+        problems += unknown(f"{at}.sound", "sound", act.sound, figure.definition.sounds)
+        if kind == FOUR_LEGGED and act.hands:
+            problems.append(Problem(f"{at}.hands", f"{ref} is {kind}, which has no hands"))
+            continue
         for side, shape in act.hands.items():
             problems += unknown(f"{at}.hands.{side}", "hand shape", shape, hands)
+        if kind != FOUR_LEGGED and act.follow is not None:
+            message = f"{ref} is {kind}, and only a {FOUR_LEGGED} character follows somebody"
+            problems.append(Problem(f"{at}.follow", message))
     return problems
 
 
@@ -120,26 +141,36 @@ def flat_problems(
     ]
 
 
-def situation_problems(path: str, scene: Scene, actors: Cast) -> list[Problem]:
-    """Returns every situation that does not exist, and everybody one is for who cannot be in it."""
+def scene_problems(path: str, scene: Scene, actors: Cast) -> list[Problem]:
+    """Returns every situation that does not exist, and everybody one is for or a companion follows
+    who is no 3D character."""
     figures = {
         name
         for name, (number, *_) in named(scene).items()
         if isinstance(element := scene.elements[number], CharacterElement)
         and isinstance(actors[element.character], Figure)
     }
+    known = names(SITUATIONS / FOLDERS[TWO_LEGGED])
+    meant = [
+        (f"{path}.situations[{number}].who[{place}]", name)
+        for number, setting in enumerate(scene.situations)
+        for place, name in enumerate(setting.who)
+    ] + [
+        (f"{path}.elements[{index}].acts[{number}].follow.who", act.follow.who)
+        for index, element in enumerate(scene.elements)
+        if isinstance(element, CharacterElement)
+        for number, act in enumerate(element.acts)
+        if act.follow is not None
+    ]
     return [
         problem
         for number, setting in enumerate(scene.situations)
         for place, name in enumerate(setting.holds)
         for problem in unknown(
-            f"{path}.situations[{number}].holds[{place}]", "situation", name, names(SITUATIONS)
+            f"{path}.situations[{number}].holds[{place}]", "situation", name, known
         )
     ] + [
-        Problem(f"{path}.situations[{number}].who[{place}]", f"{name!r} is not a 3D character")
-        for number, setting in enumerate(scene.situations)
-        for place, name in enumerate(setting.who)
-        if name not in figures
+        Problem(at, f"{name!r} is not a 3D character") for at, name in meant if name not in figures
     ]
 
 
@@ -161,7 +192,7 @@ def problems(project: Project, actors: Cast) -> list[Problem]:
             message = f"{ref} is a {kind} character, and only a 3D character wears outfits"
             found.append(Problem(path, message))
     for index, scene in enumerate(project.scenes):
-        found += situation_problems(f"scenes[{index}]", scene, actors)
+        found += scene_problems(f"scenes[{index}]", scene, actors)
         for number, element in enumerate(scene.elements):
             if isinstance(element, CharacterElement):
                 path, actor = f"scenes[{index}].elements[{number}]", actors[element.character]

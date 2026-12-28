@@ -108,7 +108,7 @@ endef
 
 define require_character
 	$(call require_var,CHARACTER)
-	$(if $(shell printf '%s' '$(CHARACTER)' | grep -xE '[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?'),,$(error CHARACTER must be a folder below characters/ such as dummy or companions/dummy; got $(CHARACTER)))
+	$(if $(shell printf '%s' '$(CHARACTER)' | grep -xE '(companions/)?[a-z0-9][a-z0-9-]*' | grep -vx companions),,$(error CHARACTER must be a folder below characters/ such as dummy or companions/dummy; got $(CHARACTER)))
 endef
 
 # Param: $(1) characters or environments, $(2) the folder below it whose frozen versions are listed, as an extended regular expression.

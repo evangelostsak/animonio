@@ -222,7 +222,10 @@ class LoadTest(CharacterTest):
         )
 
     def test_an_id_that_is_not_an_id_is_refused_before_any_path_is_read(self) -> None:
-        for character_id in ("Max", "../max", "max/v1", "max\n", ""):
+        for character_id in (
+            *("Max", "../max", "max/v1", "max\n", ""),
+            *("companions/", "companions/Rex", "companions/rex/v1", "companions/../max"),
+        ):
             with (
                 self.subTest(character_id=character_id),
                 self.assertRaises(CharacterError) as raised,
@@ -231,6 +234,12 @@ class LoadTest(CharacterTest):
             self.assertEqual(
                 raised.exception.problems, [file_problem(self.store / character_id, NOT_AN_ID)]
             )
+
+    def test_no_character_can_be_called_like_the_folder_of_the_companions(self) -> None:
+        self.assertEqual(
+            self.failure("companions"),
+            ["companions: holds the companions, so no character can have this id"],
+        )
 
     def test_a_missing_character_reports_its_definition_path(self) -> None:
         self.assertEqual(

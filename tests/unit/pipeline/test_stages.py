@@ -89,6 +89,14 @@ class StagesTest(unittest.TestCase):
         assets = value["assets"] | {name: f"{name}.wav" for name in names}
         return self.job(assets=assets, scenes=value["scenes"], music=None)
 
+    def barking(self) -> Job:
+        """Returns a job without music in which a character makes a sound."""
+        job = self.job(music=None)
+        value = job.project.model_dump()
+        barks = {"type": "character", "character": "ada", "acts": [{"sound": "bark"}]}
+        value["scenes"][1]["elements"] = [barks]
+        return replace(job, project=Project.model_validate(value))
+
     def stage(self, name: str) -> Stage:
         (found,) = (stage for stage in STAGES if stage.name == name)
         return found
@@ -145,7 +153,13 @@ class OrderTest(StagesTest):
                 "align": [work / "words.json"],
                 "lip-sync": [work / "cues"],
                 "timeline": [work / "timeline.json"],
-                "compose": [work / "composition", work / "steps.json", work / "acting.json"],
+                "compose": [
+                    work / "composition",
+                    work / "steps.json",
+                    work / "calls.json",
+                    work / "calls",
+                    work / "acting.json",
+                ],
                 "mix": [work / "mix.wav", work / "stems/voice.wav", work / "stems/music.wav"],
                 "render": [work / "video.mp4"],
                 "mux": [
@@ -167,6 +181,10 @@ class OrderTest(StagesTest):
                 work / "mix.wav",
                 *(work / "stems" / f"{name}.wav" for name in ("voice", "ambience", "effects")),
             ],
+        )
+        self.assertEqual(
+            self.stage("mix").outputs(self.barking()),
+            [work / "mix.wav", work / "stems/voice.wav", work / "stems/effects.wav"],
         )
 
 
@@ -326,6 +344,7 @@ class InputsTest(StagesTest):
             "scenes": [quiet, quiet],
             "sounds": {"bed": digest(source / "bed.wav")},
             "steps": None,
+            "calls": None,
             "loudness": LOUDNESS,
             "ffmpeg": FFMPEG_VERSION,
         }
@@ -351,6 +370,11 @@ class InputsTest(StagesTest):
                 },
                 "steps": self.digest("steps.json"),
             },
+        )
+        self.assertIsNotNone(self.digest("calls.json"))
+        self.assertEqual(
+            self.stage("mix").inputs(self.barking())["calls"],
+            [self.digest("calls.json"), tree(self.studio.work / "calls")],
         )
 
     def test_the_render_keys_on_the_composition_and_the_renderer(self) -> None:

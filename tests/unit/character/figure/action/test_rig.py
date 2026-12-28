@@ -20,15 +20,24 @@ from animonio.character.figure.action.rig import (
     rotation,
     sole,
 )
-from animonio.character.figure.contract import Turn
-from tests.unit.character.figure.action.bodies import SOLE, STILL, Array, build, turning
+from animonio.character.figure.contract import SKELETONS, TWO_LEGGED, Turn
+from tests.unit.character.figure.action.bodies import SOLE, STILL, Array, build, dog, turning
 
 TURNS = [(10, 20, 30), (-75, 140, -35), (89, -170, 5), (0, 0, 0), (-20, 15, 90)]
 DOWN = Sole(np.array([0.0]), np.array([0.0]), np.array([0.0]))
 
 
 def leg(thigh: tuple[float, float, float], shin: tuple[float, float, float]) -> Leg:
-    return Leg(np.zeros(3), np.array(thigh), np.array(shin), np.zeros((1, 3)), DOWN)
+    return Leg(
+        hip=np.zeros(3),
+        thigh=np.array(thigh),
+        shin=np.array(shin),
+        hock=np.zeros(3),
+        foot=np.zeros((1, 3)),
+        sole=DOWN,
+        limits=(0, 135),
+        elbow=False,
+    )
 
 
 class CloseTest(unittest.TestCase):
@@ -51,6 +60,17 @@ class RotationTest(CloseTest):
         for turned in TURNS:
             with self.subTest(turned=turned):
                 self.assert_close(angles(rotation(*turned)), turned)
+
+    def test_a_joint_that_is_bent_beyond_a_right_angle_keeps_its_other_angles_small(self) -> None:
+        for turned in ((120, 10, -20), (-130, -5, 15), (100, 0, 0)):
+            with self.subTest(turned=turned):
+                self.assert_close(angles(rotation(*turned)), turned)
+        self.assert_close(angles(rotation(10, 100, 40)), (10, 100, 40))
+        self.assert_close(angles(rotation(10, 40, 100)), (10, 40, 100))
+        for up, front, expected in ((-1, 0, (0, 90, 135)), (0, -1, (0, 135, 90))):
+            with self.subTest(expected=expected):
+                edge = np.array([[0.0, 0, 1], [1, up, 0], [0, 0, front]])
+                self.assert_close(angles(edge), expected)
 
     def test_a_rotation_a_hair_beyond_a_right_angle_has_angles(self) -> None:
         for sine, x in ((1 + 1e-12, 90), (-1 - 1e-12, -90)):
@@ -105,9 +125,8 @@ class SoleTest(CloseTest):
 
 class LegTest(CloseTest):
     def test_a_leg_is_as_long_as_its_parts(self) -> None:
-        found = replace(leg((0, -3, 4), (0, -12, -5)), hip=np.array([1.0, 2, 3]))
-        self.assertEqual(found.length, 18)
-        self.assert_close(found.ankle, (1, -13, 2))
+        found = replace(leg((0, -3, 4), (0, -12, -5)), hock=np.array([2.0, -3, 6]))
+        self.assertEqual(found.length, 25)
 
     def test_a_knee_that_is_bent_at_rest_straightens_only_as_far_as_it_turns(self) -> None:
         for name, thigh, shin, straight in (
@@ -157,6 +176,32 @@ class LegTest(CloseTest):
         _, lower = found.solve(np.array([0, -9.9, 0]), 0)
         self.assertEqual(lower, STILL)
 
+    def test_an_elbow_bends_the_other_way(self) -> None:
+        found = replace(leg((0.01, -4, -3), (0, -4, 1)), elbow=True, limits=(-140, 35))
+        for target, yaw in (((0.5, -6, 1), 0), ((-1, -5, -2), 20)):
+            with self.subTest(target=target):
+                upper, lower = found.solve(np.array(target), yaw)
+                self.assertTrue(-140 < lower[0] < found.straight)
+                end = turning(upper) @ (found.thigh + turning(lower) @ found.shin)
+                self.assert_close(end, target)
+        stiff = replace(found, limits=(-140, 10))
+        _, lower = stiff.solve(np.array([0, -8.9, 0]), 0)
+        self.assertEqual(lower, (10, 0, 0, 0))
+
+    def test_a_joint_straightens_only_within_its_limits(self) -> None:
+        bent = leg((0, -4, -3), (0, -4, 3))
+        whole = 2 * math.degrees(math.atan2(3, 4))
+        for limits, straight in (((0, 135), whole), ((0, 30), 30), ((80, 135), 80)):
+            with self.subTest(limits=limits):
+                self.assertAlmostEqual(replace(bent, limits=limits).straight, straight)
+
+    def test_a_hock_that_keeps_its_angle_to_the_thigh_lengthens_the_thigh(self) -> None:
+        found = replace(leg((0, -2, 1), (0, -1, -1)), hock=np.array([0.5, -1, 0]))
+        leant = found.leaning(90)
+        self.assert_close(leant.thigh, (0.5, -2, 0))
+        self.assert_close(leant.hock, (0, 0, 0))
+        self.assert_close(leant.shin, found.shin)
+
 
 class FootTest(CloseTest):
     def test_a_foot_is_tipped_beyond_a_right_angle(self) -> None:
@@ -203,11 +248,13 @@ class RigTest(CloseTest):
         self.assert_close(right.hip, (-0.12, -0.02, 0))
         self.assert_close(left.thigh, (0.008, -0.6, 0.008))
         self.assert_close(left.shin, (0.004, -0.4, -0.016))
-        self.assert_close(found.hips + right.ankle, made.bones["rightFoot"])
+        self.assert_close((left.hock, right.hock), np.zeros((2, 3)))
+        self.assertEqual((left.limits, left.elbow), ((0, 135), False))
+        self.assert_close(found.places["rightFoot"], made.bones["rightFoot"])
         self.assert_close(left.sole.touch(0), (0.12, 0))
         self.assertAlmostEqual(found.leg_length, left.length)
         self.assert_close(
-            self.points("left", Foot(found.hips + left.ankle, np.eye(3)), 2)[:, 1].min(), 0
+            self.points("left", Foot(found.places["leftFoot"], np.eye(3)), 2)[:, 1].min(), 0
         )
 
     def test_the_leg_length_is_the_mean_of_both_legs(self) -> None:
@@ -218,7 +265,7 @@ class RigTest(CloseTest):
         self.assertAlmostEqual(other.leg_length, mean)
 
     def test_a_character_without_a_surface_stands_below_its_ankles(self) -> None:
-        found = rig(build().bones, {})
+        found = rig(SKELETONS[TWO_LEGGED], build().bones, {})
         self.assert_close(found.legs["left"].sole.touch(0), (0.06, 0))
         self.assert_close(found.legs["right"].foot, [(0, -0.06, 0)])
         self.assert_close(found.seat["hips"], [(0, 0, 0)])
@@ -254,7 +301,7 @@ class RigTest(CloseTest):
         found = build().rig
         leg = found.legs["left"]
         start = found.hips + rotation(0, 0, 10) @ leg.hip
-        waist: Turn = (0, 0, 10, 0)
+        waist: dict[str, Turn] = {"hips": (0, 0, 10, 0)}
         near = Foot(start - [0, 0.9 * leg.longest, 0], np.eye(3))
         self.assertEqual(found.drop("left", found.hips, near, waist), 0)
         side = 0.6 * leg.longest
@@ -295,3 +342,72 @@ class RigTest(CloseTest):
                     for bone in ("hips", "leftUpperLeg", "rightUpperLeg")
                 )
                 self.assertAlmostEqual(lowest, 0)
+
+
+class AnimalRigTest(CloseTest):
+    turns: ClassVar[dict[str, Turn]] = {
+        "hips": (12, -20, 8, 0),
+        "spine": (5, 4, -3, 0),
+        "chest": (-6, 8, 2, 0),
+        "leftFrontShoulder": (15, 0, 0, 0),
+        "leftFrontUpper": (-20, 5, 4, 0),
+        "leftFrontLower": (-30, 0, 0, 0),
+        "leftFrontPaw": (25, 3, 2, 0),
+        "rightHindUpper": (-25, -6, -3, 0),
+        "rightHindLower": (40, 0, 0, 0),
+        "rightHindHock": (-30, 0, 0, 0),
+        "rightHindPaw": (12, 4, 1, 0),
+    }
+
+    def test_a_front_leg_hangs_on_the_shoulder_and_a_hind_leg_has_a_hock(self) -> None:
+        made = dog(2)
+        found = made.rig
+        self.assertEqual(list(found.legs), ["leftFront", "rightFront", "leftHind", "rightHind"])
+        front, hind = found.legs["leftFront"], found.legs["rightHind"]
+        self.assert_close(front.hip, (0.016, -0.21, 0.13))
+        self.assert_close(front.hock, (0, 0, 0))
+        self.assertEqual((front.limits, front.elbow), ((-140, 35), True))
+        self.assert_close(hind.hip, (-0.132, -0.03, 0))
+        self.assert_close(hind.shin, (0.008, -0.21, -0.22))
+        self.assert_close(hind.hock, (0, -0.18, 0.03))
+        self.assertEqual((hind.limits, hind.elbow), ((-75, 130), False))
+        self.assertAlmostEqual(found.leg_length, (front.length + hind.length) / 2)
+        self.assertEqual(list(found.seat), ["hips", "chest", "leftHindUpper", "rightHindUpper"])
+
+    def test_a_paw_follows_every_bone_that_carries_it(self) -> None:
+        made = dog()
+        hips = np.array([0.1, 0.4, -0.2])
+        shift = tuple(hips - np.array(made.bones["hips"]))
+        for side, bone in (("leftFront", "leftFrontPaw"), ("rightHind", "rightHindPaw")):
+            with self.subTest(side):
+                paw = made.rig.foot(side, hips, self.turns)
+                own = made.surface[bone] - np.array(made.bones[bone])
+                self.assert_close(
+                    own @ paw.turned.T + paw.place, made.points(bone, shift, self.turns)
+                )
+
+    def test_the_turns_of_a_leg_put_the_paw_where_it_has_to_be(self) -> None:
+        found = dog().rig
+        hips = np.array([0.02, 0.38, -0.15])
+        for side, place, bones in (
+            ("leftFront", (0.1, 0.1, 0.12), ("FrontUpper", "FrontLower", "FrontPaw")),
+            ("rightHind", (-0.05, 0.07, -0.2), ("HindUpper", "HindLower", "HindHock", "HindPaw")),
+        ):
+            with self.subTest(side):
+                wanted = Foot(np.array(place), rotation(25, 12, 4))
+                turns = found.leg_turns(side, hips, wanted, self.turns)
+                self.assertEqual(
+                    set(turns), {side.removesuffix("Front").removesuffix("Hind") + b for b in bones}
+                )
+                reached = found.foot(side, hips, self.turns | turns)
+                self.assert_close(reached.place, wanted.place)
+                self.assert_close(reached.turned, wanted.turned)
+                self.assert_close(found.lean(side, turns), 10 if side == "rightHind" else 0)
+
+    def test_the_hips_sink_until_a_leg_with_a_hock_reaches_the_ground(self) -> None:
+        found = dog().rig
+        start, turned = found.begins("rightHind", found.hips, self.turns)
+        longest = found.legs["rightHind"].leaning(10).longest
+        self.assert_close(turned, rotation(12, -20, 8))
+        far = Foot(start - [0, longest + 0.05, 0], np.eye(3))
+        self.assertAlmostEqual(found.drop("rightHind", found.hips, far, self.turns), 0.05)

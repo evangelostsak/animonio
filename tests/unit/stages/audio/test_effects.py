@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from animonio.spec.models import Project
-from animonio.stages.audio.effects import PEAK, SAMPLE, Strike, play, strikes
+from animonio.stages.audio.effects import PEAK, SAMPLE, Strike, calls, play, strikes
 from animonio.stages.audio.ffmpeg import FFmpegError
 from animonio.stages.audio.sounds import MixError
 from animonio.stages.timeline.layout import Layout, LineTime, SceneTime
@@ -108,6 +108,47 @@ class StrikesTest(WorkTest):
             with self.subTest(value=value):
                 self.write_steps(value)
                 self.assertEqual(self.failure(steps, {}), message)
+
+
+class CallsTest(WorkTest):
+    BARKS = project(
+        {"elements": [{"type": "character", "character": "rex", "acts": [{"sound": "bark"}]}]}, {}
+    )
+
+    def write_calls(self, value: object) -> None:
+        (self.work / "calls.json").write_text(json.dumps(value), encoding="utf-8")
+
+    def failure(self) -> str:
+        with self.assertRaises(MixError) as raised:
+            calls(self.BARKS, self.work)
+        return str(raised.exception)
+
+    def test_the_sounds_of_the_characters_are_heard_when_the_composition_says(self) -> None:
+        bark, howl = ({"at": at, "file": f"calls/{at}.wav"} for at in (0.5, 1.0001))
+        self.write_calls({"walk": [howl], "yard": [bark, bark], "gone": [bark]})
+        self.assertEqual(
+            calls(self.BARKS, self.work),
+            [
+                Strike("calls/0.5.wav", 1, 24000),
+                Strike("calls/0.5.wav", 1, 24000),
+                Strike("calls/1.0001.wav", 1, 48005),
+            ],
+        )
+
+    def test_a_project_in_which_nobody_makes_a_sound_needs_no_file(self) -> None:
+        self.assertEqual(calls(project({}, {}), self.work), [])
+
+    def test_missing_sounds_ask_for_the_composition(self) -> None:
+        path = self.work / "calls.json"
+        self.assertEqual(
+            self.failure(), f"no character sounds at {path}; run animonio compose first"
+        )
+        message = f"{path} lacks the character sounds of a scene; run animonio compose again"
+        broken: list[object] = [{"yard": []}, {"yard": [], "walk": [{"at": 1}]}]
+        for value in broken:
+            with self.subTest(value=value):
+                self.write_calls(value)
+                self.assertEqual(self.failure(), message)
 
 
 class Decoder:

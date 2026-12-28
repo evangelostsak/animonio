@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from animonio.character.figure.action.definition import Action, Angles, Contact, Pose, Shift
+from animonio.character.figure.contract import SKELETONS
 
 ACTION: dict[str, Any] = {"loop": True, "seconds": 1.5, "contacts": [], "poses": [{"at": 0}]}
 CONTACT = {"bone": "hips", "starts": 0, "flat": 1, "rises": 2, "ends": 3}
@@ -21,7 +22,8 @@ class ActionTest(unittest.TestCase):
     def test_an_action_goes_nowhere_and_is_neither_mirrored_nor_kept_until_it_says_so(self) -> None:
         action = Action.model_validate(ACTION)
         self.assertEqual((action.mirrored, action.stays, action.speed), (False, False, 0))
-        self.assertEqual(action.poses, [Pose(at=0, hips=None, hands={}, turns={})])
+        self.assertEqual(action.poses, [Pose(at=0, hips=None, hands={}, turns={}, face={})])
+        self.assertEqual((action.skeleton, action.over), ("two-legged", False))
 
     def test_a_mirrored_action_lasts_twice_as_long(self) -> None:
         self.assertEqual(Action.model_validate(ACTION).length, 1.5)
@@ -52,8 +54,19 @@ class ActionTest(unittest.TestCase):
         self.assertEqual(errors(speed=-0.1), [("speed", "greater_than_equal")])
         self.assertEqual(errors(poses=[]), [("poses", "too_short")])
 
+    def test_an_action_moves_a_skeleton_of_the_contract(self) -> None:
+        self.assertEqual([errors(skeleton=kind) for kind in SKELETONS], [[], []])
+        self.assertEqual(errors(skeleton="six-legged"), [("skeleton", "literal_error")])
+
+    def test_a_face_shows_a_shape_key_no_more_than_fully(self) -> None:
+        self.assertEqual(errors(poses=[{"at": 0, "face": {"eyes/closed": 1}}]), [])
+        self.assertEqual(
+            errors(poses=[{"at": 0, "face": {"eyes/closed": 1.1}}]),
+            [("poses", 0, "face", "eyes/closed", "less_than_equal")],
+        )
+
     def test_only_the_feet_and_the_hips_touch_the_ground(self) -> None:
-        for bone in ("leftFoot", "rightFoot", "hips"):
+        for bone in (*(foot for one in SKELETONS.values() for foot in one.feet), "hips"):
             with self.subTest(bone):
                 self.assertEqual(errors(contacts=[CONTACT | {"bone": bone}]), [])
         self.assertEqual(

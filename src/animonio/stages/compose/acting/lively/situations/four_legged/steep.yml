@@ -1,0 +1,25 @@
+stand:
+  hips: {up: -0.03, ahead: 0.02}
+  turns:
+    neck: {x: 8}
+    head: {x: -6}
+    tail1: {x: -8}
+walk:
+  pace: 0.85
+  stride: 0.75
+  hips: {up: -0.05, ahead: 0.03}
+  turns:
+    hips: {x: 3}
+    neck: {x: 16}
+    head: {x: -8}
+    tail1: {x: -10}
+wag: 4
+face: {mouth/pant: 0.6, brows/determined: 0.4}
+glances:
+  every: 4
+  others: 2
+  around: 1.5
+  ground: 3
+movements:
+  every: 7
+  kinds: {shift-weight: 3, sniff-ground: 1, ear-flick: 1}

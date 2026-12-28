@@ -1,0 +1,36 @@
+stand:
+  hips: {up: -0.03}
+  turns:
+    spine: {x: 5}
+    neck: {x: 10}
+    head: {x: -4}
+    tail1: {x: -30}
+    tail2: {x: -20}
+    leftEar: {x: -14}
+    rightEar: {x: -14}
+walk:
+  pace: 1.1
+  stride: 0.85
+  hips: {up: -0.02}
+  turns:
+    spine: {x: 4}
+    neck: {x: 10}
+    head: {x: -4}
+    tail1: {x: -24}
+    tail2: {x: -16}
+    leftEar: {x: -14}
+    rightEar: {x: -14}
+tremble: 1
+wag: 4
+face: {eyes/half: 0.3, brows/sad: 0.3}
+glances:
+  every: 5
+  others: 3
+  around: 1
+  ground: 1
+movements:
+  every: 6
+  kinds: {shake-off: 3, shift-weight: 2, ear-flick: 1}
+following:
+  distance: 0.7
+  glances: 1.3

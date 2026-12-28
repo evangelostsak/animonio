@@ -13,7 +13,7 @@ from animonio.stages.compose.acting.footsteps import walked, write
 from animonio.stages.compose.acting.rehearse import guessed, sceneries
 from animonio.stages.timeline.layout import layout
 from tests.unit.character.figure.action.test_rig import CloseTest
-from tests.unit.stages.compose.acting.lively.roles import DUMMY, character, scenery
+from tests.unit.stages.compose.acting.lively.roles import DUMMY, character, dog, scenery
 from tests.unit.stages.compose.acting.test_rehearse import RehearseTest, doll
 
 ACROSS = {"go": {"x": 0.7}}
@@ -41,6 +41,11 @@ class WalkedTest(CloseTest):
         alone = [*walked(scenery(character(ACROSS))), *walked(scenery(other))]
         self.assertGreater(len(both), 4)
         self.assert_close(both, sorted(alone))
+
+    def test_nobody_hears_paws(self) -> None:
+        self.assertEqual(walked(scenery(dog(ACROSS))), [])
+        both = walked(scenery(dog(ACROSS), character(ACROSS)))
+        self.assertEqual(both, walked(scenery(character(ACROSS))))
 
     def test_a_character_is_heard_only_while_it_is_on_screen(self) -> None:
         shown = scenery(character(ACROSS), windows={0: (110, 125)})

@@ -43,6 +43,8 @@ def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]
         at = f"{path}.lines[{index}]"
         problems += unknown(f"{at}.speaker", "character", line.speaker, project.characters)
         problems += unknown(f"{at}.voice", "voice", line.voice, project.voices)
+        if line.speaker in project.characters and project.characters[line.speaker].voice is None:
+            problems.append(Problem(f"{at}.speaker", f"character {line.speaker!r} has no voice"))
     order = [line.id for line in scene.lines]
     for index, element in enumerate(scene.elements):
         at = f"{path}.elements[{index}]"

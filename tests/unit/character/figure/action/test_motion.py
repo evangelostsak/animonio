@@ -14,6 +14,7 @@ from animonio.character.figure.action.motion import (
     track,
     varied,
 )
+from animonio.character.figure.contract import FOUR_LEGGED, SKELETONS
 from tests.unit.character.figure.action.bodies import HANDS
 
 LEFT = {"bone": "leftFoot", "starts": 0, "flat": 0.25, "rises": 0.75, "ends": 1.0}
@@ -331,6 +332,48 @@ class TouchTest(unittest.TestCase):
             },
         )
         self.assertEqual(found["rightFoot"][1], Touch(2, 2.25, 2.75, 3, -0.5, 0.25))
+
+
+class AnimalTest(unittest.TestCase):
+    ANIMAL = SKELETONS[FOUR_LEGGED]
+
+    def test_an_animal_stands_on_four_paws_and_leaves_tail_and_ears_loose(self) -> None:
+        still = played(skeleton="four-legged")
+        self.assertEqual((still.feet, still.loose), (self.ANIMAL.feet, self.ANIMAL.free))
+        self.assertEqual(still.still, {})
+        self.assertEqual(still.turn("leftFrontUpper", 1), (0, 0, 0, 0))
+        rests = [contact(paw, 0, 0, 2, 2) for paw in self.ANIMAL.feet]
+        self.assertTrue(played(skeleton="four-legged", contacts=rests).stands)
+        self.assertFalse(played(skeleton="four-legged", contacts=rests[:3]).stands)
+        two = played()
+        self.assertEqual((two.feet, two.loose), (("leftFoot", "rightFoot"), frozenset()))
+
+    def test_only_an_action_that_says_so_plays_on_top_of_others(self) -> None:
+        self.assertEqual([played(over=over).over for over in (False, True)], [False, True])
+
+    def test_the_face_follows_the_poses_that_name_it(self) -> None:
+        poses = [
+            {"at": 0, "face": {"eyes/closed": 0}},
+            {"at": 1, "face": {"eyes/closed": 1, "mouth/pant": 0.5}},
+        ]
+        once = played(poses=poses)
+        self.assertEqual(once.shapes(0), {"eyes/closed": 0, "mouth/pant": 0.5})
+        self.assertEqual(once.shapes(0.5), {"eyes/closed": 0.5, "mouth/pant": 0.5})
+        self.assertEqual(once.shapes(9), {"eyes/closed": 1, "mouth/pant": 0.5})
+        self.assertEqual(played().shapes(0), {})
+        again = played(poses=poses, seconds=2, loop=True, mirrored=True)
+        self.assertEqual([again.shapes(time)["eyes/closed"] for time in (1, 2, 3, 5)], [1, 0, 1, 1])
+
+    def test_a_varied_face_keeps_its_strength(self) -> None:
+        poses = [
+            {"at": 0, "face": {"look/left": 0.25}},
+            {"at": 1, "face": {"look/left": 0.75}},
+        ]
+        found = varied(played(poses=poses), 2, 0.5, swapped=True)
+        self.assertEqual(
+            [found.shapes(time) for time in (0, 0.25, 0.5)],
+            [{"look/left": weight} for weight in (0.25, 0.5, 0.75)],
+        )
 
 
 class VariedTest(unittest.TestCase):

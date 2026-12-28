@@ -1,0 +1,139 @@
+skeleton: four-legged
+loop: true
+mirrored: true
+seconds: 0.21
+speed: 4.4
+contacts:
+  - {bone: leftFrontPaw, starts: 0, flat: 0.03, rises: 0.12, ends: 0.17}
+  - {bone: rightHindPaw, starts: 0, flat: 0.03, rises: 0.12, ends: 0.17, ahead: 0.1}
+poses:
+  - at: 0
+    hips: {left: 0, up: -0.12, ahead: 0}
+    turns:
+      hips: {x: 1, y: -1.6, z: 0.3}
+      spine: {y: 2.4, z: -0.3}
+      chest: {y: -1.2}
+      neck: {x: 3.4}
+      head: {x: -2.8}
+      tail1: {x: 1.6, y: 1.5}
+      tail2: {x: -3, y: -1.2}
+      leftEar: {x: -11.2}
+      rightEar: {x: -11.2}
+      leftFrontUpper: {x: -7.6}
+      leftFrontLower: {x: -36.9}
+      leftFrontPaw: {x: 43.5}
+      rightHindUpper: {x: -43.9}
+      rightHindLower: {x: 12.5}
+      rightHindHock: {x: 32.5}
+      rightHindPaw: {x: -2.1}
+      rightFrontUpper: {x: 60.8}
+      rightFrontLower: {x: -45.6}
+      rightFrontPaw: {x: 26.9}
+      leftHindUpper: {x: -2.4}
+      leftHindLower: {x: 37.6}
+      leftHindHock: {x: -8.6}
+      leftHindPaw: {x: 25.9}
+  - at: 0.04
+    hips: {left: 0, up: -0.14, ahead: 0}
+    turns:
+      hips: {x: 1, y: -2, z: 0.8}
+      spine: {y: 3, z: -0.8}
+      chest: {y: -1.5}
+      neck: {x: 5.5}
+      head: {x: -5.1}
+      tail1: {x: 4.8, y: 4}
+      tail2: {x: -1.1, y: 1.1}
+      leftEar: {x: -7}
+      rightEar: {x: -7}
+      leftFrontUpper: {x: 15.9}
+      leftFrontLower: {x: -51.6}
+      leftFrontPaw: {x: 34.8}
+      rightHindUpper: {x: -39.4}
+      rightHindLower: {x: 26.7}
+      rightHindHock: {x: 18.6}
+      rightHindPaw: {x: -6.9}
+      rightFrontUpper: {x: 69.9}
+      rightFrontLower: {x: -73.2}
+      rightFrontPaw: {x: 40.7}
+      leftHindUpper: {x: -20.8}
+      leftHindLower: {x: 50.9}
+      leftHindHock: {x: -6.1}
+      leftHindPaw: {x: 26.3}
+  - at: 0.08
+    hips: {left: 0, up: -0.13, ahead: 0}
+    turns:
+      hips: {x: 1, y: -1.7, z: 1}
+      spine: {y: 2.5, z: -1}
+      chest: {y: -1.3}
+      neck: {x: 5.7}
+      head: {x: -6}
+      tail1: {x: 7, y: 5}
+      tail2: {x: 2.2, y: 3.1}
+      leftEar: {x: -4}
+      rightEar: {x: -4}
+      leftFrontUpper: {x: 28.2}
+      leftFrontLower: {x: -44.8}
+      leftFrontPaw: {x: 15.6}
+      rightHindUpper: {x: -24.9}
+      rightHindLower: {x: 27.2}
+      rightHindHock: {x: 8.6}
+      rightHindPaw: {x: -11.9}
+      rightFrontUpper: {x: 61.4}
+      rightFrontLower: {x: -90}
+      rightFrontPaw: {x: 55.4}
+      leftHindUpper: {x: -44.5}
+      leftHindLower: {x: 54.8}
+      leftHindHock: {x: 10.7}
+      leftHindPaw: {x: 18}
+  - at: 0.12
+    hips: {left: 0, up: -0.09, ahead: 0}
+    turns:
+      hips: {x: 1, y: -0.8, z: 0.9}
+      spine: {y: 1.2, z: -0.9}
+      chest: {y: -0.6}
+      neck: {x: 3.7}
+      head: {x: -4.4}
+      tail1: {x: 5.4, y: 4.3}
+      tail2: {x: 2.7, y: 4}
+      leftEar: {x: -6.1}
+      rightEar: {x: -6.1}
+      leftFrontUpper: {x: 27}
+      leftFrontLower: {x: -19.1}
+      leftFrontPaw: {x: -8}
+      rightHindUpper: {x: -6.1}
+      rightHindLower: {x: 17.2}
+      rightHindHock: {x: 4.9}
+      rightHindPaw: {x: -16}
+      rightFrontUpper: {x: 32.6}
+      rightFrontLower: {x: -82.8}
+      rightFrontPaw: {x: 66.1}
+      leftHindUpper: {x: -54.5}
+      leftHindLower: {x: 42.7}
+      leftHindHock: {x: 26.7}
+      leftHindPaw: {x: 10.6}
+  - at: 0.16
+    hips: {left: 0, up: -0.08, ahead: 0}
+    turns:
+      hips: {x: 1, y: 0.4, z: 0.4}
+      spine: {y: -0.6, z: -0.4}
+      chest: {y: 0.3}
+      neck: {x: 2.1}
+      head: {x: -2.3}
+      tail1: {x: 2.1, y: 2.1}
+      tail2: {x: -0.2, y: 3.5}
+      leftEar: {x: -10.6}
+      rightEar: {x: -10.6}
+      leftFrontUpper: {x: 36.3}
+      leftFrontLower: {x: -8.9}
+      leftFrontPaw: {x: 0.8}
+      rightHindUpper: {x: 7.3}
+      rightHindLower: {x: 19.6}
+      rightHindHock: {x: -4.6}
+      rightHindPaw: {x: 5.8}
+      rightFrontUpper: {x: 8.1}
+      rightFrontLower: {x: -62.9}
+      rightFrontPaw: {x: 63.2}
+      leftHindUpper: {x: -52.4}
+      leftHindLower: {x: 27.2}
+      leftHindHock: {x: 31.3}
+      leftHindPaw: {x: 7.9}

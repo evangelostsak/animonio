@@ -1,0 +1,54 @@
+skeleton: four-legged
+over: true
+loop: true
+seconds: 0.4
+contacts: []
+poses:
+  - at: 0
+    turns:
+      tail1: {x: 10, y: 0}
+      tail2: {y: -16}
+      tail3: {y: -22.6}
+      tail4: {y: -19.4}
+  - at: 0.05
+    turns:
+      tail1: {x: 10, y: 24}
+      tail2: {y: 4.3}
+      tail3: {y: -10.8}
+      tail4: {y: -18.2}
+  - at: 0.1
+    turns:
+      tail1: {x: 10, y: 34}
+      tail2: {y: 22}
+      tail3: {y: 7.4}
+      tail4: {y: -6.3}
+  - at: 0.15
+    turns:
+      tail1: {x: 10, y: 24}
+      tail2: {y: 26.9}
+      tail3: {y: 21.2}
+      tail4: {y: 9.3}
+  - at: 0.2
+    turns:
+      tail1: {x: 10, y: 0}
+      tail2: {y: 16}
+      tail3: {y: 22.6}
+      tail4: {y: 19.4}
+  - at: 0.25
+    turns:
+      tail1: {x: 10, y: -24}
+      tail2: {y: -4.3}
+      tail3: {y: 10.8}
+      tail4: {y: 18.2}
+  - at: 0.3
+    turns:
+      tail1: {x: 10, y: -34}
+      tail2: {y: -22}
+      tail3: {y: -7.4}
+      tail4: {y: 6.3}
+  - at: 0.35
+    turns:
+      tail1: {x: 10, y: -24}
+      tail2: {y: -26.9}
+      tail3: {y: -21.2}
+      tail4: {y: -9.3}

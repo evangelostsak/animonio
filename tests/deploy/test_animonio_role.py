@@ -49,6 +49,7 @@ class AnimonioRoleTest(unittest.TestCase):
     before: dict[str, dict[str, str]]
     after: dict[str, dict[str, str]]
     pulled: dict[str, dict[str, str]]
+    companion: str
     character: Path
     sent: list[subprocess.CompletedProcess[str]]
     kept: dict[str, dict[str, str]]
@@ -116,7 +117,7 @@ class AnimonioRoleTest(unittest.TestCase):
         cls.pulled = cls.containers()
         cls.write_character()
         cls.sent = [
-            deployment.make("character-deploy", pulled, f"CHARACTER={cls.character.name}")
+            deployment.make("character-deploy", pulled, f"CHARACTER={cls.companion}")
             for _ in range(2)
         ]
         cls.kept = cls.containers()
@@ -128,12 +129,13 @@ class AnimonioRoleTest(unittest.TestCase):
     @classmethod
     def write_character(cls) -> None:
         store = ROOT / "characters"
-        cls.character = store / f"deploy-test-{uuid.uuid4().hex[:12]}"
+        cls.companion = f"companions/deploy-test-{uuid.uuid4().hex[:12]}"
+        cls.character = store / cls.companion
         cls.addClassCleanup(shutil.rmtree, cls.character, ignore_errors=True)
-        write_character(store, cls.character.name, definition(), EVERY_LAYER)
+        write_character(store, cls.companion, definition(), EVERY_LAYER)
         (cls.character / ".gitignore").write_text("*\n", encoding="utf-8")
         (cls.character / "photo.jpg").write_bytes(b"stays on the workstation")
-        freeze(load(store, cls.character.name))
+        freeze(load(store, cls.companion))
 
     @classmethod
     def worker(cls, *command: str) -> subprocess.CompletedProcess[str]:
@@ -237,7 +239,7 @@ class AnimonioRoleTest(unittest.TestCase):
         self.assertEqual(
             sorted(listing),
             sorted(
-                f"{path.relative_to(self.character.parent).as_posix()} 644 root root"
+                f"{self.companion}/{path.relative_to(self.character).as_posix()} 644 root root"
                 for path in frozen
             ),
         )
@@ -251,12 +253,10 @@ class AnimonioRoleTest(unittest.TestCase):
             {service: container["ID"] for service, container in self.kept.items()},
             {service: container["ID"] for service, container in self.pulled.items()},
         )
-        manifest = Path(self.character.name) / "v1" / "manifest.yml"
-        read = self.worker("cat", f"/usr/share/animonio/characters/{manifest.as_posix()}")
+        manifest = "v1/manifest.yml"
+        read = self.worker("cat", f"/usr/share/animonio/characters/{self.companion}/{manifest}")
         self.assertEqual(read.returncode, 0, read.stderr)
-        self.assertEqual(
-            read.stdout, (self.character.parent / manifest).read_text(encoding="utf-8")
-        )
+        self.assertEqual(read.stdout, (self.character / manifest).read_text(encoding="utf-8"))
 
     def test_the_engines_file_lets_rig_write_live2d_models_where_cubism_is_enabled(self) -> None:
         engines = yaml.safe_load(self.server.run("cat", f"{STACK}/config/engines.yml"))

@@ -1,0 +1,26 @@
+name: Dummy dog
+kind: 3d
+skeleton: four-legged
+input:
+  description: A wooden toy dog with ball joints, a block muzzle, and a simple face
+voice: {engine: speech, model: kokoro, voice: am_puck}
+expressions:
+  happy: {brows: happy, mouth: happy}
+  sad: {brows: sad, eyes: half, mouth: sad}
+  surprised: {brows: surprised, eyes: wide, mouth: surprised}
+  afraid: {brows: afraid, eyes: wide, mouth: afraid}
+  determined: {brows: determined, mouth: determined}
+  panting: {brows: happy, mouth: pant}
+sounds:
+  bark:
+    file: sounds/bark.wav
+    source: Synthesised by sounds/build.py
+    license: CC0-1.0
+  whine:
+    file: sounds/whine.wav
+    source: Synthesised by sounds/build.py
+    license: CC0-1.0
+  howl:
+    file: sounds/howl.wav
+    source: Synthesised by sounds/build.py
+    license: CC0-1.0

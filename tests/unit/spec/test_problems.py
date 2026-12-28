@@ -18,7 +18,9 @@ from animonio.spec.problems import (
 from tests.unit.pipeline.documents import minimal, with_line, with_scene
 
 ID_MESSAGE = "must be lowercase letters and digits joined by single hyphens, such as intro-2"
-REF_MESSAGE = "must name a frozen character version as <id>@v<N>, such as max@v2"
+REF_MESSAGE = (
+    "must name a frozen character version as <id>@v<N>, such as max@v2 or companions/rex@v1"
+)
 
 
 def problems(document: object) -> list[str]:
@@ -86,7 +88,7 @@ class LocationTest(unittest.TestCase):
                 ("scenes[0].elements[0].acts[1].look.x: Input should be less than or equal to 2"),
                 (
                     "scenes[0].elements[0].acts[2]: "
-                    "needs an action, go, face, look, expression, or hands"
+                    "needs an action, go, face, look, expression, hands, follow, or sound"
                 ),
             ],
         )
@@ -182,6 +184,25 @@ class DescribeTest(unittest.TestCase):
                     "such as layers/mouth/a.svg"
                 ),
             ],
+        )
+
+    def test_a_manifest_names_a_character_or_a_companion(self) -> None:
+        document = {
+            "version": 1,
+            "animonio": "0.1.0",
+            "input": {"recipe": "max"},
+            "provenance": {},
+            "files": {"character.yml": "0" * 64},
+        }
+        for character_id in ("max", "companions/rex"):
+            with self.subTest(character_id=character_id):
+                found = Manifest.model_validate(document | {"character": character_id})
+                self.assertEqual(found.character, character_id)
+        with self.assertRaises(ValidationError) as raised:
+            Manifest.model_validate(document | {"character": "pets/rex"})
+        self.assertEqual(
+            from_validation_error(raised.exception),
+            [Problem("character", "must be a character id, such as max or companions/rex")],
         )
 
     def test_the_engine_url_pattern_has_its_own_message(self) -> None:

@@ -1,0 +1,10 @@
+wag: 9
+glances:
+  every: 4
+  viewer: 0.3
+  others: 2
+  around: 2.5
+  ground: 1.5
+movements:
+  every: 8
+  kinds: {shift-weight: 3, ear-flick: 3, sniff-ground: 2, shake-off: 0.7, stretch: 0.5, yawn: 0.5}

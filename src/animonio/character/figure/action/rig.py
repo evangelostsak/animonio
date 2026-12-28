@@ -1,24 +1,22 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from animonio.character.figure.contract import SIDES
-
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from animonio.character.figure.contract import Turn
+    from animonio.character.figure.contract import Skeleton, Span, Turn
     from animonio.character.figure.glb import Point
 
     type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
 
 HIPS = "hips"
-SEAT = (HIPS, "leftUpperLeg", "rightUpperLeg")
 REACH = 0.998
+RIGHT = 90
 
 
 def rotation(x: float, y: float, z: float) -> Array:
@@ -36,10 +34,14 @@ def rotation(x: float, y: float, z: float) -> Array:
 
 
 def angles(turned: Array) -> tuple[float, float, float]:
-    x = math.asin(min(1.0, max(-1.0, -turned[1, 2])))
-    y = math.atan2(turned[0, 2], turned[2, 2])
-    z = math.atan2(turned[1, 0], turned[1, 1])
-    return math.degrees(x), math.degrees(y), math.degrees(z)
+    """Returns the degrees about x, y, and z that make a rotation, with x beyond a right angle where
+    y and z would otherwise be."""
+    x = math.degrees(math.asin(min(1.0, max(-1.0, -turned[1, 2]))))
+    y = math.degrees(math.atan2(turned[0, 2], turned[2, 2]))
+    z = math.degrees(math.atan2(turned[1, 0], turned[1, 1]))
+    if abs(y) > RIGHT and abs(z) > RIGHT:
+        x, y, z = (math.remainder(angle, 360) for angle in (180 - x, 180 + y, 180 + z))
+    return x, y, z
 
 
 def about(axis: Array) -> Array:
@@ -116,33 +118,47 @@ def sole(points: Sequence[tuple[float, float]]) -> Sole:
 @dataclass(frozen=True)
 class Leg:
     """Args:
-    hip: where the leg begins, from the hips.
-    thigh: from there to the knee.
-    shin: from the knee to the ankle.
+    hip: where the leg begins, from the bone that it hangs on.
+    thigh: from there to the knee, or to the elbow of a front leg.
+    shin: from the knee to the ankle, or to the hock of a hind leg.
+    hock: from the hock to the ankle; nothing for a leg without one.
     foot: the points around the foot, from the ankle.
     sole: the sole of the foot.
+    limits: how far the knee turns, in degrees from its rest.
+    elbow: whether it points backwards.
     """
 
     hip: Array
     thigh: Array
     shin: Array
+    hock: Array
     foot: Array
     sole: Sole
-
-    @property
-    def ankle(self) -> Array:
-        return self.hip + self.thigh + self.shin
+    limits: Span
+    elbow: bool
 
     @property
     def length(self) -> float:
-        return float(np.linalg.norm(self.thigh) + np.linalg.norm(self.shin))
+        return sum(float(np.linalg.norm(part)) for part in (self.thigh, self.shin, self.hock))
 
     @property
     def straight(self) -> float:
-        """How many degrees the knee turns from its rest until the leg is straight."""
+        """How many degrees the knee turns from its rest until the leg is as straight as it gets."""
         (_, up, ahead), (_, lower_up, lower_ahead) = self.thigh, self.shin
         across = ahead * lower_up - up * lower_ahead
-        return max(0.0, math.degrees(math.atan2(across, up * lower_up + ahead * lower_ahead)))
+        turned = math.degrees(math.atan2(across, up * lower_up + ahead * lower_ahead))
+        low, high = self.limits
+        return min(high, max(low, turned))
+
+    def leaning(self, degrees: float) -> Leg:
+        """Args:
+        degrees: how far the hock is turned against the thigh, from its rest.
+
+        Returns the leg without a hock whose ankle is at the same place, because a hock that keeps
+        its angle to the thigh lengthens the thigh.
+        """
+        hock = rotation(degrees, 0, 0) @ self.hock
+        return replace(self, thigh=self.thigh + hock, hock=np.zeros(3))
 
     def end(self, knee: float) -> Array:
         return np.asarray(self.thigh + rotation(knee, 0, 0) @ self.shin)
@@ -153,7 +169,7 @@ class Leg:
 
     def solve(self, target: Array, yaw: float) -> tuple[Turn, Turn]:
         """Args:
-        target: where the ankle has to be, from the hip in the frame of the hips.
+        target: where the ankle has to be, from the hip in the frame of the bone that it hangs on.
         yaw: how far the knee points aside, in degrees.
 
         Returns the turns of the upper and the lower leg.
@@ -163,8 +179,12 @@ class Leg:
         aside = ahead * lower_up - up * lower_ahead
         wanted = target @ target - self.thigh @ self.thigh - self.shin @ self.shin
         share = (wanted / 2 - across * lower_across) / math.hypot(along, aside)
-        bend = math.degrees(math.atan2(aside, along) + math.acos(min(1.0, max(-1.0, share))))
-        knee = max(0.0, bend)
+        straight, folded = math.atan2(aside, along), math.acos(min(1.0, max(-1.0, share)))
+        low, high = self.limits
+        if self.elbow:
+            knee = min(high, math.degrees(straight - folded))
+        else:
+            knee = max(low, math.degrees(straight + folded))
         x, y, z = self.end(knee)
         aim_x, aim_y, aim_z = rotation(0, -yaw, 0) @ target
         width = math.hypot(x, y)
@@ -202,31 +222,58 @@ def brought(foot: Foot, way: Array) -> Foot:
 @dataclass(frozen=True)
 class Rig:
     """Args:
-    hips: where the hips are at rest, in metres.
-    legs: the legs by their side.
+    skeleton: the skeleton of the character.
+    places: where every bone starts at rest, in metres.
+    legs: the legs by their name.
     seat: the surface around the seat, from the bone it follows most, by that bone.
     """
 
-    hips: Array
+    skeleton: Skeleton
+    places: dict[str, Array]
     legs: dict[str, Leg]
     seat: dict[str, Array]
+
+    @property
+    def hips(self) -> Array:
+        return self.places[HIPS]
 
     @property
     def leg_length(self) -> float:
         return sum(leg.length for leg in self.legs.values()) / len(self.legs)
 
+    def carried(self, bone: str, hips: Array, turns: Mapping[str, Turn]) -> tuple[Array, Array]:
+        """Args:
+        bone: a bone.
+        hips: where the hips are, in metres.
+        turns: the turns of the bone and of those that carry it.
+
+        Returns where the bone starts and how it is turned.
+        """
+        turned = rotation(*turns[bone][:3])
+        parent = self.skeleton.bones[bone].parent
+        if parent is None:
+            return hips, turned
+        place, above = self.carried(parent, hips, turns)
+        return place + above @ (self.places[bone] - self.places[parent]), above @ turned
+
+    def begins(self, side: str, hips: Array, turns: Mapping[str, Turn]) -> tuple[Array, Array]:
+        """Returns where a leg starts and how the bone that it hangs on is turned."""
+        above = str(self.skeleton.bones[self.skeleton.legs[side].upper].parent)
+        place, turned = self.carried(above, hips, turns)
+        return place + turned @ self.legs[side].hip, turned
+
+    def lean(self, side: str, turns: Mapping[str, Turn]) -> float:
+        """Returns how far the hock is turned against the upper bone, in degrees."""
+        limb = self.skeleton.legs[side]
+        return 0 if limb.hock is None else turns[limb.lower][0] + turns[limb.hock][0]
+
     def foot(self, side: str, hips: Array, turns: Mapping[str, Turn]) -> Foot:
         """Args:
-        side: the side of the foot.
+        side: the name of the leg.
         hips: where the hips are, in metres.
-        turns: the turns of the hips and of the leg.
+        turns: the turns of the leg and of the bones that carry it.
         """
-        leg = self.legs[side]
-        waist = rotation(*turns[HIPS][:3])
-        upper = waist @ rotation(*turns[f"{side}UpperLeg"][:3])
-        lower = upper @ rotation(*turns[f"{side}LowerLeg"][:3])
-        place = hips + waist @ leg.hip + upper @ leg.thigh + lower @ leg.shin
-        return Foot(place, lower @ rotation(*turns[f"{side}Foot"][:3]))
+        return Foot(*self.carried(self.skeleton.legs[side].foot, hips, turns))
 
     def landed(self, side: str, foot: Foot) -> Foot:
         """Returns the foot, lifted as far as a part of it would be below the ground."""
@@ -238,73 +285,77 @@ class Rig:
         self, side: str, hips: Array, foot: Foot, turns: Mapping[str, Turn]
     ) -> dict[str, Turn]:
         """Args:
-        side: the side of the leg.
+        side: the name of the leg.
         hips: where the hips are, in metres.
         foot: where the foot has to be.
-        turns: the turns of the hips and of the upper leg, whose yaw is kept.
+        turns: the turns of the leg and of the bones that carry it. The upper bone keeps its yaw,
+            and a hock its angle to the upper bone.
 
         Returns the turns of the leg that put the foot there.
         """
-        leg = self.legs[side]
-        waist = rotation(*turns[HIPS][:3])
-        target = waist.T @ (foot.place - hips) - leg.hip
-        upper, lower = leg.solve(target, turns[f"{side}UpperLeg"][1])
-        above = waist @ rotation(*upper[:3]) @ rotation(*lower[:3])
-        return {
-            f"{side}UpperLeg": upper,
-            f"{side}LowerLeg": lower,
-            f"{side}Foot": (*angles(above.T @ foot.turned), 0),
-        }
+        limb = self.skeleton.legs[side]
+        start, turned = self.begins(side, hips, turns)
+        lean = self.lean(side, turns)
+        target = turned.T @ (foot.place - start)
+        upper, lower = self.legs[side].leaning(lean).solve(target, turns[limb.upper][1])
+        found = {limb.upper: upper, limb.lower: lower}
+        above = turned @ rotation(*upper[:3]) @ rotation(*lower[:3])
+        if limb.hock is not None:
+            found[limb.hock] = (lean - lower[0], 0, 0, 0)
+            above = above @ rotation(lean - lower[0], 0, 0)
+        return found | {limb.foot: (*angles(above.T @ foot.turned), 0)}
 
-    def drop(self, side: str, hips: Array, foot: Foot, waist: Turn) -> float:
+    def drop(self, side: str, hips: Array, foot: Foot, turns: Mapping[str, Turn]) -> float:
         """Args:
-        side: the side of the leg.
+        side: the name of the leg.
         hips: where the hips are, in metres.
         foot: where the foot has to be.
-        waist: the turn of the hips.
+        turns: the turns of the leg and of the bones that carry it.
 
         Returns how far the hips have to sink until the leg reaches the foot, in metres.
         """
-        leg = self.legs[side]
-        x, y, z = hips + rotation(*waist[:3]) @ leg.hip - foot.place
-        below = math.sqrt(max(0.0, leg.longest**2 - x**2 - z**2))
+        start, _ = self.begins(side, hips, turns)
+        x, y, z = start - foot.place
+        longest = self.legs[side].leaning(self.lean(side, turns)).longest
+        below = math.sqrt(max(0.0, longest**2 - x**2 - z**2))
         return max(0.0, float(y) - below)
 
     def seat_height(self, turns: Mapping[str, Turn]) -> float:
         """Args:
-        turns: the turns of the hips and of the upper legs.
+        turns: the turns of the bones around the seat and of those that carry them.
 
         Returns how high the hips are above the ground that they sit on, in metres.
         """
-        waist = rotation(*turns[HIPS][:3])
         heights = []
         for bone, points in self.seat.items():
-            turned, start = waist, np.zeros(3)
-            if bone != HIPS:
-                turned = waist @ rotation(*turns[bone][:3])
-                start = waist @ self.legs[bone.removesuffix("UpperLeg")].hip
+            start, turned = self.carried(bone, np.zeros(3), turns)
             heights.append(float((points @ turned.T + start)[:, 1].min()))
         return -min(heights)
 
 
-def rig(bones: Mapping[str, Point], surface: Mapping[str, Array]) -> Rig:
+def rig(skeleton: Skeleton, bones: Mapping[str, Point], surface: Mapping[str, Array]) -> Rig:
     """Args:
+    skeleton: the skeleton of the character.
     bones: where every bone starts at rest, in metres.
     surface: the vertices that follow each bone most at rest, in metres. A foot without any stands
         on the ground below its ankle, and a seat without any is where its bone starts.
     """
     places = {name: np.array(place) for name, place in bones.items()}
     legs = {}
-    for side in SIDES:
-        hip, knee, ankle = (places[f"{side}{bone}"] for bone in ("UpperLeg", "LowerLeg", "Foot"))
+    for side, limb in skeleton.legs.items():
+        hip, knee, ankle = (places[bone] for bone in (limb.upper, limb.lower, limb.foot))
+        hock = ankle if limb.hock is None else places[limb.hock]
         below = np.array([[ankle[0], 0, ankle[2]]])
-        points = surface.get(f"{side}Foot", below) - ankle
+        points = surface.get(limb.foot, below) - ankle
         legs[side] = Leg(
-            hip=hip - places[HIPS],
+            hip=hip - places[str(skeleton.bones[limb.upper].parent)],
             thigh=knee - hip,
-            shin=ankle - knee,
+            shin=hock - knee,
+            hock=ankle - hock,
             foot=points,
             sole=sole([(float(ahead), float(up)) for _, up, ahead in points]),
+            limits=skeleton.bones[limb.lower].x,
+            elbow=limb.elbow,
         )
-    seat = {bone: surface.get(bone, places[bone][None]) - places[bone] for bone in SEAT}
-    return Rig(places[HIPS], legs, seat)
+    seat = {bone: surface.get(bone, places[bone][None]) - places[bone] for bone in skeleton.seat}
+    return Rig(skeleton, places, legs, seat)

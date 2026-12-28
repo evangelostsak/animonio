@@ -2,7 +2,18 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
-from animonio.spec.models import Id, Seconds, Strict
+from animonio.character.figure.contract import TWO_LEGGED, Kind
+from animonio.spec.models import Fraction, Id, Seconds, Strict
+
+Touching = Literal[
+    "leftFoot",
+    "rightFoot",
+    "leftFrontPaw",
+    "rightFrontPaw",
+    "leftHindPaw",
+    "rightHindPaw",
+    "hips",
+]
 
 
 class Angles(Strict):
@@ -34,12 +45,14 @@ class Pose(Strict):
         Field(description="Hand shape of the left and the right hand."),
     ] = {}
     turns: Annotated[dict[str, Angles], Field(description="Turn of each bone, by its name.")] = {}
+    face: Annotated[
+        dict[str, Fraction],
+        Field(description="How strongly each shape key shows without an expression."),
+    ] = {}
 
 
 class Contact(Strict):
-    bone: Annotated[
-        Literal["leftFoot", "rightFoot", "hips"], Field(description="What touches the ground.")
-    ]
+    bone: Annotated[Touching, Field(description="Foot, paw, or hips that touch the ground.")]
     starts: Annotated[Seconds, Field(description="Second in which it touches the ground.")]
     flat: Annotated[Seconds, Field(description="Second from which it rests on the ground.")]
     rises: Annotated[Seconds, Field(description="Second in which it begins to leave the ground.")]
@@ -56,6 +69,15 @@ class Contact(Strict):
 class Action(Strict):
     model_config = ConfigDict(title="Animonio action")
 
+    skeleton: Annotated[
+        Kind, Field(description="Skeleton that it moves, two-legged or four-legged.")
+    ] = TWO_LEGGED
+    over: Annotated[
+        bool,
+        Field(
+            description="Whether tail and ears play it on top of whatever else the character does."
+        ),
+    ] = False
     loop: Annotated[
         bool, Field(description="Whether it starts again instead of holding its last pose.")
     ]

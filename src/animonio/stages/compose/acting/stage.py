@@ -7,13 +7,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from animonio.character.figure.action.play import smooth
-from animonio.character.figure.contract import RELAXED
+from animonio.character.figure.contract import FOUR_LEGGED, RELAXED
 from animonio.character.figure.definition import bent
 from animonio.character.figure.files import read_model
 from animonio.stages.compose.acting.camera import check, path
 from animonio.stages.compose.acting.direct import Sights
-from animonio.stages.compose.acting.face import Mood, blended, faces
+from animonio.stages.compose.acting.face import Mood, acted, blended, faces
 from animonio.stages.compose.acting.gaze import carried, gaze
+from animonio.stages.compose.acting.lively.calls import calls, opened, voiced
+from animonio.stages.compose.acting.lively.follow import footprint
 from animonio.stages.compose.acting.lively.life import surprised
 from animonio.stages.compose.acting.space import VIEW
 from animonio.stages.compose.figure import published
@@ -49,6 +51,8 @@ class Played:
     heads: its head in each of them.
     height: how high it is at rest with everything that it wears, in metres.
     hair: how far that reaches above the place where its head begins, in metres.
+    ends: how far before its place the last and the first part of a body on four legs are, in
+        metres; None on two legs.
     """
 
     role: Role
@@ -57,6 +61,7 @@ class Played:
     heads: tuple[Head, ...]
     height: float
     hair: float
+    ends: tuple[float, float] | None = None
 
     def head(self, time: float) -> Point:
         """Returns where its head is, or where it is first or last when it is not on screen."""
@@ -76,9 +81,14 @@ def play(scenery: Scenery, number: int) -> Played:
     performer = scenery.performer(number)
     start, end = role.window
     shown = tuple(performer.at(frame / role.fps) for frame in range(end - start))
-    heads = tuple(carried(bones, one) for one in shown)
+    heads = tuple(carried(role.figure.skeleton, bones, one) for one in shown)
     height = max(model.boxes[group].high[1] for group in role.figure.wardrobe.worn(role.outfit))
-    return Played(role, performer.plan.aims, shown, heads, height, height - bones["head"][1])
+    hair = height - bones["head"][1]
+    if role.figure.skeleton.kind != FOUR_LEGGED:
+        return Played(role, performer.plan.aims, shown, heads, height, hair)
+    covers = footprint(role)
+    ends = float(covers.middles[0]), float(covers.middles[-1])
+    return Played(role, performer.plan.aims, shown, heads, height, hair, ends)
 
 
 def rounded(values: Iterable[float], places: int) -> list[float]:
@@ -147,15 +157,25 @@ def member(
         if one.act.expression is not None
     ]
     bearing, reactions = scenery.bearings[number], scenery.reactions(number)
+    performer, made = scenery.performer(number), calls(role)
     times = [index / role.fps for index in range(len(played.shown))]
-    felt = [blended(moods, surprised(bearing.face(time), reactions, time), time) for time in times]
+    felt = [
+        blended(
+            moods,
+            surprised(acted(bearing.face(time), performer.face(time)), reactions, time),
+            time,
+        )
+        for time in times
+    ]
     shapes = faces(felt, role.lines, role.timing, start, role.fps)
     turns: dict[str, list[tuple[int, list[float]]]] = {}
     for index, shown in enumerate(played.shown):
         time = times[index]
         look = gaze(played.heads[index], shown, played.aims, glances, time)
-        shapes[index] |= look.eyes
-        for bone, turn in held(role, shown.posed.turns | look.turns, time).items():
+        part = opened(made, start + index, role.fps)
+        posed = held(role, shown.posed.turns | look.turns, time)
+        posed, shapes[index] = voiced(role, posed, shapes[index] | look.eyes, part)
+        for bone, turn in posed.items():
             turns.setdefault(bone, []).append((start + index, rounded(turn, DEGREE_PLACES)))
     names = sorted({name for weights in shapes for name in weights})
     return {
