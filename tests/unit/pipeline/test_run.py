@@ -1,3 +1,4 @@
+import hashlib
 import json
 import unittest
 from dataclasses import replace
@@ -156,6 +157,7 @@ class FirstRenderTest(PipelineTest):
                     },
                     "lip_sync": "pocketSphinx",
                 },
+                "own_files": {},
                 "acting": {"intro": [], "outro": []},
                 "verification": {"measured": MEASURED, "warnings": [], "failures": []},
                 "failure": None,
@@ -205,6 +207,7 @@ class FirstRenderTest(PipelineTest):
             studio.project,
             valid.engines,
             studio.stores,
+            valid.own_files,
             studio.work,
             studio.tools(),
             FFMPEG_VERSION,
@@ -296,6 +299,42 @@ class CacheTest(PipelineTest):
                 ran = [name for name, status in studio.statuses().items() if status == "ran"]
                 self.assertEqual(ran, ["validate", *heard, "mix", "mux", "verify"])
         self.assertEqual(len(studio.renderer.calls), 1)
+
+    def test_a_change_of_an_own_file_reruns_what_it_shapes_and_the_report_names_it(self) -> None:
+        studio = self.studio
+        space = studio.write_moves()
+        self.assertTrue(self.render())
+        named = {
+            name: hashlib.sha256((space / name).read_bytes()).hexdigest()
+            for name in (
+                "actions/two-legged/shrug.yml",
+                "situations/two-legged/proud.yml",
+                "movements/two-legged/nod.yml",
+            )
+        }
+        self.assertEqual(studio.report()["own_files"], named)
+        for name, before, after, rerun in (
+            ("actions/two-legged/spare.yml", "seconds: 2.2", "seconds: 2.2 ", []),
+            (
+                "actions/two-legged/shrug.yml",
+                "head: {x: 4}",
+                "head: {x: 9}",
+                ["compose", "render", "mux", "verify"],
+            ),
+        ):
+            with self.subTest(name=name):
+                path = space / name
+                text = path.read_text(encoding="utf-8")
+                self.assertIn(before, text)
+                path.write_text(text.replace(before, after), encoding="utf-8")
+                studio.open_workspace(space)
+                self.assertTrue(self.render())
+                ran = [stage for stage, status in studio.statuses().items() if status == "ran"]
+                self.assertEqual(ran, ["validate", *rerun])
+        changed = hashlib.sha256((space / "actions/two-legged/shrug.yml").read_bytes()).hexdigest()
+        self.assertEqual(
+            studio.report()["own_files"], named | {"actions/two-legged/shrug.yml": changed}
+        )
 
     def test_from_forces_that_stage_and_every_later_one(self) -> None:
         studio = self.studio
@@ -454,6 +493,7 @@ class FailureTest(PipelineTest):
             },
         )
         self.assertEqual((report["models"], report["versions"]["ffmpeg"]), (None, None))
+        self.assertIsNone(report["own_files"])
         self.assertEqual(
             [stage["status"] for stage in report["stages"]], ["failed", *(["not run"] * 9)]
         )
