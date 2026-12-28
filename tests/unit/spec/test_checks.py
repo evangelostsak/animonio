@@ -53,6 +53,16 @@ class ReferencesTest(unittest.TestCase):
             ["characters.max.voice: unknown voice 'host', expected one of: narrator"],
         )
 
+    def test_a_character_without_a_voice_speaks_no_line(self) -> None:
+        document = with_scene(lines=[{"id": "l01", "speaker": "rex", "text": "Hi."}])
+        document["characters"] = {"rex": {"ref": "companions/rex@v1"}}
+        self.assertEqual(
+            messages(references(project(document))),
+            ["scenes[0].lines[0].speaker: character 'rex' has no voice"],
+        )
+        document["scenes"][0]["lines"] = [{"id": "l01", "voice": "narrator", "text": "Hi."}]
+        self.assertEqual(references(project(document)), [])
+
     def test_the_music_asset_must_be_declared(self) -> None:
         document = minimal()
         document["music"] = {"asset": "bed"}
