@@ -1,12 +1,15 @@
 import itertools
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
+from unittest import mock
 
 import numpy as np
 
+from animonio.character.figure.action import plan
 from animonio.character.figure.action.files import load_action
-from animonio.character.figure.action.motion import Motion, Touch, motion
+from animonio.character.figure.action.motion import Motion, Touch, motion, track
 from animonio.character.figure.action.plan import (
     Order,
     Planner,
@@ -15,16 +18,26 @@ from animonio.character.figure.action.plan import (
     direction,
     foothold,
 )
-from animonio.character.figure.action.play import Cue, Move, Performer, Plan, Step
-from animonio.character.figure.contract import BONES, SIDES
-from tests.unit.character.figure.action.bodies import HANDS, Array, Build, build, turning
+from animonio.character.figure.action.play import Cue, Move, Performer, Plan, Ride, Step
+from animonio.character.figure.action.travel import Route, Trip, trip
+from animonio.character.figure.contract import BONES, FOUR_LEGGED, SIDES, SKELETONS, TWO_LEGGED
+from tests.unit.character.figure.action.bodies import (
+    HANDS,
+    Array,
+    Build,
+    build,
+    dog,
+    given,
+    turning,
+)
 from tests.unit.character.figure.action.test_motion import contact, played
 from tests.unit.character.figure.action.test_rig import CloseTest
 
 RIG = build().rig
 LENGTH = RIG.leg_length
-ANKLES = {side: RIG.hips + RIG.legs[side].ankle for side in SIDES}
+ANKLES = {side: RIG.places[f"{side}Foot"] for side in SIDES}
 NEVER, ALWAYS = -math.inf, math.inf
+PAWS = SKELETONS[FOUR_LEGGED].feet
 
 
 def legs(at: float, left: float, right: float, **hips: float) -> dict[str, Any]:
@@ -86,7 +99,7 @@ MOTIONS = {
     ),
 }
 LIBRARY = {
-    name: motion(load_action(name), HANDS)
+    name: motion(load_action(name, TWO_LEGGED), HANDS)
     for name in ("idle", "walk", "run", "wave", "sit", "jump", "celebrate")
 }
 
@@ -130,6 +143,10 @@ def begun(name: str = "idle", **fields: Any) -> Planner:
     return made
 
 
+def straight(moves: Sequence[Move | Ride]) -> list[Move]:
+    return [move for move in moves if isinstance(move, Move)]
+
+
 class PlanTest(CloseTest):
     def assert_cues(self, found: Sequence[Cue], *expected: tuple[str, float, float, float]) -> None:
         names = [
@@ -169,8 +186,8 @@ class PlaceTest(PlanTest):
                 self.assertAlmostEqual(direction((1, 2), end), degrees)
 
     def test_a_foot_points_as_far_aside_as_its_leg(self) -> None:
-        self.assertEqual(aside(MOTIONS["idle"], "left", 1), 14)
-        self.assertEqual(aside(MOTIONS["idle"], "right", 0), -6)
+        self.assertEqual(aside(RIG, MOTIONS["idle"], "left", 1), 14)
+        self.assertEqual(aside(RIG, MOTIONS["idle"], "right", 0), -6)
 
     def test_a_foot_stands_where_the_character_and_the_action_put_it(self) -> None:
         x, _, z = ANKLES["left"]
@@ -252,10 +269,10 @@ class StartTest(PlanTest):
             self.assertEqual(steps[0].arc, 0)
 
     def test_what_is_asked_at_the_start_is_already_done(self) -> None:
-        for name, since in (("wave", 0), ("sit", 1), ("idle", 0.5)):
+        for name, starts, since in (("wave", 0, 0), ("sit", -1, 0), ("idle", 0, 0.5)):
             with self.subTest(name):
                 plan = planned(order(0, face=-40), order(0, name), until=0.9)
-                self.assert_cues(plan.cues, (name, 0, since, 0))
+                self.assert_cues(plan.cues, (name, starts, since, 0))
                 self.assertEqual((plan.headings.at(0), plan.headings.moves), ((-40,), ()))
 
     def test_a_character_that_walks_first_already_faces_its_way(self) -> None:
@@ -352,7 +369,7 @@ class RestTest(PlanTest):
     def test_a_character_gets_up_before_it_moves_its_feet(self) -> None:
         made = begun("sit")
         self.assertAlmostEqual(made.upright(3), 3 + 0.9 * 0.45)
-        self.assert_cues(made.cues, ("sit", 0, 1, 0), ("idle", 3, 0.5, 0.35 + 0.9 * 0.45))
+        self.assert_cues(made.cues, ("sit", -1, 0, 0), ("idle", 3, 0.5, 0.35 + 0.9 * 0.45))
         self.assertEqual(made.upright(4), 4)
 
 
@@ -361,7 +378,7 @@ class TurnTest(PlanTest):
         made = begun(place=(1, 2))
         self.assertAlmostEqual(made.turn(3, 90), 3.68)
         self.assertEqual((made.heading, made.place), (90, (1, 2)))
-        (move,) = made.headings
+        (move,) = straight(made.headings)
         self.assertEqual((move.starts, move.ramp, move.begins, move.ends), (3, 0.2, (0,), (90,)))
         self.assertAlmostEqual(move.lasts, 0.68)
         left, right = made.steps["left"], made.steps["right"]
@@ -404,11 +421,11 @@ class WalkTest(PlanTest):
             ("walk", 3, 1, 0.35),
             ("idle", 5.5, 0.5, made.cues[2].blend),
         )
-        (move,) = made.places
+        (move,) = straight(made.places)
         self.assertEqual((move.starts, move.ramp), (3, 0.5))
         self.assertAlmostEqual(move.lasts, 2.5625)
         self.assertEqual((move.begins, move.ends), ((1, 2), (1, 2 + way)))
-        (turn,) = made.headings
+        (turn,) = straight(made.headings)
         self.assertEqual((turn.starts, turn.ramp), (3, 0.5))
         self.assertAlmostEqual(turn.lasts, 1.0625)
         left, right = made.steps["left"], made.steps["right"]
@@ -447,18 +464,18 @@ class WalkTest(PlanTest):
         made.walk(3, (1, 0), 10, MOTIONS["walk"])
         self.assertEqual(made.cues[1].since, 0.5)
         self.assertEqual((made.steps["left"][0].rises, made.steps["right"][0].rises), (3, 3.5))
-        (turn,) = made.headings
+        (turn,) = straight(made.headings)
         self.assertEqual((turn.begins, turn.ends), ((0,), (10,)))
         (first,) = turn.at(3.8125)
         self.assertLess(first, 10)
         step = made.steps["left"][1]
-        self.assertAlmostEqual(step.yaw, first + aside(MOTIONS["walk"], "left", 0.3125))
+        self.assertAlmostEqual(step.yaw, first + aside(RIG, MOTIONS["walk"], "left", 0.3125))
 
     def go(self, now: float) -> tuple[Planner, Move]:
         """Returns a walk to the right by a character that faces another way before."""
         made = begun(face=lambda _: now)
         made.go(1, (1, 0), MOTIONS["walk"])
-        return made, made.places[0]
+        return made, straight(made.places)[0]
 
     def test_a_character_looks_where_it_goes_and_turns_there_first(self) -> None:
         for now, aims, starts, turns in (
@@ -526,7 +543,7 @@ class OrderTest(PlanTest):
         plan = planned(order(0, "sit"), order(1, face=40))
         self.assert_cues(
             plan.cues,
-            ("sit", 0, 1, 0),
+            ("sit", -1, 0, 0),
             ("idle", 1, 0.5, 0.755),
             ("sit", 1.405 + 0.15 + 0.44, 0, plan.cues[2].blend),
         )
@@ -601,7 +618,7 @@ class OrderTest(PlanTest):
 
     def test_a_character_waits_for_its_walk_before_it_goes_on(self) -> None:
         plan = planned(order(1, "walk", (0, 1)), order(1.5, "walk", (0, 2)))
-        first, second = plan.places.moves
+        first, second = straight(plan.places.moves)
         self.assertGreaterEqual(second.starts, first.starts + first.lasts)
         self.assertEqual((first.ends, second.begins, second.ends), ((0, 1), (0, 1), (0, 2)))
 
@@ -623,6 +640,433 @@ class OrderTest(PlanTest):
         self.assertIs(plan.cues[3].motion, MOTIONS["wave"])
 
 
+def paws(*times: float, bones: Sequence[str] = PAWS, **place: float) -> list[dict[str, Any]]:
+    return [contact(bone, *times, **place) for bone in bones]
+
+
+ANIMAL = dog().rig
+LEG = ANIMAL.leg_length
+STAND = played(skeleton="four-legged", loop=True, contacts=paws(0, 0, 2, 2))
+AMBLE = played(
+    skeleton="four-legged",
+    loop=True,
+    mirrored=True,
+    seconds=0.5,
+    speed=1,
+    contacts=[
+        contact("leftFrontPaw", 0, 0.125, 0.5, 0.625),
+        contact("rightHindPaw", 0, 0.125, 0.5, 0.625, ahead=0.1),
+    ],
+)
+DASH = played(
+    skeleton="four-legged",
+    loop=True,
+    mirrored=True,
+    seconds=0.25,
+    speed=4,
+    contacts=paws(0, 0.05, 0.125, 0.2, bones=("leftFrontPaw", "rightHindPaw")),
+)
+LIE = played(
+    skeleton="four-legged",
+    stays=True,
+    seconds=1,
+    contacts=[
+        *paws(0, 0, 1, 1, bones=PAWS[:2]),
+        *paws(0, 0, 0.2, 0.4, bones=PAWS[2:]),
+        *paws(0.6, 0.8, 1, 1, bones=PAWS[2:], ahead=0.5),
+    ],
+)
+BEG = played(
+    skeleton="four-legged",
+    stays=True,
+    seconds=1,
+    contacts=[*paws(0, 0, 0.5, 0.6, bones=PAWS[:1]), *paws(0, 0, 1, 1, bones=PAWS[2:])],
+)
+
+
+class AnimalTest(PlanTest):
+    def animal(self, motion: Motion = STAND, heading: float = 0) -> Planner:
+        made = Planner(ANIMAL, STAND, 0, (0, 0), lambda _: heading)
+        made.begin([Order(0, motion, None, None)])
+        return made
+
+    def assert_actions(self, made: Planner, *expected: tuple[Motion, float, float]) -> None:
+        self.assertEqual([id(cue.motion) for cue in made.cues], [id(one) for one, *_ in expected])
+        self.assert_close(
+            [(cue.starts, cue.since) for cue in made.cues], [times for _, *times in expected]
+        )
+
+    def assert_paw(self, step: Step, side: str, ahead: float) -> None:
+        """Args:
+        step: where a paw rests after its character went straight towards the viewer.
+        side: the name of its leg.
+        ahead: how far it is before its place at rest, in leg lengths.
+        """
+        x, _, z = ANIMAL.places[f"{side}Paw"]
+        self.assert_close((step.x, step.z / LEG, step.yaw), (x, z / LEG + ahead, 0))
+
+    def test_an_animal_turns_with_two_paws_at_a_time(self) -> None:
+        made = self.animal()
+        self.assertAlmostEqual(made.turn(3, 90), 3.92)
+        first = ((NEVER, NEVER, 3, 3), (3.2, 3.2, 3.48, 3.48), (3.68, 3.68, ALWAYS, ALWAYS))
+        second = (
+            (NEVER, NEVER, 3.24, 3.24),
+            (3.44, 3.44, 3.72, 3.72),
+            (3.92, 3.92, ALWAYS, ALWAYS),
+        )
+        for side, times in (
+            ("leftFront", first),
+            ("rightHind", first),
+            ("rightFront", second),
+            ("leftHind", second),
+        ):
+            with self.subTest(side):
+                self.assert_times(made.steps[side], *times)
+        other = self.animal()
+        other.turn(3, -90)
+        self.assertEqual([other.steps[side][0].ends for side in other.steps], [3.24, 3, 3, 3.24])
+
+    def test_paws_that_rest_elsewhere_come_back_under_the_body(self) -> None:
+        made = self.animal()
+        made.start(LIE, 2)
+        self.assertEqual(made.rest(5), 5)
+        self.assert_paw(made.steps["leftHind"][-1], "leftHind", 0.5)
+        blend = made.start(STAND, 5)
+        self.assertEqual((blend, made.turned), (0.35, 5.15 + 0.24 + 0.2))
+        for side, count in (("leftFront", 1), ("rightFront", 1), ("leftHind", 3), ("rightHind", 3)):
+            self.assertEqual(len(made.steps[side]), count)
+        right, left = made.steps["rightHind"], made.steps["leftHind"]
+        self.assert_times(right[1:], (2.6, 2.8, 5.15, 5.15), (5.35, 5.35, ALWAYS, ALWAYS))
+        self.assert_times(left[1:], (2.6, 2.8, 5.39, 5.39), (5.59, 5.59, ALWAYS, ALWAYS))
+        self.assert_paw(right[2], "rightHind", 0)
+        self.assertAlmostEqual(right[2].arc, 0.1 * LEG)
+
+    def test_paws_that_hardly_moved_stay_where_they_are(self) -> None:
+        for ahead, steps in ((0.049, 2), (0.051, 3)):
+            with self.subTest(ahead=ahead):
+                near = {
+                    bone: tuple(replace(touch, ahead=touch.ahead and ahead) for touch in touches)
+                    for bone, touches in LIE.touches.items()
+                }
+                made = self.animal()
+                made.start(replace(LIE, touches=near), 2)
+                made.rest(5)
+                made.start(STAND, 5)
+                self.assertEqual(len(made.steps["leftHind"]), steps)
+                self.assertEqual(made.turned > 0, steps == 3)
+
+    def test_the_paws_wait_until_a_deep_rest_has_risen(self) -> None:
+        deep = replace(LIE, shifts={"up": track([(0, -1)], 1, loop=False)})
+        made = self.animal()
+        made.start(deep, 2)
+        made.rest(5)
+        self.assertAlmostEqual(made.start(STAND, 5), 1.25)
+        self.assertAlmostEqual(made.steps["rightHind"][1].rises, 5.5)
+        self.assertAlmostEqual(self.gets_up(deep), 5 + 0.5 + 0.24 + 0.2)
+
+    def gets_up(self, motion: Motion) -> float:
+        made = self.animal()
+        made.start(motion, 2)
+        made.rest(5)
+        return made.upright(5)
+
+    def test_an_animal_can_move_its_paws_once_they_are_all_back(self) -> None:
+        self.assertAlmostEqual(self.gets_up(LIE), 5.59)
+
+    def test_a_raised_paw_comes_down_and_one_that_never_touched_as_well(self) -> None:
+        made = self.animal()
+        made.start(BEG, 2)
+        self.assertEqual(made.rest(5), 5.5)
+        self.assert_times(
+            made.steps["leftFront"], (NEVER, NEVER, 2.5, 2.6), (5.5, 5.5, ALWAYS, ALWAYS)
+        )
+        self.assert_times(
+            made.steps["rightFront"], (NEVER, NEVER, 2, 2), (5.5, 5.5, ALWAYS, ALWAYS)
+        )
+        self.assert_times(made.steps["leftHind"], (NEVER, NEVER, ALWAYS, ALWAYS))
+
+    def test_a_walk_starts_with_the_paws_that_have_the_shortest_way(self) -> None:
+        made = self.animal()
+        made.go(1, (0, 3 * LEG), AMBLE)
+        self.assert_actions(made, (STAND, 0, 0), (AMBLE, 1, 0.375), (STAND, 4.625, 0))
+        left = (
+            (NEVER, NEVER, 1.125, 1.25),
+            (1.625, 1.75, 2.125, 2.25),
+            (2.625, 2.75, 3.125, 3.25),
+            (3.625, 3.75, 4.125, 4.25),
+            (4.625, 4.75, ALWAYS, ALWAYS),
+        )
+        right = (
+            (NEVER, NEVER, 1, 1),
+            (1.125, 1.25, 1.625, 1.75),
+            (2.125, 2.25, 2.625, 2.75),
+            (3.125, 3.25, 3.625, 3.75),
+            (4.125, 4.25, ALWAYS, ALWAYS),
+        )
+        (ride,) = made.places
+        for side, times in (
+            ("leftFront", left),
+            ("rightHind", left),
+            ("rightFront", right),
+            ("leftHind", right),
+        ):
+            with self.subTest(side):
+                steps = made.steps[side]
+                self.assert_times(steps, *times)
+                for step in steps[1:-1]:
+                    _, z = ride.at((step.flat + step.rises) / 2)
+                    self.assert_paw(step, side, z / LEG + (0.1 if "Hind" in side else 0))
+                self.assert_paw(steps[-1], side, 3)
+        self.assert_close((*made.place, made.heading, made.arrived), (0, 3 * LEG, 0, 4.75))
+
+    def test_the_paws_go_over_from_one_gait_into_the_next(self) -> None:
+        made = self.animal()
+        made.go(1, (0, 8 * LEG), DASH, Route(((0, 8 * LEG),), (AMBLE, DASH)))
+        self.assertEqual(
+            [id(cue.motion) for cue in made.cues],
+            [id(one) for one in (STAND, AMBLE, DASH, AMBLE, STAND)],
+        )
+        for side, steps in made.steps.items():
+            with self.subTest(side):
+                self.assert_paw(steps[-1], side, 8)
+                times = [
+                    time
+                    for step in steps
+                    for time in (step.starts, step.flat, step.rises, step.ends)
+                ]
+                self.assertEqual(times, sorted(times))
+                for before, after in itertools.pairwise(steps):
+                    self.assertGreaterEqual(after.starts - before.ends, 0.12 - 1e-9)
+
+    def test_a_paw_that_has_just_left_comes_down_later_or_not_at_all(self) -> None:
+        way = given(trip(Route(((0, 8 * LEG),), (AMBLE,)), (0, 0), 1, 0, LEG))
+        for name, times, until, expected in (
+            ("a tap", (0.3, 0.3, 0.41, 0.42), 1.9, ((1.7, 1.7, 1.95, 1.95),)),
+            (
+                "a short rest",
+                (0.3, 0.3, 0.6, 0.6),
+                1.9,
+                ((1.37, 1.41, 1.6, 1.6), (1.7, 1.7, 1.95, 1.95)),
+            ),
+            ("a later start", (0.3, 0.4, 0.55, 0.55), 1.6, ((1.37, 1.4, 1.55, 1.55),)),
+            ("no time left", (0.3, 0.3, 0.6, 0.6), 1.37, ()),
+        ):
+            with self.subTest(name):
+                gait = played(
+                    skeleton="four-legged",
+                    loop=True,
+                    seconds=1,
+                    speed=1,
+                    contacts=[
+                        *paws(0, 0, 0.25, 0.25),
+                        *paws(*times),
+                        *paws(0.7, 0.7, 0.95, 0.95),
+                    ],
+                )
+                made = self.animal()
+                with mock.patch.object(plan, "entry", return_value=0):
+                    made.tread(gait, 1, until, way)
+                for steps in made.steps.values():
+                    self.assert_times(steps, (NEVER, NEVER, 1.25, 1.25), *expected)
+
+    def tread(
+        self, *touches: tuple[float, ...], at: float = 1, since: float = 0, **fields: Any
+    ) -> Planner:
+        """Args:
+        touches: when all paws are on the ground in a gait of a second.
+        at: when an animal that stands goes over into it, in seconds.
+        since: how far into the gait it starts, in seconds.
+        fields: anything else of the gait.
+        """
+        contacts = [one for times in touches for one in paws(*times)]
+        gait = played(
+            skeleton="four-legged", loop=True, seconds=1, speed=1, contacts=contacts, **fields
+        )
+        made = self.animal()
+        way = given(trip(Route(((0, 8 * LEG),), (AMBLE,)), (0, 0), at, 0, LEG))
+        with mock.patch.object(plan, "entry", return_value=since):
+            made.tread(gait, at, at + 0.9, way)
+        return made
+
+    def test_a_paw_that_comes_down_just_in_time_does_so_as_the_gait_has_it(self) -> None:
+        with mock.patch.multiple(plan, AIRBORNE=0.125, LANDS=0.0625):
+            for name, touches, left, later in (
+                (
+                    "in the air",
+                    ((0.125, 0.125, 0.5, 0.5),),
+                    (1, 1),
+                    ((1.125, 1.125, 1.5, 1.5),),
+                ),
+                (
+                    "down at once",
+                    ((0, 0, 0.25, 0.25), (0.3, 0.375, 0.5, 0.5)),
+                    (1.25, 1.25),
+                    ((1.375, 1.375, 1.5, 1.5),),
+                ),
+                (
+                    "too short",
+                    ((0, 0, 0.25, 0.25), (0.3125, 0.3125, 0.4375, 0.4375)),
+                    (1.25, 1.25),
+                    (),
+                ),
+            ):
+                with self.subTest(name):
+                    steps = self.tread(*touches).steps["leftFront"]
+                    self.assert_times(steps, (NEVER, NEVER, *left), *later)
+
+    def test_a_paw_points_where_the_gait_has_it_halfway(self) -> None:
+        poses = [
+            {"at": at, "turns": {"leftFrontUpper": {"y": y}}}
+            for at, y in ((0, 0), (0.25, 10), (0.5, 0), (0.75, -10))
+        ]
+        made = self.tread((0, 0, 0.5, 0.5), at=1.25, since=0.625, poses=poses)
+        (_, step) = made.steps["leftFront"]
+        self.assert_close((step.flat, step.yaw), (1.625, 10))
+
+    def test_a_gait_starts_from_the_paws_that_are_on_the_ground(self) -> None:
+        made = self.animal()
+        for side, ends in (("leftFront", 1), ("rightFront", 0.95), ("leftHind", 1.05)):
+            made.lift(side, 0.9, ends)
+        way = given(trip(Route(((0, 8 * LEG),), (AMBLE,)), (0, 0), 1, 0, LEG))
+        with mock.patch.object(plan, "entry", return_value=0) as asked:
+            made.tread(AMBLE, 1, 2, way)
+        ((_, feet, _), _) = asked.call_args
+        self.assertEqual([feet[paw] for paw in PAWS[:2]], [None, None])
+        self.assert_close([feet[paw] for paw in PAWS[2:]], (0, 0))
+        self.assert_times(made.steps["leftFront"][:1], (NEVER, NEVER, 0.9, 1))
+
+    def test_a_paw_is_ahead_of_its_place_along_the_way(self) -> None:
+        for size in (0.5, 1.5):
+            with self.subTest(size=size):
+                small = dog(size).rig
+                made = Planner(small, STAND, 0, (0, 0), lambda _: 30)
+                made.begin([])
+                place = Ride(np.zeros(1), np.array([[0.3, 0.2]]))
+                turned = Ride(np.zeros(1), np.array([[30.0]]))
+                found = Trip(place, turned, np.zeros(1), ((0, AMBLE),), 0)
+                gone = 0.3 * math.sin(math.radians(30)) + 0.2 * math.cos(math.radians(30))
+                for side in made.steps:
+                    self.assertAlmostEqual(made.ahead(side, 0, found), -gone / small.leg_length)
+
+    def test_a_paw_leaves_before_it_trails_too_far(self) -> None:
+        made, way = self.animal(), mock.Mock()
+        for ahead, leaves in ((-0.45, 1.2), (-0.449, 2)):
+            with self.subTest(ahead=ahead):
+
+                def far(_: object, time: float, __: object, ahead: float = ahead) -> float:
+                    return ahead if time > 1.19 else 0
+
+                with mock.patch.object(made, "ahead", far):
+                    self.assertAlmostEqual(made.trails("leftFront", 1, 2, way), leaves)
+
+    def test_the_first_paws_that_come_down_near_the_goal_stay(self) -> None:
+        near = self.animal()
+        near.go(1, (0, 0.04), AMBLE)
+        self.assertEqual([len(steps) for steps in near.steps.values()], [2] * 4)
+        self.assert_close((*near.place, near.arrived), (0, 0.04, 1.75))
+        way = given(trip(Route(((0, 3 * LEG),), (AMBLE,)), (0, 0), 1, 0, LEG))
+        made = self.animal()
+        with mock.patch.object(plan, "trip", return_value=replace(way, closes=1.9375)):
+            made.go(1, (0, 3 * LEG), AMBLE)
+        self.assert_times(made.steps["leftFront"][-1:], (1.625, 1.75, ALWAYS, ALWAYS))
+        self.assertEqual(made.arrived, 2.25)
+
+    def test_paws_in_their_places_are_not_brought_back(self) -> None:
+        made = self.animal()
+        with mock.patch.object(plan, "STRAYS", 0):
+            made.gather(5)
+        self.assertEqual([len(steps) for steps in made.steps.values()], [1] * 4)
+
+    def test_the_paws_of_one_rest_stay_for_the_next(self) -> None:
+        made = self.animal()
+        made.start(LIE, 2)
+        made.rest(5)
+        before = {side: [*steps] for side, steps in made.steps.items()}
+        made.start(BEG, 5)
+        self.assertEqual((made.steps, made.turned), (before, 0))
+
+    def test_an_action_that_starts_in_its_middle_comes_to_rest_sooner(self) -> None:
+        hops = played(
+            skeleton="four-legged", loop=True, seconds=1, contacts=paws(0, 0.125, 0.5, 0.625)
+        )
+        made = Planner(ANIMAL, hops, 0.25, (0, 0), ahead)
+        made.begin([])
+        self.assertEqual(made.rest(1.5), 1.875)
+        self.assert_times(
+            made.steps["leftFront"],
+            (NEVER, NEVER, 0.25, 0.375),
+            (0.75, 0.875, 1.25, 1.375),
+            (1.75, 1.875, ALWAYS, ALWAYS),
+        )
+
+    def test_an_animal_stops_in_time_for_what_it_does_next(self) -> None:
+        for until, arrives in ((5, 4.75), (1.2, 1)):
+            with self.subTest(until=until):
+                made = self.animal()
+                made.go(1, (0, 8 * LEG), AMBLE, Route(((0, 8 * LEG),), (AMBLE,), until=until))
+                self.assertAlmostEqual(made.arrived, arrives)
+                self.assertEqual(made.turned, made.arrived)
+                self.assertLess(made.place[1], 8 * LEG)
+                self.assertEqual(made.place[1] > 0, until == 5)
+
+    def test_an_animal_turns_to_the_first_part_of_its_way(self) -> None:
+        made = self.animal()
+        way = ((1.0, 0.0), (1.0, 1.0))
+        made.go(1, way[-1], AMBLE, Route(way, (AMBLE,)))
+        self.assertEqual(made.aims, [(1, 90)])
+        self.assert_close((*made.place, made.heading), (1, 1, 0))
+        self.assert_close(made.steps["leftFront"][-1].yaw, 0)
+
+    def test_an_animal_follows_until_nothing_is_left_to_do(self) -> None:
+        asked: list[tuple[float, float]] = []
+        orders = [
+            Order(2, AMBLE, (0, 3 * LEG), None),
+            Order(9, None, None, lambda _: 90),
+            Order(9.1, None, None, None),
+        ]
+
+        def chase(_: Planner, at: float, until: float) -> Order | None:
+            asked.append((at, until))
+            return orders[len(asked) - 1] if len(asked) <= len(orders) else None
+
+        made = self.animal()
+        made.follow(1, chase, 20)
+        self.assertEqual(made.chased, orders)
+        self.assertEqual({until for _, until in asked}, {20})
+        self.assert_close([at for at, _ in asked], (1, 5.75, 9 + 0.15 + 0.92, 10.07))
+        self.assertEqual(made.heading, 90)
+        self.assertEqual(made.aims, [(9, 90)])
+
+    def test_an_animal_follows_until_the_next_order(self) -> None:
+        asked: list[tuple[float, float]] = []
+
+        def chase(_: Planner, at: float, until: float) -> None:
+            asked.append((at, until))
+
+        for later, until in (
+            ((), 20),
+            ((Order(6, LIE, None, None), Order(8, STAND, None, None)), 6),
+        ):
+            for starts in (0, 1):
+                asked.clear()
+                follows = Order(starts, None, None, None, chase=chase)
+                made = Planner(ANIMAL, STAND, 0, (0, 0), ahead)
+                plan = made.plan([follows, *later], 20)
+                self.assertEqual(asked, [(starts, until)])
+                self.assertEqual(len(plan.cues), 1 + len(later))
+
+    def test_a_try_leaves_no_trace(self) -> None:
+        made = self.animal()
+        other = made.tried()
+        other.go(1, (1, 0), AMBLE)
+        other.chased.append(Order(1, None, None, None))
+        self.assertEqual((made.place, made.heading, made.arrived), ((0, 0), 0, 0))
+        self.assertEqual((len(made.cues), made.places, made.headings), (1, [], []))
+        self.assertEqual((made.aims, made.chased), ([], []))
+        self.assertEqual([len(steps) for steps in made.steps.values()], [1] * 4)
+        self.assertEqual((other.cues[0], other.place), (made.cues[0], (1, 0)))
+
+
 BODIES = {
     "child": build(),
     "adult": build(2, wide=0.8, long=0.9),
@@ -632,6 +1076,16 @@ SCENES: dict[str, list[tuple[Any, ...]]] = {
     "there and back": [(0.3, "walk", (0.3, -1)), (0.5, "run", (0, 0.4)), (0.6, "wave")],
     "around": [(0.2, None, None, 90), (0.9, "jump", None, -90), (3, "walk", (-0.2, 0))],
     "up": [(0, "sit"), (0.5, "celebrate", None, -40), (3, "sit"), (3.2, None, None, 40)],
+}
+DOGS = {"dog": dog(), "wolf": dog(1.8, tall=1.05), "puppy": dog(0.6, long=0.95)}
+ANIMALS = {
+    name: motion(load_action(name, FOUR_LEGGED), {})
+    for name in ("idle", "walk", "trot", "run", "sit", "give-paw", "jump")
+}
+ANIMAL_SCENES: dict[str, list[tuple[float, str, tuple[float, float] | None]]] = {
+    "there and back": [(0.3, "walk", (0.5, 4)), (0.5, "walk", (0, 0.4))],
+    "up": [(0, "sit", None), (1, "walk", (-1, -0.5)), (3, "give-paw", None)],
+    "over": [(0.2, "jump", None), (2, "walk", (0.2, 0.3)), (4, "sit", None)],
 }
 FPS = 30
 LASTS = 7
@@ -644,29 +1098,44 @@ class SceneTest(CloseTest):
         shown = Performer(made.rig, plan).at(time)
         x, z = shown.place
         turned = turning((0, shown.heading, 0, 0))
-        return {side: made.foot(side, shown.posed) @ turned.T + [x, 0, z] for side in SIDES}
+        return {
+            side: made.foot(side, shown.posed) @ turned.T + [x, 0, z] for side in made.skeleton.legs
+        }
+
+    def assert_feet_stay(self, made: Build, plan: Plan, name: tuple[str, str]) -> None:
+        before: dict[str, Array] = {}
+        for frame in range(LASTS * FPS):
+            time = frame / FPS
+            for side, points in self.feet(made, plan, time).items():
+                place = (*name, side, time)
+                lowest = points[:, 1].min()
+                self.assertGreater(lowest, -1e-9, place)
+                steps = plan.steps[side]
+                if not any(step.starts <= time <= step.ends for step in steps):
+                    before.pop(side, None)
+                    continue
+                self.assertLess(lowest, 1e-9, place)
+                if side in before:
+                    kept = (points[:, 1] < 0.0005) & (before[side][:, 1] < 0.0005)
+                    slid = np.linalg.norm((points - before[side])[kept], axis=1)
+                    self.assertLess(slid.max(initial=0), 0.001, place)
+                before[side] = points
 
     def test_a_foot_on_the_ground_stays_there_whatever_the_character_does(self) -> None:
         for (body, made), (scene, asked) in itertools.product(BODIES.items(), SCENES.items()):
             orders = [order(*fields, motions=LIBRARY) for fields in asked]
             plan = planned(*orders, until=LASTS, rig=made.rig, idle=LIBRARY["idle"])
-            before: dict[str, Array] = {}
-            for frame in range(LASTS * FPS):
-                time = frame / FPS
-                for side, points in self.feet(made, plan, time).items():
-                    place = (body, scene, side, time)
-                    lowest = points[:, 1].min()
-                    self.assertGreater(lowest, -1e-9, place)
-                    steps = plan.steps[side]
-                    if not any(step.starts <= time <= step.ends for step in steps):
-                        before.pop(side, None)
-                        continue
-                    self.assertLess(lowest, 1e-9, place)
-                    if side in before:
-                        kept = (points[:, 1] < 0.0005) & (before[side][:, 1] < 0.0005)
-                        slid = np.linalg.norm((points - before[side])[kept], axis=1)
-                        self.assertLess(slid.max(initial=0), 0.001, place)
-                    before[side] = points
+            self.assert_feet_stay(made, plan, (body, scene))
+
+    def test_a_paw_on_the_ground_stays_there_whatever_the_animal_does(self) -> None:
+        gaits = tuple(ANIMALS[name] for name in ("walk", "trot", "run"))
+        for (body, made), (scene, asked) in itertools.product(DOGS.items(), ANIMAL_SCENES.items()):
+            orders = [
+                Order(starts, ANIMALS[name], goal, None, goal and Route((goal,), gaits))
+                for starts, name, goal in asked
+            ]
+            plan = planned(*orders, until=LASTS, rig=made.rig, idle=ANIMALS["idle"])
+            self.assert_feet_stay(made, plan, (body, scene))
 
     def test_no_bone_flips_or_turns_far_beyond_its_limits(self) -> None:
         for (body, made), (scene, asked) in itertools.product(BODIES.items(), SCENES.items()):
