@@ -1994,6 +1994,77 @@ class EnvironmentCommandTest(unittest.TestCase):
         self.assertIn("unrecognized arguments: --env\n", stderr)
 
 
+class WorkspaceCommandTest(unittest.TestCase):
+    space: Path
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.space = Path(workspace.name) / "mine"
+
+    def test_a_new_workspace_is_created_from_the_named_checkout_and_is_whole(self) -> None:
+        created = run_main(["workspace", "new", "--source", str(ROOT), str(self.space)])
+        self.assertEqual(created, (0, f"{self.space}: created with 5 example projects\n", ""))
+        self.assertEqual(
+            run_main(["workspace", "check", str(self.space)]),
+            (0, f"{self.space}: 3 frozen versions and 5 projects are whole\n", ""),
+        )
+
+    def test_the_current_folder_is_the_checkout_when_no_other_is_named(self) -> None:
+        with contextlib.chdir(ROOT):
+            code, _, _ = run_main(["workspace", "new", str(self.space)])
+        self.assertEqual(code, 0)
+        self.assertTrue((self.space / "workspace.yml").is_file())
+
+    def test_a_problem_is_printed_with_its_file(self) -> None:
+        self.assertEqual(
+            run_main(["workspace", "check", str(self.space)]),
+            (1, "", f"{self.space}/workspace.yml: cannot be read: No such file or directory\n"),
+        )
+        self.space.mkdir()
+        (self.space / "photo.jpg").write_bytes(b"mine")
+        self.assertEqual(
+            run_main(["workspace", "new", "--source", str(ROOT), str(self.space)]),
+            (
+                1,
+                "",
+                f"{self.space}: holds something already: name a new or an empty folder\n",
+            ),
+        )
+
+    def test_help_describes_the_actions(self) -> None:
+        _, described, _ = run_main(["--help"])
+        self.assertIn(
+            "workspace create and check the folder that holds everything you make",
+            words(described),
+        )
+        _, described, _ = run_main(["workspace", "--help"])
+        listed = words(described)
+        self.assertIn(
+            "new create a workspace with the public dummies, the forest, and the examples", listed
+        )
+        self.assertIn(
+            "check check every frozen version against its manifest, and every project", listed
+        )
+        _, described, _ = run_main(["workspace", "new", "--help"])
+        listed = words(described)
+        self.assertIn("DIR the workspace", listed)
+        self.assertIn(
+            "--source DIR the folder of Animonio to copy from (the current folder when left out)",
+            listed,
+        )
+
+    def test_an_action_and_a_folder_are_required_and_written_out(self) -> None:
+        for argv, missing in ((["workspace"], "ACTION"), (["workspace", "check"], "DIR")):
+            with self.subTest(argv=argv):
+                code, _, stderr = run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {missing}\n", stderr)
+        code, _, stderr = run_main(["workspace", "new", "--sou", "x", "y"])
+        self.assertEqual(code, 2)
+        self.assertIn("unrecognized arguments: --sou", stderr)
+
+
 class RecipeCommandTest(unittest.TestCase):
     root: Path
 
