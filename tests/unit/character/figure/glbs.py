@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import yaml
 
-from animonio.character.figure.contract import BONES, SHAPES
+from animonio.character.figure.contract import BONES, SKELETONS, TWO_LEGGED, Kind
 
 BLENDER = "5.3.1"
 SCRIPT = b"print('build')\n"
@@ -65,10 +65,11 @@ def add_mesh(
     return made
 
 
-def skeleton() -> Data:
-    names = list(BONES)
-    nodes: list[Data] = [{"name": name} for name in names]
-    for name, bone in BONES.items():
+def skeleton(kind: Kind = TWO_LEGGED) -> Data:
+    bones = SKELETONS[kind].bones
+    names = list(bones)
+    nodes: list[Data] = [{"name": name} for name in (*names, *SKELETONS[kind].empties)]
+    for name, bone in bones.items():
         if bone.parent is not None:
             children = nodes[names.index(bone.parent)].setdefault("children", [])
             children.append(names.index(name))
@@ -83,10 +84,10 @@ def skeleton() -> Data:
     }
 
 
-def model() -> Data:
-    document = skeleton()
+def model(kind: Kind = TWO_LEGGED) -> Data:
+    document = skeleton(kind)
     add_mesh(document, "body", 10, (-1, 0, -3), (1, 2, 1))
-    document["meshes"][0]["extras"] = {"targetNames": list(SHAPES)}
+    document["meshes"][0]["extras"] = {"targetNames": list(SKELETONS[kind].shapes)}
     add_mesh(document, "body", 20, (-2, 1, -1), (0.5, 3, 2))
     add_mesh(document, "tunic", 5, (-1.5, 0.5, -1), (1.5, 1.5, 1))
     add_mesh(document, "coat", 6, (-1.5, 0.25, -1), (1.5, 1.5, 1))
@@ -118,6 +119,10 @@ def definition(**fields: object) -> Data:
         },
     }
     return document | fields
+
+
+def animal(**fields: object) -> Data:
+    return definition(skeleton="four-legged", hands={}) | fields
 
 
 def wardrobe(**fields: object) -> Data:
