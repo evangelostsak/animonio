@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,10 +15,11 @@ from tests.deploy.controller import (
     in_stack,
     make,
     project_resources,
+    run,
     start_fresh,
     up,
 )
-from tests.repository import ROOT, recap
+from tests.repository import recap
 
 
 class LocalEnvironmentTest(unittest.TestCase):
@@ -46,15 +48,15 @@ class LocalEnvironmentTest(unittest.TestCase):
         listing = in_stack("ps", "--all", "--format", "json").stdout.splitlines()
         cls.containers = {entry["Service"]: entry for entry in map(json.loads, listing)}
         cls.cli = in_stack("exec", "-T", "worker", "animonio", "--version")
-        (ROOT / "build").mkdir(exist_ok=True)
-        renders = tempfile.TemporaryDirectory(dir=ROOT / "build")
-        cls.addClassCleanup(renders.cleanup)
-        cls.output = Path(renders.name) / "explainer.mp4"
-        cls.rendered = make(
-            "render",
-            "PROJECT=examples/narrated-explainer/project.yml",
-            f"OUTPUT={cls.output.relative_to(ROOT)}",
+        workspace = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(workspace.cleanup)
+        created = run(
+            *(sys.executable, "-m", "animonio", "workspace", "new", workspace.name),
         )
+        if created.returncode != 0:
+            raise RuntimeError(created.stderr)
+        cls.output = Path(workspace.name) / "videos" / "narrated-explainer.mp4"
+        cls.rendered = make("render", f"WORKSPACE={workspace.name}", "PROJECT=narrated-explainer")
         cls.nvidia_files = in_controller("find", "/etc", "-name", "*nvidia*")
         cls.packages = in_controller("dpkg-query", "--show", "--showformat", "${Package}\n")
         cls.down = make("down", "PURGE=true")
@@ -94,7 +96,7 @@ class LocalEnvironmentTest(unittest.TestCase):
         self.assertEqual(self.cli.returncode, 0, self.cli.stderr)
         self.assertEqual(self.cli.stdout, f"animonio {__version__}\n")
 
-    def test_make_render_delivers_a_verified_example_into_the_working_tree(self) -> None:
+    def test_make_render_delivers_a_verified_example_of_a_new_workspace(self) -> None:
         self.assertEqual(self.rendered.returncode, 0, self.rendered.stdout[-4000:])
         for suffix in (".mp4", ".srt", ".vtt", ".png"):
             with self.subTest(suffix=suffix):
