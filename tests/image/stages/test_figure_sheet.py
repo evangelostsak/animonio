@@ -23,7 +23,7 @@ from animonio.character.figure.sheet import Body, Camera, Page
 from animonio.stages.compose.tracks import Video
 from tests.image.containers import checked
 from tests.repository import ROOT
-from tests.unit.character.figure.action.bodies import Array, Build
+from tests.unit.character.figure.action.bodies import SHELF, Array, Build
 
 SVG = "{http://www.w3.org/2000/svg}"
 CANVAS = re.compile(r'<canvas [^>]*style="left: ([\d.]+)px; top: ([\d.]+)px;')
@@ -129,7 +129,7 @@ class ActionSheetTest(SheetTest):
         made = Build(self.body.model.bones, surface)
         for name in ("walk", "run"):
             drawn = self.draw(f"{name}.svg", "action", "--character", "dummy", name)
-            played = motion(load_action(name, TWO_LEGGED), self.figure.definition.hands)
+            played = motion(load_action(name, TWO_LEGGED, SHELF), self.figure.definition.hands)
             page = action_sheet.page(self.body, made.rig, name, played)
             (part,) = ET.fromstring(drawn).findall(f"{SVG}svg")  # noqa: S314
             pictures = cut(self.body, page, 0, part)
