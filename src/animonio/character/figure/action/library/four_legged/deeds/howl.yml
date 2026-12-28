@@ -1,0 +1,165 @@
+skeleton: four-legged
+loop: false
+seconds: 3
+contacts:
+  - {bone: leftFrontPaw, starts: 0, flat: 0, rises: 3, ends: 3}
+  - {bone: rightFrontPaw, starts: 0, flat: 0, rises: 3, ends: 3}
+  - {bone: leftHindPaw, starts: 0, flat: 0, rises: 3, ends: 3}
+  - {bone: rightHindPaw, starts: 0, flat: 0, rises: 3, ends: 3}
+poses:
+  - at: 0
+    hips: {left: 0, up: -0.03, ahead: 0}
+    turns:
+      hips: {x: 0}
+      chest: {x: 0}
+      neck: {x: 0}
+      head: {x: 0}
+      jaw: {x: 0}
+      tail1: {x: 0}
+      leftEar: {x: 0}
+      rightEar: {x: 0}
+      leftFrontUpper: {x: 7.6}
+      leftFrontLower: {x: -13.4}
+      leftFrontPaw: {x: 5.8}
+      rightFrontUpper: {x: 7.6}
+      rightFrontLower: {x: -13.4}
+      rightFrontPaw: {x: 5.8}
+      leftHindUpper: {x: -2.6}
+      leftHindLower: {x: 6}
+      leftHindHock: {x: -3.4}
+      leftHindPaw: {x: 0}
+      rightHindUpper: {x: -2.6}
+      rightHindLower: {x: 6}
+      rightHindHock: {x: -3.4}
+      rightHindPaw: {x: 0}
+    face: {eyes/half: 0}
+  - at: 0.45
+    hips: {left: 0, up: -0.13, ahead: -0.02}
+    turns:
+      hips: {x: -4}
+      chest: {x: -10}
+      neck: {x: -32}
+      head: {x: -24}
+      jaw: {x: 14}
+      tail1: {x: -20}
+      leftEar: {x: -40}
+      rightEar: {x: -40}
+      leftFrontUpper: {x: 12.5}
+      leftFrontLower: {x: 5.2}
+      leftFrontPaw: {x: -3.7}
+      rightFrontUpper: {x: 12.5}
+      rightFrontLower: {x: 5.2}
+      rightFrontPaw: {x: -3.7}
+      leftHindUpper: {x: -7.6}
+      leftHindLower: {x: 24.3}
+      leftHindHock: {x: -12.8}
+      leftHindPaw: {x: 0.1}
+      rightHindUpper: {x: -7.6}
+      rightHindLower: {x: 24.3}
+      rightHindHock: {x: -12.8}
+      rightHindPaw: {x: 0.1}
+    face: {eyes/half: 0.8}
+  - at: 1.2
+    hips: {left: 0, up: -0.12, ahead: 0}
+    turns:
+      hips: {x: -4}
+      chest: {x: -10}
+      neck: {x: -36}
+      head: {x: -24}
+      jaw: {x: 22}
+      tail1: {x: -20}
+      leftEar: {x: -40}
+      rightEar: {x: -40}
+      leftFrontUpper: {x: 7.8}
+      leftFrontLower: {x: 16.4}
+      leftFrontPaw: {x: -10.1}
+      rightFrontUpper: {x: 7.8}
+      rightFrontLower: {x: 16.4}
+      rightFrontPaw: {x: -10.1}
+      leftHindUpper: {x: -4.8}
+      leftHindLower: {x: 21.9}
+      leftHindHock: {x: -13.2}
+      leftHindPaw: {x: 0.1}
+      rightHindUpper: {x: -4.8}
+      rightHindLower: {x: 21.9}
+      rightHindHock: {x: -13.2}
+      rightHindPaw: {x: 0.1}
+    face: {eyes/half: 0.8}
+  - at: 2
+    hips: {left: 0, up: -0.13, ahead: 0}
+    turns:
+      hips: {x: -4}
+      chest: {x: -10}
+      neck: {x: -32}
+      head: {x: -20}
+      jaw: {x: 18}
+      tail1: {x: -20}
+      leftEar: {x: -40}
+      rightEar: {x: -40}
+      leftFrontUpper: {x: 12.6}
+      leftFrontLower: {x: 7.6}
+      leftFrontPaw: {x: -6.2}
+      rightFrontUpper: {x: 12.6}
+      rightFrontLower: {x: 7.6}
+      rightFrontPaw: {x: -6.2}
+      leftHindUpper: {x: -5.4}
+      leftHindLower: {x: 23.6}
+      leftHindHock: {x: -14.3}
+      leftHindPaw: {x: 0.1}
+      rightHindUpper: {x: -5.4}
+      rightHindLower: {x: 23.6}
+      rightHindHock: {x: -14.3}
+      rightHindPaw: {x: 0.1}
+    face: {eyes/half: 0.8}
+  - at: 2.4
+    hips: {left: 0, up: -0.12, ahead: 0}
+    turns:
+      hips: {x: -4}
+      chest: {x: -10}
+      neck: {x: -26}
+      head: {x: -18}
+      jaw: {x: 4}
+      tail1: {x: -20}
+      leftEar: {x: -40}
+      rightEar: {x: -40}
+      leftFrontUpper: {x: 7.8}
+      leftFrontLower: {x: 16.4}
+      leftFrontPaw: {x: -10.1}
+      rightFrontUpper: {x: 7.8}
+      rightFrontLower: {x: 16.4}
+      rightFrontPaw: {x: -10.1}
+      leftHindUpper: {x: -4.8}
+      leftHindLower: {x: 21.9}
+      leftHindHock: {x: -13.2}
+      leftHindPaw: {x: 0.1}
+      rightHindUpper: {x: -4.8}
+      rightHindLower: {x: 21.9}
+      rightHindHock: {x: -13.2}
+      rightHindPaw: {x: 0.1}
+    face: {eyes/half: 0.8}
+  - at: 3
+    hips: {left: 0, up: -0.03, ahead: 0}
+    turns:
+      hips: {x: 0}
+      chest: {x: 0}
+      neck: {x: 0}
+      head: {x: 0}
+      jaw: {x: 0}
+      tail1: {x: 0}
+      leftEar: {x: 0}
+      rightEar: {x: 0}
+      leftFrontUpper: {x: 7.6}
+      leftFrontLower: {x: -13.4}
+      leftFrontPaw: {x: 5.8}
+      rightFrontUpper: {x: 7.6}
+      rightFrontLower: {x: -13.4}
+      rightFrontPaw: {x: 5.8}
+      leftHindUpper: {x: -2.6}
+      leftHindLower: {x: 6}
+      leftHindHock: {x: -3.4}
+      leftHindPaw: {x: 0}
+      rightHindUpper: {x: -2.6}
+      rightHindLower: {x: 6}
+      rightHindHock: {x: -3.4}
+      rightHindPaw: {x: 0}
+    face: {eyes/half: 0}
