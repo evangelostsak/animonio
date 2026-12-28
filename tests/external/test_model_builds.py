@@ -29,10 +29,10 @@ class ModelBuildTest(unittest.TestCase):
                     ROOT / folder, workspace / folder, ignore=shutil.ignore_patterns("*.glb")
                 )
                 (workspace / "cache").mkdir()
-                for name in ("Makefile", "cache/hosts.txt"):
+                for name in ("Makefile", "cache/hosts.txt", "workspace.yml"):
                     shutil.copy(ROOT / name, workspace / name)
                 result = subprocess.run(
-                    ["make", "--no-print-directory", target, variable],
+                    ["make", "--no-print-directory", target, "WORKSPACE=.", variable],
                     cwd=workspace,
                     capture_output=True,
                     check=False,

@@ -23,6 +23,7 @@ from animonio.character.figure.contract import (
 )
 from animonio.environment import definition as environment
 from animonio.generation.puppet import brief as puppet
+from animonio.maintenance import workspace
 from animonio.spec import character, checks, engines, generation, models, recipe, workflow
 from animonio.stages.compose.acting.lively import definition as lively
 from animonio.stages.compose.acting.lively import files
@@ -40,6 +41,7 @@ WORKFLOWS = ROOT / "workflows" / "README.md"
 ACTIONS = ROOT / "docs" / "guides" / "writing-actions.md"
 ENVIRONMENTS = ROOT / "docs" / "guides" / "building-environments.md"
 SITUATIONS = ROOT / "docs" / "guides" / "writing-situations.md"
+WORKSPACES = ROOT / "docs" / "guides" / "workspaces.md"
 SECTION = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 ROW = re.compile(
     r"^\| `(?P<field>\w+)` \| [^|]+ \| (?P<default>[^|]+) \| (?P<description>[^|]+) \|$",
@@ -148,6 +150,9 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "Glances": lively.Glances,
         "Movements": lively.Movements,
         "Following": lively.Following,
+    },
+    WORKSPACES: {
+        "Workspace File": workspace.Layout,
     },
 }
 KINDS: dict[Kind, str] = {TWO_LEGGED: "On Two Legs", FOUR_LEGGED: "On Four Legs"}

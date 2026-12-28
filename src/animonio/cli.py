@@ -38,6 +38,7 @@ from animonio.generation.puppet.rig import IMAGE2LIVE2D, rig
 from animonio.generation.studio import Studio, candidates, pick, variants
 from animonio.generation.studio import comfyui as comfyui_runner
 from animonio.generation.workflow import WorkflowError, load_workflow
+from animonio.maintenance import workspace as workspaces
 from animonio.pipeline.run import STAGE_NAMES, Console, Request, render_project
 from animonio.pipeline.stages import STAGES
 from animonio.pipeline.stages import Tools as PipelineTools
@@ -80,6 +81,9 @@ DESCRIPTION = "Render animated videos with text-to-speech narration from a proje
 # Exception: every other directory has to be named, but only a project with an environment needs
 # this one, and one without the environment that it names fails with the path it looked for.
 ENVIRONMENTS = Path("environments")
+# Exception: the dummies are not part of the installed package, so workspace new copies them from
+# the checkout that it is run in, and fails with the path it looked for anywhere else.
+CHECKOUT = Path()
 KIND_OPTIONS = {"recipe": ("parts",), "generation": ("canvas", "candidates")}
 
 
@@ -493,6 +497,32 @@ def add_environment_commands(commands: argparse._SubParsersAction[argparse.Argum
         parser.add_argument("id", metavar="ID", help="the environment id")
 
 
+def add_workspace_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    space = commands.add_parser(
+        "workspace", help="create and check the folder that holds everything you make"
+    )
+    actions = space.add_subparsers(dest="action", metavar="ACTION", required=True)
+    creator = strict(
+        actions.add_parser(
+            "new", help="create a workspace with the public dummies, the forest, and the examples"
+        )
+    )
+    creator.add_argument(
+        "--source",
+        type=Path,
+        default=CHECKOUT,
+        metavar="DIR",
+        help="the folder of Animonio to copy from (the current folder when left out)",
+    )
+    checker = strict(
+        actions.add_parser(
+            "check", help="check every frozen version against its manifest, and every project"
+        )
+    )
+    for parser in (creator, checker):
+        parser.add_argument("directory", type=Path, metavar="DIR", help="the workspace")
+
+
 def add_compose_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     composer = strict(
         commands.add_parser(
@@ -680,6 +710,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_character_commands(commands)
     add_action_commands(commands)
     add_environment_commands(commands)
+    add_workspace_commands(commands)
     add_generate_command(commands)
     return parser
 
@@ -1014,6 +1045,20 @@ def surroundings(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def workspace(arguments: argparse.Namespace) -> int:
+    directory = arguments.directory
+    try:
+        if arguments.action == "new":
+            examples = workspaces.create(arguments.source, directory)
+            sys.stdout.write(f"{directory}: created with {examples} example projects\n")
+            return 0
+        frozen, projects = workspaces.check(directory)
+    except CharacterError as error:
+        return character_problems(error)
+    sys.stdout.write(f"{directory}: {frozen} frozen versions and {projects} projects are whole\n")
+    return 0
+
+
 def comfyui(path: Path) -> Generation:
     generation = load_engines(path).generation
     if generation is None:
@@ -1201,6 +1246,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "character": character,
     "action": movement,
     "environment": surroundings,
+    "workspace": workspace,
     "generate": generate_images,
 }
 

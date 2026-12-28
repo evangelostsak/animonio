@@ -76,10 +76,10 @@ class WorkerTest(unittest.TestCase):
         )
         mounts = [volume.split(":") for volume in stack["services"]["worker"]["volumes"]]
         folders = [mount for mount in mounts if mount[0].startswith("./")]
-        directories = ("animonio_config_directory", "animonio_characters_directory")
+        configuration = PurePosixPath(variables["animonio_config_directory"]).name
         self.assertEqual(
             [source for source, _, _ in folders],
-            [f"./{PurePosixPath(variables[name]).name}" for name in directories],
+            [f"./{name}" for name in (configuration, "characters", "environments", "projects")],
         )
         self.assertEqual({mode for _, _, mode in folders}, {"ro"})
 
