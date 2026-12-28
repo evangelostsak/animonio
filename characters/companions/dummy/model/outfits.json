@@ -1,0 +1,11 @@
+{
+  "always": ["body", "collar"],
+  "outfits": {
+    "light": {"shows": ["paint-light"], "accessories": []},
+    "dark": {"shows": ["paint-dark"], "accessories": []},
+    "blanket": {"shows": ["paint-light"], "accessories": ["blanket"]}
+  },
+  "accessories": {
+    "blanket": {"shows": ["blanket"], "hides": []}
+  }
+}
