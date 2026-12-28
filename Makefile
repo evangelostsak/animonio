@@ -18,7 +18,9 @@ COMFYUI_REQUIREMENTS := build/comfyui/requirements.txt
 TRIVY_IMAGE := aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
 INVENTORY_SCHEMA := inventories/schema.yml
 PLAYBOOK := playbooks/site.yml
-CHARACTERS_PLAYBOOK := playbooks/characters.yml
+WORKSPACE_PLAYBOOK := playbooks/workspace.yml
+WORKSPACE_FORMAT := 1
+WORKSPACE_IN_CONTROLLER := /srv/workspace
 ANSIBLE_COLLECTIONS := $(CURDIR)/build/ansible/collections
 ANSIBLE_LOCAL := ANSIBLE_HOME=$(CURDIR)/build/ansible ANSIBLE_COLLECTIONS_PATH=$(ANSIBLE_COLLECTIONS)
 TAGS_ARGS = $(if $(TAGS),--tags $(TAGS))
@@ -31,20 +33,22 @@ GPU_ENABLED = $(if $(filter true,$(GPU)),true,false)
 WORKER = $(STACK_COMPOSE) exec -T worker
 RENDER_ROOT := /var/lib/animonio
 RENDER_WORKERS := 2
-RENDER_NAME = $(subst /,-,$(patsubst %/,%,$(dir $(PROJECT))))
-RENDER_INPUT = $(RENDER_ROOT)/input/$(RENDER_NAME)
-RENDER_OUTPUT = $(RENDER_ROOT)/output/$(RENDER_NAME)
+RENDER_INPUT = $(RENDER_ROOT)/input/$(PROJECT)
+RENDER_OUTPUT = $(RENDER_ROOT)/output/$(PROJECT)
 RENDER_VERSIONS = $(strip $(call frozen_versions,characters,(companions/)?[^/]+) $(call frozen_versions,environments,[^/]+))
 BLENDER := 5.3.1
 BLENDER_PYTHON := 3.13
 BLENDER_PACKAGES_BEFORE := 2026-12-09T00:00:00Z
 BLENDER_RESOURCES := $(CURDIR)/build/blender
-CHARACTER_DIRECTORY = characters/$(CHARACTER)
+CHARACTER_DIRECTORY = $(WORKSPACE)/characters/$(CHARACTER)
 CHARACTER_MODEL = $(CHARACTER_DIRECTORY)/model
-ENVIRONMENT_MODELS = environments/$(ENVIRONMENT)/models
-CHARACTER_FILE = find $(CHARACTER_DIRECTORY) -mindepth 1 ! -type d ! -path $(CHARACTER_DIRECTORY)/.gitignore -print -quit
+CHARACTER_FILE = find $(CHARACTER_DIRECTORY) -mindepth 1 ! -type d -print -quit
 CHARACTER_VERSIONS = $(call frozen_versions,characters,$(CHARACTER))
-CHARACTER_VERSIONS_JSON = [$(subst $(space),$(comma) ,$(patsubst characters/%,"%",$(CHARACTER_VERSIONS)))]
+ENVIRONMENT_DIRECTORY = $(WORKSPACE)/environments/$(ENVIRONMENT)
+ENVIRONMENT_MODELS = $(ENVIRONMENT_DIRECTORY)/models
+ENVIRONMENT_VERSIONS = $(call frozen_versions,environments,$(ENVIRONMENT))
+PROJECT_DIRECTORY = $(WORKSPACE)/projects/$(PROJECT)
+VIDEOS = $(WORKSPACE)/videos
 UP_FILES = $(if $(filter true,$(GPU))$(CACHE),--file compose.yml $(if $(filter true,$(GPU)),--file compose-gpu.yml) \
 	$(if $(CACHE),--file cache/controller.yml))
 UP_CACHE = $(if $(CACHE),ANIMONIO_CACHE_ADDRESS=$(CACHE_ADDRESS) ANIMONIO_CACHE_CERTIFICATES=$(CACHE_CERTIFICATES))
@@ -67,6 +71,7 @@ CACHE_BUILD_ARGS = $(if $(CACHE),$(call cache_hosts,$(CACHE_ADDRESS)) --secret i
 CACHE_ROLE = $(if $(CACHE),{"address": "$(CACHE_ADDRESS)"$(comma) "hosts": [$(subst $(space),$(comma) ,$(patsubst %,"%",$(CACHE_HOSTS)))]},{})
 CACHE_SUITES := test-image test-e2e test-golden-update test-speech test-deploy
 CONTROLLER_ANSIBLE = docker run --rm --volume $(CURDIR):/workspace:ro --workdir /workspace \
+	--volume $(abspath $(WORKSPACE)):$(WORKSPACE_IN_CONTROLLER):ro \
 	--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
 	--env ANSIBLE_VAULT_PASSWORD_FILE=/run/secrets/vault-password
 SSH_AGENT_ARGS = --volume $(SSH_AUTH_SOCK):/run/ssh-agent.sock --env SSH_AUTH_SOCK=/run/ssh-agent.sock
@@ -100,20 +105,39 @@ define require_cache
 	$(if $(CACHE),@docker exec $(CACHE_NAME) cat /var/cache/animonio/tls/authority.crt > $(CACHE_AUTHORITY))
 endef
 
+define require_workspace
+	$(call require_var,WORKSPACE)
+	$(if $(word 2,$(WORKSPACE)),$(error WORKSPACE must be a path without spaces; got $(WORKSPACE)))
+	$(if $(shell grep -sx 'format: $(WORKSPACE_FORMAT)' $(WORKSPACE)/workspace.yml),,$(error $(WORKSPACE)/workspace.yml does not say 'format: $(WORKSPACE_FORMAT)': 'animonio workspace check $(WORKSPACE)' says what is wrong, and 'animonio workspace new' creates a workspace))
+endef
+
+# Param: $(1) the variable, $(2) the folder of the workspace that holds the folder it names, $(3) an example.
+define require_name
+	$(call require_workspace)
+	$(call require_var,$(1))
+	$(if $(shell printf '%s' '$($(1))' | grep -xE '[a-z0-9]+(-[a-z0-9]+)*'),,$(error $(1) must be a folder below $(2)/ such as $(3); got $($(1))))
+endef
+
+define require_project
+	$(call require_name,PROJECT,projects,speaking-dummy)
+	$(if $(wildcard $(PROJECT_DIRECTORY)/project.yml),,$(error $(PROJECT_DIRECTORY)/project.yml is missing))
+endef
+
 define require_deploy_vars
-	$(call require_var,INVENTORY)
+	$(call require_name,INVENTORY,inventories,production)
 	$(call require_var,VAULT_PASSWORD_FILE)
 	$(call require_var,SSH_AUTH_SOCK)
 endef
 
 define require_character
+	$(call require_workspace)
 	$(call require_var,CHARACTER)
 	$(if $(shell printf '%s' '$(CHARACTER)' | grep -xE '(companions/)?[a-z0-9][a-z0-9-]*' | grep -vx companions),,$(error CHARACTER must be a folder below characters/ such as dummy or companions/dummy; got $(CHARACTER)))
 endef
 
 # Param: $(1) characters or environments, $(2) the folder below it whose frozen versions are listed, as an extended regular expression.
 define frozen_versions
-$(shell test ! -d $(1) || find $(1) -regextype posix-extended -type f \
+$(shell cd $(WORKSPACE); test ! -d $(1) || find $(1) -regextype posix-extended -type f \
 	-regex '$(1)/$(2)/v[1-9][0-9]*/manifest\.yml' -printf '%h\n' | sort --version-sort)
 endef
 
@@ -127,7 +151,12 @@ endef
 # Param: $(1) the options of ansible-playbook besides the inventory, $(2) the playbook.
 define run_playbook
 	$(CONTROLLER_ANSIBLE) $(SSH_AGENT_ARGS) --entrypoint ansible-playbook $(CONTROLLER_IMAGE) \
-		--inventory $(INVENTORY) $(1) $(2)
+		--inventory $(WORKSPACE_IN_CONTROLLER)/inventories/$(INVENTORY) $(1) $(2)
+endef
+
+# Param: $(1) the folders of the workspace that are copied to the servers, and nothing else of it.
+define run_copy
+	$(call run_playbook,--extra-vars '{"animonio_workspace": "$(WORKSPACE_IN_CONTROLLER)"$(comma) "animonio_workspace_folders": [$(subst $(space),$(comma) ,$(patsubst %,"%",$(1)))]}',$(WORKSPACE_PLAYBOOK))
 endef
 
 # Param: $(1) the torch backend of uv, which names the lock file of the comfyui image.
@@ -198,7 +227,7 @@ lint-yaml: ## Lint tracked YAML with yamllint
 .PHONY: lint-ansible
 lint-ansible: ## Lint Ansible content with ansible-lint
 	$(call require_tool,ansible-lint)
-	$(ANSIBLE_LOCAL) $(RUN) ansible-playbook --syntax-check --inventory localhost, $(PLAYBOOK) $(CHARACTERS_PLAYBOOK)
+	$(ANSIBLE_LOCAL) $(RUN) ansible-playbook --syntax-check --inventory localhost, $(PLAYBOOK) $(WORKSPACE_PLAYBOOK)
 	$(if $(filter true,$(STAGED)),$(FILES) '*.yml' '*.yaml' | $(EXISTING) | $(ANSIBLE_LOCAL) xargs -0 -r,$(ANSIBLE_LOCAL)) $(RUN) ansible-lint --offline
 
 .PHONY: lint-markdown
@@ -311,51 +340,49 @@ ps: ## List the application services inside the controller
 	$(STACK_COMPOSE) ps --all
 
 .PHONY: render
-render: ## Render PROJECT through the running local stack into OUTPUT, with its captions, poster, and report next to it (PROJECT, OUTPUT)
-	$(call require_var,PROJECT)
-	$(call require_var,OUTPUT)
+render: ## Render a project through the running local stack into videos/ of the workspace, with its captions, poster, and report (WORKSPACE, PROJECT)
+	$(call require_project)
 	$(WORKER) rm -rf $(RENDER_INPUT) $(RENDER_OUTPUT)
 	$(WORKER) mkdir -p $(RENDER_INPUT)/project $(RENDER_INPUT)/characters $(RENDER_INPUT)/environments $(RENDER_OUTPUT)
-	tar --create --file - --directory $(dir $(PROJECT)) . \
+	tar --create --file - --directory $(PROJECT_DIRECTORY) . \
 		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT)/project
-	$(if $(RENDER_VERSIONS),tar --create --file - $(RENDER_VERSIONS) \
+	$(if $(RENDER_VERSIONS),tar --create --file - --directory $(WORKSPACE) $(RENDER_VERSIONS) \
 		| $(WORKER) tar --extract --file - --directory $(RENDER_INPUT))
 	status=0; $(WORKER) animonio render --engines /etc/animonio/engines.yml \
 		--characters $(RENDER_INPUT)/characters --environments $(RENDER_INPUT)/environments \
-		--work $(RENDER_ROOT)/work/$(RENDER_NAME) \
-		--workers $(RENDER_WORKERS) --output $(RENDER_OUTPUT)/$(notdir $(OUTPUT)) \
-		$(RENDER_INPUT)/project/$(notdir $(PROJECT)) || status=$$?; \
-	mkdir -p $(dir $(OUTPUT)); \
+		--work $(RENDER_ROOT)/work/$(PROJECT) \
+		--workers $(RENDER_WORKERS) --output $(RENDER_OUTPUT)/$(PROJECT).mp4 \
+		$(RENDER_INPUT)/project/project.yml || status=$$?; \
+	mkdir -p $(VIDEOS); \
 	$(WORKER) tar --create --file - --directory $(RENDER_OUTPUT) . \
-		| tar --extract --file - --directory $(dir $(OUTPUT)); \
+		| tar --extract --file - --directory $(VIDEOS); \
 	exit $$status
 
 .PHONY: character-build
-character-build: ## Build a 3D character's model/character.glb from its model/build.py with the pinned Blender package (CHARACTER)
+character-build: ## Build a 3D character's model/character.glb from its model/build.py with the pinned Blender package (WORKSPACE, CHARACTER)
 	$(call require_character)
 	$(if $(wildcard $(CHARACTER_MODEL)/build.py),,$(error $(CHARACTER_MODEL)/build.py is missing: only a 3D character has a model to build))
 	$(call blender,$(CHARACTER_MODEL)/build.py $(CHARACTER_MODEL)/character.glb)
 
 .PHONY: environment-build
-environment-build: ## Build every model of an environment from its models/build.py with the pinned Blender package (ENVIRONMENT)
-	$(call require_var,ENVIRONMENT)
-	$(if $(shell printf '%s' '$(ENVIRONMENT)' | grep -xE '[a-z0-9]+(-[a-z0-9]+)*'),,$(error ENVIRONMENT must be a folder below environments/ such as forest; got $(ENVIRONMENT)))
+environment-build: ## Build every model of an environment from its models/build.py with the pinned Blender package (WORKSPACE, ENVIRONMENT)
+	$(call require_name,ENVIRONMENT,environments,forest)
 	$(if $(wildcard $(ENVIRONMENT_MODELS)/build.py),,$(error $(ENVIRONMENT_MODELS)/build.py is missing))
 	$(call blender,$(ENVIRONMENT_MODELS)/build.py $(ENVIRONMENT_MODELS))
 
 .PHONY: character-sheet
-character-sheet: ## Write the contact sheet of a character to OUTPUT inside the app image (CHARACTER, OUTPUT)
+character-sheet: ## Write the contact sheet of a character to OUTPUT inside the app image (WORKSPACE, CHARACTER, OUTPUT)
 	$(call require_character)
 	$(call require_var,OUTPUT)
 	$(call require_image,$(APP_IMAGE))
 	@mkdir -p $(dir $(OUTPUT))
 	docker run --rm --network none --user $(shell id -u):$(shell id -g) --env HOME=/tmp \
-		--volume $(CURDIR)/characters:/workspace/characters:ro --workdir /workspace \
+		--volume $(abspath $(WORKSPACE))/characters:/workspace/characters:ro --workdir /workspace \
 		--volume $(abspath $(dir $(OUTPUT))):/output $(APP_IMAGE) \
 		character sheet --characters characters --output /output/$(notdir $(OUTPUT)) $(CHARACTER)
 
 .PHONY: action-sheet
-action-sheet: ## Write a 3D character's frames of an action of the library or of a .yml file to OUTPUT inside the app image (CHARACTER, ACTION, OUTPUT)
+action-sheet: ## Write a 3D character's frames of an action of the library or of a .yml file to OUTPUT inside the app image (WORKSPACE, CHARACTER, ACTION, OUTPUT)
 	$(call require_character)
 	$(call require_var,ACTION)
 	$(call require_var,OUTPUT)
@@ -363,14 +390,14 @@ action-sheet: ## Write a 3D character's frames of an action of the library or of
 	$(call require_image,$(APP_IMAGE))
 	@mkdir -p $(dir $(OUTPUT))
 	docker run --rm --network none --user $(shell id -u):$(shell id -g) --env HOME=/tmp \
-		--volume $(CURDIR)/characters:/workspace/characters:ro --workdir /workspace \
+		--volume $(abspath $(WORKSPACE))/characters:/workspace/characters:ro --workdir /workspace \
 		$(if $(filter %.yml,$(ACTION)),--volume $(abspath $(ACTION)):/workspace/$(notdir $(ACTION)):ro) \
 		--volume $(abspath $(dir $(OUTPUT))):/output $(APP_IMAGE) \
 		action sheet --characters characters --character $(CHARACTER) \
 		--output /output/$(notdir $(OUTPUT)) $(notdir $(ACTION))
 
 .PHONY: character-pack
-character-pack: ## Pack the whole folder of a character, hidden files included, into ARCHIVE, compressed by its suffix (CHARACTER, ARCHIVE)
+character-pack: ## Pack the whole folder of a character, hidden files included, into ARCHIVE, compressed by its suffix (WORKSPACE, CHARACTER, ARCHIVE)
 	$(call require_character)
 	$(call require_var,ARCHIVE)
 	@test -n "$$($(CHARACTER_FILE) 2>/dev/null)" || { echo "$(CHARACTER_DIRECTORY)/ holds no files to pack" >&2; exit 1; }
@@ -379,27 +406,20 @@ character-pack: ## Pack the whole folder of a character, hidden files included, 
 	case "$$archive" in "$(CURDIR)"/*) git check-ignore --quiet "$$archive" 2>/dev/null \
 		|| { echo "$(ARCHIVE) lies in the repository, where git could commit it: name a file outside of it or below build/" >&2; exit 1; };; esac
 	@archive="$(ARCHIVE)"; packed=; trap 'test "$$packed" || rm -f "$$archive"' EXIT; \
-	tar --create --auto-compress --force-local --file "$$archive" --directory characters $(CHARACTER); \
+	tar --create --auto-compress --force-local --file "$$archive" --directory $(WORKSPACE)/characters $(CHARACTER); \
 	packed=true; echo "$(CHARACTER_DIRECTORY)/ is packed into $$archive"
 
 .PHONY: character-unpack
-# Exception: the .gitignore that git tracks in a private character's folder survives an archive without one,
-# because it is what keeps the unpacked files out of git.
-character-unpack: ## Unpack a character from ARCHIVE all or nothing, only where its folder holds no files yet (CHARACTER, ARCHIVE)
+character-unpack: ## Unpack a character from ARCHIVE all or nothing, only where its folder holds no files yet (WORKSPACE, CHARACTER, ARCHIVE)
 	$(call require_character)
 	$(call require_var,ARCHIVE)
 	@test -f "$(ARCHIVE)" || { echo "$(ARCHIVE) is missing" >&2; exit 1; }
 	@found=; test ! -d $(CHARACTER_DIRECTORY) || found="$$($(CHARACTER_FILE))"; \
 	test -z "$$found" || { echo "$(CHARACTER_DIRECTORY)/ holds files already, such as $$found: move them away first" >&2; exit 1; }
-	@mkdir -p build
-	@stage="$$(mktemp --directory build/unpack.XXXXXX)"; trap 'rm -rf "$$stage"' EXIT; \
+	@stage="$$(mktemp --directory $(WORKSPACE)/.unpack.XXXXXX)"; trap 'rm -rf "$$stage"' EXIT; \
 	tar --extract --preserve-permissions --force-local --file "$(ARCHIVE)" --directory "$$stage" $(CHARACTER) \
 		|| { echo "$(ARCHIVE) is damaged or holds no character $(CHARACTER): nothing was unpacked" >&2; exit 1; }; \
-	if test -d $(CHARACTER_DIRECTORY); then \
-		test -e "$$stage/$(CHARACTER)/.gitignore" || test ! -e $(CHARACTER_DIRECTORY)/.gitignore \
-			|| cp --archive $(CHARACTER_DIRECTORY)/.gitignore "$$stage/$(CHARACTER)/.gitignore"; \
-		mv --no-target-directory $(CHARACTER_DIRECTORY) "$$stage/placeholder"; \
-	fi; \
+	test ! -d $(CHARACTER_DIRECTORY) || mv --no-target-directory $(CHARACTER_DIRECTORY) "$$stage/.empty"; \
 	mkdir -p $(dir $(CHARACTER_DIRECTORY)); \
 	mv --no-target-directory "$$stage/$(CHARACTER)" $(CHARACTER_DIRECTORY); \
 	echo "$(CHARACTER_DIRECTORY)/ is unpacked from $(ARCHIVE)"
@@ -450,49 +470,66 @@ update-images: ## Move every pinned container image to its newest stable version
 	$(RUN) python -m animonio.maintenance.images $(UPDATE_ARGS)
 
 .PHONY: inventory-check
-inventory-check: ## Validate an inventory against inventories/schema.yml (INVENTORY, VAULT_PASSWORD_FILE)
-	$(call require_var,INVENTORY)
+inventory-check: ## Validate an inventory against inventories/schema.yml (WORKSPACE, INVENTORY, VAULT_PASSWORD_FILE)
+	$(call require_name,INVENTORY,inventories,production)
 	$(call require_var,VAULT_PASSWORD_FILE)
 	$(call require_image,$(CONTROLLER_IMAGE))
 	$(call require_tool,python)
-	$(CONTROLLER_ANSIBLE) --entrypoint ansible-inventory $(CONTROLLER_IMAGE) --inventory $(INVENTORY) --list \
-		| $(RUN) python -m animonio.maintenance.inventory check --schema $(INVENTORY_SCHEMA) --inventory $(INVENTORY)
+	$(CONTROLLER_ANSIBLE) --entrypoint ansible-inventory $(CONTROLLER_IMAGE) \
+		--inventory $(WORKSPACE_IN_CONTROLLER)/inventories/$(INVENTORY) --list \
+		| $(RUN) python -m animonio.maintenance.inventory check --schema $(INVENTORY_SCHEMA) --inventory $(WORKSPACE)/inventories/$(INVENTORY)
 
 .PHONY: vault-encrypt
-vault-encrypt: ## Encrypt a file in place with ansible-vault inside the controller (FILE, VAULT_PASSWORD_FILE)
+vault-encrypt: ## Encrypt a file of the workspace in place with ansible-vault inside the controller (WORKSPACE, FILE, VAULT_PASSWORD_FILE)
+	$(call require_workspace)
 	$(call require_var,FILE)
 	$(call require_var,VAULT_PASSWORD_FILE)
 	$(call require_image,$(CONTROLLER_IMAGE))
 	docker run --rm --user $(shell id -u):$(shell id -g) --env HOME=/tmp \
-		--volume $(CURDIR):/workspace --workdir /workspace \
+		--volume $(abspath $(WORKSPACE)):$(WORKSPACE_IN_CONTROLLER) --workdir $(WORKSPACE_IN_CONTROLLER) \
 		--volume $(abspath $(VAULT_PASSWORD_FILE)):/run/secrets/vault-password:ro \
 		--entrypoint ansible-vault $(CONTROLLER_IMAGE) encrypt --vault-password-file /run/secrets/vault-password $(FILE)
 
 .PHONY: inventory-new
-inventory-new: ## Scaffold inventories/NAME from the schema with every required value marked (NAME)
-	$(call require_var,NAME)
+inventory-new: ## Scaffold inventories/NAME of the workspace from the schema with every required value marked (WORKSPACE, NAME)
+	$(call require_name,NAME,inventories,production)
 	$(call require_tool,python)
-	$(RUN) python -m animonio.maintenance.inventory new --schema $(INVENTORY_SCHEMA) --inventory inventories/$(NAME)
+	$(RUN) python -m animonio.maintenance.inventory new --schema $(INVENTORY_SCHEMA) --inventory $(WORKSPACE)/inventories/$(NAME)
 
 .PHONY: deploy
-deploy: ## Run the playbook from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
+deploy: ## Run the playbook from the controller (WORKSPACE, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
 	$(call require_deploy_vars)
 	+$(MAKE) --no-print-directory inventory-check
 	$(call run_playbook,$(TAGS_ARGS),$(PLAYBOOK))
 
 .PHONY: deploy-check
-deploy-check: ## Dry-run the playbook with diffs from the controller (INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
+deploy-check: ## Dry-run the playbook with diffs from the controller (WORKSPACE, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK, optional TAGS)
 	$(call require_deploy_vars)
 	+$(MAKE) --no-print-directory inventory-check
 	$(call run_playbook,$(strip $(TAGS_ARGS) --check --diff),$(PLAYBOOK))
 
 .PHONY: character-deploy
-character-deploy: ## Copy only the frozen versions of a character to the servers (CHARACTER, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+character-deploy: ## Copy only the frozen versions of a character to the servers (WORKSPACE, CHARACTER, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
 	$(call require_character)
 	$(call require_deploy_vars)
 	$(if $(CHARACTER_VERSIONS),,$(error $(CHARACTER_DIRECTORY)/ holds no frozen version: run 'animonio character freeze' first))
 	+$(MAKE) --no-print-directory inventory-check
-	$(call run_playbook,--extra-vars '{"animonio_frozen_versions": $(CHARACTER_VERSIONS_JSON)}',$(CHARACTERS_PLAYBOOK))
+	$(call run_copy,$(CHARACTER_VERSIONS))
+
+.PHONY: environment-deploy
+environment-deploy: ## Copy only the frozen versions of an environment to the servers (WORKSPACE, ENVIRONMENT, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+	$(call require_name,ENVIRONMENT,environments,forest)
+	$(call require_deploy_vars)
+	$(if $(ENVIRONMENT_VERSIONS),,$(error $(ENVIRONMENT_DIRECTORY)/ holds no frozen version: run 'animonio environment freeze' first))
+	+$(MAKE) --no-print-directory inventory-check
+	$(call run_copy,$(ENVIRONMENT_VERSIONS))
+
+.PHONY: project-deploy
+project-deploy: ## Copy a project file and everything next to it to the servers (WORKSPACE, PROJECT, INVENTORY, VAULT_PASSWORD_FILE, SSH_AUTH_SOCK)
+	$(call require_project)
+	$(call require_deploy_vars)
+	+$(MAKE) --no-print-directory inventory-check
+	$(call run_copy,projects/$(PROJECT))
 
 .PHONY: test-mutation
 test-mutation: ## Fail when any mutant of the sources survives the unit tests
