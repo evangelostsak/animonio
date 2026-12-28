@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from animonio.character.figure.action.rig import HIPS, Foot, apart, brought, rotation
-from animonio.character.figure.contract import BONES, SIDES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -16,7 +15,7 @@ if TYPE_CHECKING:
 
     from animonio.character.figure.action.motion import Motion, Touch
     from animonio.character.figure.action.rig import Rig
-    from animonio.character.figure.contract import Turn
+    from animonio.character.figure.contract import Bone, Turn
 
     type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
     type Values = tuple[float, ...]
@@ -28,6 +27,7 @@ if TYPE_CHECKING:
 
 
 ANKLE = 12
+LOWERS = 0.5
 
 
 @dataclass(frozen=True)
@@ -117,6 +117,10 @@ class Move:
     begins: Values
     ends: Values
 
+    @property
+    def until(self) -> float:
+        return self.starts + self.lasts
+
     def part(self, time: float) -> float:
         gone = min(self.lasts, max(0.0, time - self.starts))
         left = self.lasts - gone
@@ -135,6 +139,30 @@ class Move:
 
 
 @dataclass(frozen=True)
+class Ride:
+    """A movement that goes as it likes in between.
+
+    Args:
+    times: when it comes by each of its values, in seconds.
+    values: these values, one row for each time.
+    """
+
+    times: Array
+    values: Array
+
+    @property
+    def starts(self) -> float:
+        return float(self.times[0])
+
+    @property
+    def until(self) -> float:
+        return float(self.times[-1])
+
+    def at(self, time: float) -> Values:
+        return tuple(float(np.interp(time, self.times, column)) for column in self.values.T)
+
+
+@dataclass(frozen=True)
 class Course:
     """Args:
     begins: the values before the first movement.
@@ -142,7 +170,7 @@ class Course:
     """
 
     begins: Values
-    moves: tuple[Move, ...]
+    moves: tuple[Move | Ride, ...]
 
     def at(self, time: float) -> Values:
         begun = bisect_right([move.starts for move in self.moves], time)
@@ -193,9 +221,8 @@ def mixed(first: Stance, second: Stance, part: float) -> Stance:
     return Stance(first.hips + part * (second.hips - first.hips), turns)
 
 
-def further(bone: str, turn: Turn, more: Turn) -> Turn:
+def further(limits: Bone, turn: Turn, more: Turn) -> Turn:
     """Returns the turn of a bone and what comes on top of it, within the limits of the bone."""
-    limits = BONES[bone]
     x, y, z, twist = (
         min(high, max(low, turn[place] + more[place]))
         for place, (low, high) in enumerate((limits.x, limits.y, limits.z, limits.twist))
@@ -207,13 +234,12 @@ def posed(rig: Rig, stance: Stance, feet: Mapping[str, Foot]) -> Posed:
     """Args:
     rig: the body of the character.
     stance: the hips and the turns, without a correction for the legs.
-    feet: where the feet have to be, by their side.
+    feet: where the feet have to be, by the name of their leg.
 
-    Returns the pose that puts both feet there, without a leg beyond its length.
+    Returns the pose that puts all feet there, without a leg beyond its length.
     """
-    waist = stance.turns[HIPS]
     feet = {side: rig.landed(side, foot) for side, foot in feet.items()}
-    sinks = max(rig.drop(side, stance.hips, foot, waist) for side, foot in feet.items())
+    sinks = max(rig.drop(side, stance.hips, foot, stance.turns) for side, foot in feet.items())
     hips = stance.hips - np.array([0, sinks, 0])
     turns = dict(stance.turns)
     for side, foot in feet.items():
@@ -235,14 +261,15 @@ class Performer:
     manner: Manner | None = None
 
     def bent(self, cue: Cue, time: float) -> Stance:
-        motion, moment = cue.motion, cue.moment(time)
-        turns = {bone: motion.turn(bone, moment) for bone in BONES}
+        motion, moment, bones = cue.motion, cue.moment(time), self.rig.skeleton.bones
+        turns = {bone: motion.turn(bone, moment) for bone in bones}
         place = self.rig.hips + self.rig.leg_length * np.array(motion.shift(moment))
         if self.manner is not None and motion.loose:
             more = self.manner(time, walks=motion.speed > 0)
-            place = place + self.rig.leg_length * more.hips
+            if HIPS in motion.loose:
+                place = place + self.rig.leg_length * more.hips
             turns |= {
-                bone: further(bone, turns[bone], turn)
+                bone: further(bones[bone], turns[bone], turn)
                 for bone, turn in more.turns.items()
                 if bone in motion.loose
             }
@@ -251,7 +278,8 @@ class Performer:
             place[1] += (1 - lifted(touch, moment)) * (self.rig.seat_height(turns) - place[1])
         return Stance(place, turns)
 
-    def stance(self, time: float) -> Stance:
+    def playing(self, time: float) -> list[tuple[Cue, float]]:
+        """Returns the actions at a time, each with how far those before have gone over into it."""
         cues = self.plan.cues
         begun = [cues[0], *(cue for cue in cues[1:] if cue.starts <= time)]
         first, *others = [
@@ -259,9 +287,24 @@ class Performer:
             for index, cue in enumerate(begun)
             if all(time - later.starts < later.blend for later in begun[index + 1 :])
         ]
+        return [(first, 1), *((cue, smooth((time - cue.starts) / cue.blend)) for cue in others)]
+
+    def stance(self, time: float) -> Stance:
+        (first, _), *others = self.playing(time)
         found = self.bent(first, time)
-        for cue in others:
-            found = mixed(found, self.bent(cue, time), smooth((time - cue.starts) / cue.blend))
+        for cue, part in others:
+            found = mixed(found, self.bent(cue, time), part)
+        return found
+
+    def face(self, time: float) -> dict[str, float]:
+        """Returns how strongly the actions show each shape key."""
+        found: dict[str, float] = {}
+        for cue, part in self.playing(time):
+            shapes = cue.motion.shapes(cue.moment(time))
+            found = {
+                shape: (1 - part) * found.get(shape, 0) + part * shapes.get(shape, 0)
+                for shape in {**found, **shapes}
+            }
         return found
 
     def turned(self, time: float) -> Array:
@@ -314,7 +357,8 @@ class Performer:
         way = lack(before, before.ends)
         if later:
             after = later[0]
-            part = smooth((time - before.ends) / (after.starts - before.ends))
+            leaves = max(before.ends, after.starts - LOWERS)
+            part = smooth((time - leaves) / (after.starts - leaves))
             way = way + part * (lack(after, after.starts) - way)
             way[1] += after.arc * 4 * part * (1 - part)
         return brought(swung, way)
@@ -329,15 +373,14 @@ class Performer:
         stance, turned, place = self.stance(time), self.turned(time), self.place(time)
         feet: dict[str, Foot] = {}
         turns = dict(stance.turns)
-        for side in SIDES:
+        for side, limb in self.rig.skeleton.legs.items():
             foot = self.foot(side, time)
             feet[side] = Foot(turned.T @ (foot.place - place), turned.T @ foot.turned)
             poses = self.rig.foot(side, stance.hips, stance.turns)
             aside = math.degrees(apart(poses, feet[side])[4])
-            bone = f"{side}UpperLeg"
-            x, y, z, twist = turns[bone]
-            low, high = BONES[bone].y
+            x, y, z, twist = turns[limb.upper]
+            low, high = self.rig.skeleton.bones[limb.upper].y
             knee = y + aside - min(ANKLE, max(-ANKLE, aside))
-            turns[bone] = (x, min(high, max(low, knee)), z, twist)
+            turns[limb.upper] = (x, min(high, max(low, knee)), z, twist)
         (x, z), (heading,) = self.plan.places.at(time), self.plan.headings.at(time)
         return Shown((x, z), heading, posed(self.rig, replace(stance, turns=turns), feet))
