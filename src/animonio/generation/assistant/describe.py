@@ -9,10 +9,11 @@ from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationEr
 
 from animonio import textfile
 from animonio.character.errors import CharacterError, file_problem, located
+from animonio.character.load import folder
 from animonio.character.parts import library, styles
 from animonio.character.recipe import recipe_problems, title, write_recipe
 from animonio.generation.assistant.client import AssistantError, chat
-from animonio.generation.studio import BRIEF, folder
+from animonio.generation.studio import BRIEF
 from animonio.spec.generation import Brief, GenerationSuggestion
 from animonio.spec.load import parse
 from animonio.spec.models import ID_PATTERN, Id, Text
