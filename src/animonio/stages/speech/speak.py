@@ -42,9 +42,8 @@ def engine_problems(project: Project, engines: Engines) -> list[Problem]:
 
 
 def voice_id(project: Project, line: Line) -> str:
-    if line.speaker is None:
-        return cast("str", line.voice)  # pragma: no mutate
-    return project.characters[line.speaker].voice
+    speaks = line.voice if line.speaker is None else project.characters[line.speaker].voice
+    return cast("str", speaks)  # pragma: no mutate
 
 
 def key(voice: Voice, model: str, text: str) -> str:
