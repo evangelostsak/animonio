@@ -109,7 +109,14 @@ skip_covered = true
 
 [tool.mutmut]
 source_paths = ["src/animonio"]
-also_copy = ["characters/companions/dummy", "characters/dummy", "schema", "workflows"]
+also_copy = [
+    "characters/companions/dummy",
+    "characters/dummy",
+    "environments/forest",
+    "examples",
+    "schema",
+    "workflows",
+]
 pytest_add_cli_args = ["--hypothesis-profile=mutation"]
 pytest_add_cli_args_test_selection = ["tests/unit"]
 
