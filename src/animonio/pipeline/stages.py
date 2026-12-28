@@ -231,10 +231,7 @@ def timeline_outputs(job: Job) -> list[Path]:
 
 
 def timeline_run(job: Job, _: Log) -> Outcome:
-    written = write(job.project, job.work)
-    laid = written.layout
-    change = f"scene {written.changed} changed first" if written.changed else "no scene changed"
-    return said(f"{laid.frames} frames at {laid.fps} fps, {change}")
+    return said(write(job.project, job.work).report)
 
 
 def drawn_assets(project: Project) -> list[str]:
