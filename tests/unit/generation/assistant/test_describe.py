@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from animonio.character.errors import CharacterError
+from animonio.character.load import NOT_AN_ID
 from animonio.character.recipe import build
 from animonio.generation.assistant.client import AssistantError
 from animonio.generation.assistant.describe import (
@@ -294,12 +295,7 @@ class DescribeRecipeTest(Fixture):
             )
         self.assertEqual(
             [str(problem) for problem in raised.exception.problems],
-            [
-                (
-                    f"{self.store / 'Red Fox'}: is not a character id: lowercase letters and "
-                    "digits joined by single hyphens"
-                )
-            ],
+            [f"{self.store / 'Red Fox'}: {NOT_AN_ID}"],
         )
 
 
