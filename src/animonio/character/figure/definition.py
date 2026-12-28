@@ -1,9 +1,10 @@
+from collections.abc import Mapping
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
-from animonio.character.figure.contract import SIDES, STANCE, Turn
-from animonio.spec.character import Input
+from animonio.character.figure.contract import RELAXED, SIDES, TWO_LEGGED, Kind, Skeleton, Turn
+from animonio.spec.character import FilePath, Input
 from animonio.spec.models import Id, Strict, Text, Voice
 
 KIND = "3d"
@@ -60,9 +61,19 @@ def bent(hand: Hand, side: str) -> dict[str, Turn]:
     return turns
 
 
-def standing(hand: Hand) -> dict[str, Turn]:
-    fingers = (bent(hand, side) for side in SIDES)
-    return STANCE | {bone: turn for turns in fingers for bone, turn in turns.items()}
+def standing(skeleton: Skeleton, hands: Mapping[str, Hand]) -> dict[str, Turn]:
+    """Returns how the limbs hang while nothing moves them, with relaxed hands where it has any."""
+    relaxed = [hands[RELAXED]] if skeleton.hand_shapes else []
+    fingers = (bent(hand, side) for hand in relaxed for side in SIDES)
+    return skeleton.stance | {bone: turn for turns in fingers for bone, turn in turns.items()}
+
+
+class Sound(Strict):
+    file: Annotated[
+        FilePath, Field(description="WAV file in the folder of the character, below sounds/.")
+    ]
+    source: Annotated[Text, Field(description="Where the sound comes from.")]
+    license: Annotated[Text, Field(description="License that it may be used under.")]
 
 
 class Definition(Strict):
@@ -70,14 +81,27 @@ class Definition(Strict):
 
     name: Annotated[Text, Field(description="Display name of the character.")]
     kind: Annotated[Literal["3d"], Field(description="Always 3d.")]
+    skeleton: Annotated[
+        Kind,
+        Field(description="Contract that its model fulfils, two-legged or four-legged."),
+    ] = TWO_LEGGED
     input: Annotated[
         Input, Field(description="What the model was made from, such as a description.")
     ]
-    voice: Annotated[Voice, Field(description="Default voice of the character.")]
+    voice: Annotated[
+        Voice | None,
+        Field(description="Default voice of the character; null for one that never speaks."),
+    ] = None
     expressions: Annotated[
         dict[Id, Expression], Field(description="Brows, eyes, and resting mouth by name.")
     ]
-    hands: Annotated[dict[Id, Hand], Field(description="Bends of the fingers by name.")]
+    hands: Annotated[
+        dict[Id, Hand],
+        Field(description="Bends of the fingers by name; only for a two-legged character."),
+    ] = {}
+    sounds: Annotated[
+        dict[Id, Sound], Field(description="Sounds that the character can make, by name.")
+    ] = {}
 
 
 class Outfit(Strict):
