@@ -1,0 +1,20 @@
+character: dummy
+version: 2
+animonio: 0.1.0
+input:
+  description: A wooden artist's mannequin with ball joints and a simple face
+provenance:
+  models: []
+  seeds: []
+  workflows: {}
+  layers: {}
+model:
+  blender: 5.3.1
+  scripts:
+    build.py: 4e0a58a6bcad7168706d9dac79c9845497d39407fbb6271b419ae3fe68076ec5
+    props.py: 72f7b92b955250868f731ab189c74fde1b15d22c181224fd94a92b0e8a0382ee
+files:
+  character.yml: f4cd6b742d93d102fbe958acd5a045f7ec488a32bc1c07c623648837adbabdf5
+  model/character.glb: dc92d14991aded610242caccde310535707e653ef8b8fa52c96711841d6b0dae
+  model/outfits.json: 60900c084e26feb364cf77764f5a9f42d65e5c6222ebc20b15581dfadfe6dee7
+  model/props/flag.glb: aeae45298f599eee3693fc80deedaf7894c140b9aec926c0e3dadd5b96a6cfe7
