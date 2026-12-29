@@ -1,0 +1,18 @@
+name: Dummy
+kind: 3d
+input:
+  description: A wooden artist's mannequin with ball joints and a simple face
+voice: {engine: speech, model: kokoro, voice: am_puck}
+expressions:
+  happy: {brows: happy, mouth: happy}
+  sad: {brows: sad, eyes: half, mouth: sad}
+  surprised: {brows: surprised, eyes: wide, mouth: surprised}
+  afraid: {brows: afraid, eyes: wide, mouth: afraid}
+  determined: {brows: determined, mouth: determined}
+hands:
+  relaxed: {thumb: 0, index: 14, middle: 18, little: 18}
+  open: {thumb: 0, index: 0, middle: 0, little: 0}
+  pointing: {thumb: 26, index: 0, middle: 78, little: 78}
+  gripping: {thumb: 30, index: 66, middle: 70, little: 70}
+props:
+  flag: {hand: gripping}
