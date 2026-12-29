@@ -17,8 +17,9 @@ from animonio.character.figure.contract import (
 )
 from animonio.character.figure.definition import Definition, Wardrobe
 from animonio.character.load import DEFINITION, document
+from animonio.environment import model as thing
 from animonio.spec.character import ModelSource
-from animonio.spec.problems import Problem
+from animonio.spec.problems import Problem, unknown
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 FOLDER = "model"
 MODEL = f"{FOLDER}/character.glb"
 OUTFITS = f"{FOLDER}/outfits.json"
+PROPS = f"{FOLDER}/props"
 SCRIPT = f"{FOLDER}/build.py"
 SOUNDS = "sounds/"
 WAVE = ".wav"
@@ -55,9 +57,15 @@ class Figure:
         return SKELETONS[self.definition.skeleton]
 
     @property
+    def props(self) -> dict[str, Path]:
+        """The model of everything that it can hold, by its name."""
+        return {name: self.directory / PROPS / f"{name}.glb" for name in self.definition.props}
+
+    @property
     def files(self) -> list[Path]:
         sounds = sorted({sound.file for sound in self.definition.sounds.values()})
-        return [self.directory / name for name in (DEFINITION, MODEL, OUTFITS, *sounds)]
+        named = (DEFINITION, MODEL, OUTFITS, *sounds)
+        return [self.directory / name for name in named] + sorted(self.props.values())
 
 
 def lacking(what: str, wanted: Iterable[str], found: Collection[str]) -> list[Problem]:
@@ -77,8 +85,15 @@ def definition_problems(definition: Definition, shapes: Collection[str]) -> list
         for name in wanted
         if name not in found
     ]
-    if definition.hands and not skeleton.hand_shapes:
-        problems.append(Problem("hands", f"is only for a {TWO_LEGGED} character"))
+    if skeleton.hand_shapes:
+        for name, prop in definition.props.items():
+            problems += unknown(f"props.{name}.hand", "hand shape", prop.hand, definition.hands)
+    else:
+        problems += [
+            Problem(field, f"is only for a {TWO_LEGGED} character")
+            for field, given in (("hands", definition.hands), ("props", definition.props))
+            if given
+        ]
     for name, expression in definition.expressions.items():
         for field, value in (("brows", expression.brows), ("mouth", expression.mouth)):
             if value is not None and f"{field}/{value}" not in shapes:
@@ -95,22 +110,35 @@ def wardrobe_problems(wardrobe: Wardrobe, groups: Collection[str]) -> list[Probl
         for accessory in outfit.accessories
         if accessory not in wardrobe.accessories
     ]
-    named = {"always": wardrobe.always}
+    problems += [
+        Problem(f"outfits.{name}.covers", f"wears does not list {group}")
+        for name, outfit in wardrobe.outfits.items()
+        for group in outfit.covers
+        if group not in wardrobe.wears
+    ]
+    named = {"always": wardrobe.always, "wears": wardrobe.wears}
     named |= {f"outfits.{name}.shows": outfit.shows for name, outfit in wardrobe.outfits.items()}
     for name, accessory in wardrobe.accessories.items():
         named[f"accessories.{name}.shows"] = accessory.shows
         named[f"accessories.{name}.hides"] = accessory.hides
-    return problems + [
+    problems += [
         Problem(field, f"the model has no group {group}")
         for field, listed in named.items()
         for group in listed
         if group not in groups
     ]
+    shown = {group for name in wardrobe.outfits for group in wardrobe.worn(name, [])}
+    shown |= {group for accessory in wardrobe.accessories.values() for group in accessory.shows}
+    return problems + [
+        Problem("", f"no outfit and no accessory shows the group {group}")
+        for group in groups
+        if group not in shown
+    ]
 
 
 def weight_problems(wardrobe: Wardrobe, model: glb.Model) -> list[Problem]:
     counts = {
-        name: sum(model.triangles[group] for group in wardrobe.worn(name))
+        name: sum(model.triangles[group] for group in wardrobe.worn(name, None))
         for name in wardrobe.outfits
     }
     return [
@@ -169,8 +197,18 @@ def read_model(path: Path) -> glb.Model:
     return parsed(path, glb.read)
 
 
-def read_surface(figure: Figure, outfit: str) -> dict[str, glb.Array]:
-    return parsed(figure.model, partial(glb.surface, groups=figure.wardrobe.worn(outfit)))
+def read_surface(figure: Figure, groups: frozenset[str]) -> dict[str, glb.Array]:
+    return parsed(figure.model, partial(glb.surface, groups=groups))
+
+
+def thing_problems(path: Path) -> list[FileProblem]:
+    """Returns what is wrong with the model of something without bones, such as a tree or a prop."""
+    try:
+        found = parsed(path, thing.read)
+    except CharacterError as error:
+        return error.problems
+    missing = [] if found.blender else [NO_RELEASE]
+    return [file_problem(path, problem) for problem in (*found.problems, *missing)]
 
 
 def open_figure(directory: Path, character_id: str) -> Figure:
@@ -198,6 +236,7 @@ def load_figure(directory: Path, character_id: str) -> Figure:
     wardrobe = figure.wardrobe
     misfits = wardrobe_problems(wardrobe, model.triangles) or weight_problems(wardrobe, model)
     problems += located(directory / OUTFITS, misfits)
+    problems += [problem for path in figure.props.values() for problem in thing_problems(path)]
     if problems:
         raise CharacterError(problems)
     return figure
