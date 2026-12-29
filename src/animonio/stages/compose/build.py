@@ -21,7 +21,7 @@ from animonio.stages.captions.cues import cues
 from animonio.stages.compose import figure, glyphs
 from animonio.stages.compose.acting import footsteps, surround
 from animonio.stages.compose.acting.camera import Filmed
-from animonio.stages.compose.acting.casting import PUPPET
+from animonio.stages.compose.acting.casting import PUPPET, dressed
 from animonio.stages.compose.acting.direct import Role, Scenery, begun
 from animonio.stages.compose.acting.lively import calls, told
 from animonio.stages.compose.acting.lively.life import life
@@ -207,12 +207,11 @@ def spoken(context: Context, spot: Spot, element: CharacterElement) -> list[Spok
 
 def role(context: Context, spot: Spot, element: CharacterElement) -> Role:
     character, fps = context.figures[element.character], context.video.fps
-    outfit = context.project.characters[element.character].outfit
     shown = window(element, spot.timed)
     return Role(
         element,
         character,
-        outfit or next(iter(character.wardrobe.outfits)),
+        dressed(context.project, element, character),
         shown,
         fps,
         begun(spot.at, element, spot.timed, shown, fps),
@@ -235,7 +234,11 @@ def stage_part(context: Context, scene: Scene, timed: SceneTime, roles: dict[int
     node, published = f"stage-{scene.id}", f"stages/{scene.id}.json"
     space = Space(video.width / video.height)
     lived = life(context.project.seed, scene, timed, video.fps)
-    files = {figure.published(role.figure): role.figure.model for role in roles.values()}
+    files = {
+        figure.published(role.figure, path): path
+        for role in roles.values()
+        for path in (role.figure.model, *role.held.values())
+    }
     if scene.environment is None:
         data = stage(Scenery(space, scene, roles, lived), video.width, video.height)
     else:
