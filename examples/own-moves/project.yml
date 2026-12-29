@@ -1,0 +1,31 @@
+format: {width: 1280, height: 720, fps: 25}
+seed: 15
+voices:
+  host: {engine: speech, model: kokoro, voice: am_puck}
+  guest: {engine: speech, model: kokoro, voice: af_heart}
+characters:
+  plain: {ref: dummy@v1, voice: host}
+  winter: {ref: dummy@v1, voice: guest, outfit: winter}
+assets:
+  room: assets/room.svg
+captions: {burn_in: true}
+scenes:
+  - id: show
+    background: room
+    situations:
+      - {holds: [proud], who: [plain]}
+    elements:
+      - type: character
+        character: plain
+        x: 0.02
+        acts:
+          - {go: {x: 0.34}, face: half-right}
+      - type: character
+        character: winter
+        x: 0.68
+        acts:
+          - {face: half-left, look: plain}
+          - {line: show-2, action: shrug, look: viewer}
+    lines:
+      - {id: show-1, speaker: plain, text: "This is how I walk when I am proud of myself.", hold: 0.4}
+      - {id: show-2, speaker: winter, text: "I have no idea what it is about.", hold: 0.6}

@@ -22,7 +22,8 @@ from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write
 
 HOST = "debian-13"
 STACK = "/opt/animonio"
-STORES = tuple(f"{STACK}/{name}" for name in ("characters", "environments", "projects"))
+OWN = ("actions", "movements", "situations")
+STORES = tuple(f"{STACK}/{name}" for name in ("characters", "environments", *OWN, "projects"))
 COMPOSE = ("docker", "compose", "--project-directory", STACK)
 SHARED = "/usr/share/animonio"
 RENDERS = "/var/lib/animonio/deploy-test"
@@ -37,6 +38,7 @@ COPIED = (
     f"characters/{COMPANION}/v1",
     "characters/dummy/v1",
     "environments/forest/v1",
+    *OWN,
     "projects/forest-walk",
 )
 ARCHIVE = "/srv/animonio-app.tar"
@@ -175,6 +177,7 @@ class AnimonioRoleTest(unittest.TestCase):
         cls.rendered = cls.worker(
             *("animonio", "render", "--engines", "/etc/animonio/engines.yml"),
             *("--characters", f"{SHARED}/characters", "--environments", f"{SHARED}/environments"),
+            *("--workspace", SHARED),
             *("--work", f"{RENDERS}/work", "--workers", "2", "--output", output),
             f"{SHARED}/projects/forest-walk/project.yml",
         )
@@ -224,8 +227,8 @@ class AnimonioRoleTest(unittest.TestCase):
         self.assertEqual(
             sorted(names),
             [
-                *(".env", "characters", "compose.yml", "config", "config/engines.yml"),
-                *("environments", "projects"),
+                *(".env", "actions", "characters", "compose.yml", "config", "config/engines.yml"),
+                *("environments", "movements", "projects", "situations"),
             ],
         )
 

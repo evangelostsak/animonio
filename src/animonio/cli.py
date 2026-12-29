@@ -55,6 +55,13 @@ from animonio.stages.captions.build import build
 from animonio.stages.compose import clips
 from animonio.stages.compose.acting import rehearse
 from animonio.stages.compose.acting.lively import told
+from animonio.stages.compose.acting.lively.files import (
+    ACTIONS,
+    MOVEMENTS,
+    SITUATIONS,
+    Library,
+    check_situation,
+)
 from animonio.stages.compose.build import compose
 from animonio.stages.compose.inputs import ComposeError, Stores
 from animonio.stages.lipsync.rhubarb import LipSyncError
@@ -153,6 +160,7 @@ def add_render_command(commands: argparse._SubParsersAction[argparse.ArgumentPar
         help=f"run this stage and every later one even when unchanged: {', '.join(STAGE_NAMES)}",
     )
     add_environments(renderer)
+    add_library(renderer)
     renderer.add_argument("project", type=Path, help="the project file")
 
 
@@ -468,9 +476,42 @@ def add_action_commands(commands: argparse._SubParsersAction[argparse.ArgumentPa
         "--output", type=Path, required=True, metavar="FILE", help="the SVG file to write"
     )
     for parser in (validate, review):
+        add_library(parser)
         parser.add_argument(
-            "name", metavar="NAME", help="an action of the library, or the path of a .yml file"
+            "name", metavar="NAME", help="the name of an action, or the path of a .yml file"
         )
+
+
+def add_situation_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    situation = commands.add_parser("situation", help="validate the situations of 3D characters")
+    actions = situation.add_subparsers(metavar="ACTION", required=True)
+    parser = strict(
+        actions.add_parser(
+            "validate", help="check a situation and its small movements for every skeleton"
+        )
+    )
+    add_library(parser)
+    parser.add_argument("name", metavar="NAME", help="the name of a situation")
+
+
+def library(value: str) -> Library:
+    if not Path(value).is_dir():
+        message = f"{value!r} is no folder"
+        raise argparse.ArgumentTypeError(message)
+    return Library(Path(value))
+
+
+def add_library(parser: argparse.ArgumentParser) -> None:
+    # Exception: most projects name only what comes with Animonio, and one that names a file of a
+    # workspace that was left out fails with the name.
+    parser.add_argument(
+        "--workspace",
+        type=library,
+        default=Library(None),
+        dest="library",
+        metavar="DIR",
+        help=f"the workspace whose {ACTIONS}/, {MOVEMENTS}/, and {SITUATIONS}/ have a name too",
+    )
 
 
 def add_environments(parser: argparse.ArgumentParser) -> None:
@@ -516,7 +557,9 @@ def add_workspace_commands(commands: argparse._SubParsersAction[argparse.Argumen
     )
     checker = strict(
         actions.add_parser(
-            "check", help="check every frozen version against its manifest, and every project"
+            "check",
+            help="check every frozen version against its manifest, every action, small movement, "
+            "and situation, and every project",
         )
     )
     for parser in (creator, checker):
@@ -556,6 +599,7 @@ def add_compose_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
             help=f"the work directory that holds {held}",
         )
         add_environments(parser)
+        add_library(parser)
         parser.add_argument("project", type=Path, help="the project file")
 
 
@@ -576,6 +620,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="the directory that holds the characters",
     )
     add_environments(validate)
+    add_library(validate)
     validate.add_argument("project", type=Path, help="the project file")
     export = strict(
         commands.add_parser("schema", help="write the JSON Schema of the project file format")
@@ -709,6 +754,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_render_command(commands)
     add_character_commands(commands)
     add_action_commands(commands)
+    add_situation_commands(commands)
     add_environment_commands(commands)
     add_workspace_commands(commands)
     add_generate_command(commands)
@@ -732,10 +778,14 @@ def validate(arguments: argparse.Namespace) -> int:
     ]
     if unreadable:
         return report(project, SpecError(unreadable))
-    stores = Stores(arguments.characters, arguments.environments)
+    stores = Stores(arguments.characters, arguments.environments, arguments.library)
     unfrozen = rehearse.unfrozen(loaded, stores)
     if unfrozen:
         return character_problems(CharacterError(unfrozen))
+    try:
+        rehearse.owned(loaded, stores)
+    except CharacterError as error:
+        return character_problems(error)
     wrong = rehearse.problems(loaded, stores)
     if wrong:
         return report(project, SpecError(wrong))
@@ -832,7 +882,7 @@ def lip_sync(arguments: argparse.Namespace) -> int:
 def composition(arguments: argparse.Namespace) -> int:
     project = arguments.project
     tools = clips.Tools(ffmpeg.run, probe.run)
-    stores = Stores(arguments.characters, arguments.environments)
+    stores = Stores(arguments.characters, arguments.environments, arguments.library)
     try:
         composed = compose(load(project), project.parent, stores, arguments.work, tools)
     except SpecError as error:
@@ -848,7 +898,7 @@ def composition(arguments: argparse.Namespace) -> int:
 
 def acting(arguments: argparse.Namespace) -> int:
     project = arguments.project
-    stores = Stores(arguments.characters, arguments.environments)
+    stores = Stores(arguments.characters, arguments.environments, arguments.library)
     try:
         loaded = load(project)
         if arguments.seed is not None:
@@ -949,7 +999,7 @@ def produce(arguments: argparse.Namespace) -> int:
 
     renderer = HyperFrames(arguments.workers, work / CACHE)
     tools = PipelineTools(ffmpeg.run, probe.run, renderer, capture, ffmpeg.version)
-    stores = Stores(arguments.characters, arguments.environments)
+    stores = Stores(arguments.characters, arguments.environments, arguments.library)
     request = Request(project, arguments.engines, stores, work, arguments.output, arguments.start)
     succeeded = render_project(request, tools, Console(say, warn, progress), time.monotonic, STAGES)
     return 0 if succeeded else 1
@@ -978,14 +1028,14 @@ def movement(arguments: argparse.Namespace) -> int:
     name = arguments.name
     try:
         if arguments.action == "validate":
-            check_action(name)
+            check_action(name, arguments.library.actions)
             sys.stdout.write(f"{name}: valid\n")
             return 0
         found = load_any(arguments.characters, arguments.character)
         if not isinstance(found, Figure):
             sys.stderr.write(f"{found.directory}: only a 3D character plays actions\n")
             return 1
-        action = load_action(name, found.skeleton.kind)
+        action = load_action(name, found.skeleton.kind, arguments.library.actions)
     except CharacterError as error:
         return character_problems(error)
     try:
@@ -994,6 +1044,15 @@ def movement(arguments: argparse.Namespace) -> int:
         sys.stderr.write(f"{found.directory}: {error}\n")
         return 1
     textfile.write(arguments.output, drawn)
+    return 0
+
+
+def situated(arguments: argparse.Namespace) -> int:
+    try:
+        check_situation(arguments.name, arguments.library)
+    except CharacterError as error:
+        return character_problems(error)
+    sys.stdout.write(f"{arguments.name}: valid\n")
     return 0
 
 
@@ -1052,10 +1111,13 @@ def workspace(arguments: argparse.Namespace) -> int:
             examples = workspaces.create(arguments.source, directory)
             sys.stdout.write(f"{directory}: created with {examples} example projects\n")
             return 0
-        frozen, projects = workspaces.check(directory)
+        frozen, own, projects = workspaces.check(directory)
     except CharacterError as error:
         return character_problems(error)
-    sys.stdout.write(f"{directory}: {frozen} frozen versions and {projects} projects are whole\n")
+    sys.stdout.write(
+        f"{directory}: {frozen} frozen versions, {own} own files, and {projects} projects "
+        "are whole\n"
+    )
     return 0
 
 
@@ -1245,6 +1307,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "render": produce,
     "character": character,
     "action": movement,
+    "situation": situated,
     "environment": surroundings,
     "workspace": workspace,
     "generate": generate_images,

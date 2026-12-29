@@ -423,6 +423,7 @@ class MakefileBehaviourTest(unittest.TestCase):
             f"{worker} animonio render --engines /etc/animonio/engines.yml "
             "--characters /var/lib/animonio/input/tour/characters "
             "--environments /var/lib/animonio/input/tour/environments "
+            "--workspace /var/lib/animonio/input/tour "
             "--work /var/lib/animonio/work/tour --workers 2 "
             "--output /var/lib/animonio/output/tour/tour.mp4 "
             "/var/lib/animonio/input/tour/project/project.yml || status=$?;",

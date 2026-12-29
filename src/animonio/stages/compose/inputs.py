@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from animonio.stages.compose.acting.lively.files import Library
+
 
 class ComposeError(Exception):
     pass
@@ -24,10 +26,12 @@ class Stores:
     """Args:
     characters: the directory that holds the frozen character versions.
     environments: the directory that holds the frozen environment versions.
+    library: the actions, small movements, and situations that have a name.
     """
 
     characters: Path
     environments: Path
+    library: Library
 
 
 class Read(BaseModel):

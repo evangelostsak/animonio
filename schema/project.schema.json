@@ -36,7 +36,7 @@
             }
           ],
           "default": null,
-          "description": "Action of the library that the character plays; walk, run, or trot only with go.",
+          "description": "Action that the character plays; walk, run, or trot only with go.",
           "title": "Action"
         },
         "go": {

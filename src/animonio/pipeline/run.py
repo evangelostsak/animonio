@@ -224,6 +224,7 @@ def render_project(
             request.project,
             valid.engines,
             request.stores,
+            valid.own_files,
             request.work,
             tools,
             valid.ffmpeg_version,

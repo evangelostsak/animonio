@@ -5,8 +5,7 @@ from typing import TYPE_CHECKING
 
 from animonio import textfile
 from animonio.spec.problems import SpecError
-from animonio.stages.compose.acting import casting, surround
-from animonio.stages.compose.acting.rehearse import sceneries, settled
+from animonio.stages.compose.acting.rehearse import gathered, sceneries, settled
 from animonio.stages.timeline.layout import read
 
 if TYPE_CHECKING:
@@ -62,19 +61,18 @@ def write(directed: Mapping[str, Scenery], work: Path) -> None:
 def lines(project: Project, stores: Stores, work: Path) -> list[str]:
     """Args:
     project: the project.
-    stores: the directories that hold the frozen characters and environments.
+    stores: the directories that hold the frozen characters and environments, and what has a name.
     work: the work directory that holds the timeline.
 
     Returns one line for everything that a character does on its own.
     """
     laid = read(project, work)
-    actors = casting.cast(project, stores.characters)
-    worlds = surround.worlds(project, stores.environments)
-    wrong = settled(project, actors, worlds)
+    ensemble = gathered(project, stores)
+    wrong = settled(project, ensemble)
     if wrong:
         raise SpecError(wrong)
     found = []
-    for scene, deeds in told(sceneries(project, laid, actors, worlds)).items():
+    for scene, deeds in told(sceneries(project, laid, ensemble)).items():
         for deed in deeds:
             because = "" if deed["because"] is None else f" because {deed['because']}"
             found.append(

@@ -1,6 +1,7 @@
 import unittest
 from typing import Any
 
+from animonio.pipeline.cache import digest
 from animonio.pipeline.validate import InvalidError, Validated, validate
 from animonio.spec.engines import Engines
 from animonio.spec.load import load, load_engines
@@ -44,7 +45,7 @@ class ValidateTest(unittest.TestCase):
         studio = self.studio
         self.assertEqual(
             self.validate(),
-            Validated(load(studio.project), load_engines(studio.engines), FFMPEG_VERSION),
+            Validated(load(studio.project), load_engines(studio.engines), {}, FFMPEG_VERSION),
         )
         self.assertEqual(self.asked, ["version"])
 
@@ -121,11 +122,14 @@ class ValidateTest(unittest.TestCase):
         layer.chmod(0o644)
         layer.write_text("changed", encoding="utf-8")
         self.assertEqual(self.problems(), [f"{layer}: no longer matches its hash in manifest.yml"])
-        self.studio.write_project(
-            {**document(), "characters": {"ada": {"ref": "ada@v2", "voice": "narrator"}}}
+        refs = {"ada": "ada@v2", "unseen": "ada@v3"}
+        characters = {name: {"ref": ref, "voice": "narrator"} for name, ref in refs.items()}
+        self.studio.write_project({**document(), "characters": characters})
+        store = self.studio.characters / "ada"
+        self.assertEqual(
+            self.problems(),
+            [f"{store / v}: is missing, so ada@{v} is not frozen" for v in ("v2", "v3")],
         )
-        missing = self.studio.characters / "ada" / "v2"
-        self.assertEqual(self.problems(), [f"{missing}: is missing, so ada@v2 is not frozen"])
 
     def test_what_a_character_cannot_do_carries_the_project_file(self) -> None:
         value = document()
@@ -140,6 +144,24 @@ class ValidateTest(unittest.TestCase):
                 ),
                 f"{self.studio.project}: scenes[0].elements[0].pose: ada@v1 has no pose 'jump'",
             ],
+        )
+
+    def test_the_files_of_the_workspace_come_back_with_their_digests_or_problems(self) -> None:
+        space = self.studio.write_moves()
+        names = (
+            "actions/two-legged/shrug.yml",
+            "situations/two-legged/proud.yml",
+            "movements/two-legged/nod.yml",
+        )
+        self.assertEqual(self.validate().own_files, {name: digest(space / name) for name in names})
+        self.asked.clear()
+        for name in names:
+            path = space / name
+            path.write_text(f"{path.read_text('utf-8')}shine: 1\n", encoding="utf-8")
+        self.studio.open_workspace(space)
+        self.assertEqual(
+            self.problems(),
+            [f"{space / name}: shine: is not a known field" for name in names[:2]],
         )
 
     def test_a_missing_ffmpeg_stops_the_run(self) -> None:

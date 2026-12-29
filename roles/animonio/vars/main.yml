@@ -12,6 +12,9 @@ animonio_config_directory: "{{ animonio_stack_directory }}/config"
 animonio_workspace_stores:
   - characters
   - environments
+  - actions
+  - movements
+  - situations
   - projects
 animonio_speech_url: http://speech:8000
 animonio_speech_timeout: 600

@@ -21,11 +21,11 @@ from animonio.stages.captions.cues import cues
 from animonio.stages.compose import figure, glyphs
 from animonio.stages.compose.acting import footsteps, surround
 from animonio.stages.compose.acting.camera import Filmed
-from animonio.stages.compose.acting.casting import PUPPET, cast
+from animonio.stages.compose.acting.casting import PUPPET
 from animonio.stages.compose.acting.direct import Role, Scenery, begun
 from animonio.stages.compose.acting.lively import calls, told
 from animonio.stages.compose.acting.lively.life import life
-from animonio.stages.compose.acting.rehearse import sceneries, settled
+from animonio.stages.compose.acting.rehearse import gathered, sceneries, settled
 from animonio.stages.compose.acting.space import Space
 from animonio.stages.compose.acting.stage import filmed_stage, play, stage
 from animonio.stages.compose.clips import SUFFIX, Cut, extract
@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from animonio.character.load import Character
     from animonio.environment.load import Footage, World
     from animonio.spec.models import Clip, Element, Project, Scene, TextElement
+    from animonio.stages.compose.acting.lively.files import Library
     from animonio.stages.compose.clips import Tools
     from animonio.stages.compose.inputs import Stores
     from animonio.stages.timeline.layout import Layout, SceneTime
@@ -106,6 +107,7 @@ class Context:
     figures: the 3D characters, by their id in the project.
     clips: the pictures of every video clip, by its asset id or by its key in an environment.
     worlds: the environments by their version, such as forest@v1.
+    library: the actions, small movements, and situations that have a name.
     """
 
     project: Project
@@ -115,7 +117,8 @@ class Context:
     cast: dict[str, Character]
     figures: dict[str, Figure]
     clips: dict[str, list[Path]]
-    worlds: dict[str, World]
+    worlds: Mapping[str, World]
+    library: Library
 
 
 def seconds(frames: int, fps: int) -> str:
@@ -215,6 +218,7 @@ def role(context: Context, spot: Spot, element: CharacterElement) -> Role:
         begun(spot.at, element, spot.timed, shown, fps),
         spoken(context, spot, element),
         schedule(context.project.seed, spot.node, *shown, fps),
+        context.library,
     )
 
 
@@ -555,7 +559,7 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
     """Args:
     project: the project to compose.
     source: the directory of the project file, which asset paths start from.
-    stores: the directories that hold the frozen characters and environments.
+    stores: the directories that hold the frozen characters and environments, and what has a name.
     work: the work directory that holds the timeline, the cues, and the words, and receives the
         composition, the times of the footsteps, the sounds that the 3D characters make, and what
         they do on their own.
@@ -565,9 +569,9 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
     """
     laid = read(project, work)
     video = Video(project.format.fps, project.format.width, project.format.height)
-    actors = cast(project, stores.characters)
-    worlds = surround.worlds(project, stores.environments)
-    wrong = settled(project, actors, worlds)
+    ensemble = gathered(project, stores)
+    actors, worlds = ensemble.actors, ensemble.worlds
+    wrong = settled(project, ensemble)
     if wrong:
         raise SpecError(wrong)
     figures = {name: actor for name, actor in actors.items() if isinstance(actor, Figure)}
@@ -582,9 +586,11 @@ def compose(project: Project, source: Path, stores: Stores, work: Path, tools: T
     ]
     with tempfile.TemporaryDirectory(dir=work) as staged:
         clips = {cut.name: extract(tools, cut, Path(staged) / cut.name) for cut in cuts}
-        context = Context(project, source, work, video, flat, figures, clips, worlds)
+        context = Context(
+            project, source, work, video, flat, figures, clips, worlds, stores.library
+        )
         composed = publish(context, laid)
-    directed = sceneries(project, laid, actors, worlds)
+    directed = sceneries(project, laid, ensemble)
     footsteps.write(directed, work)
     calls.write(directed, work)
     told.write(directed, work)

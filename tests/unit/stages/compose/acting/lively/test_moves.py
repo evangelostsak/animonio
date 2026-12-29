@@ -18,7 +18,14 @@ from animonio.stages.compose.acting.lively.moves import (
 from animonio.stages.timeline.layout import LineTime, SceneTime
 from tests.unit.character.figure.action.bodies import HANDS
 from tests.unit.character.figure.action.test_rig import CloseTest
-from tests.unit.stages.compose.acting.lively.roles import DOG, DUMMY, character, dog, scenery
+from tests.unit.stages.compose.acting.lively.roles import (
+    DOG,
+    DUMMY,
+    LIBRARY,
+    character,
+    dog,
+    scenery,
+)
 
 LONG = SceneTime("walk", 0, 3000, (LineTime("l01", 100, 110),))
 PERSON, ANIMAL = DUMMY.skeleton, DOG.skeleton
@@ -44,7 +51,9 @@ class SmallTest(CloseTest):
             ("shift-weight", False, ()),
         ):
             with self.subTest(name=name, swapped=swapped):
-                made = varied(motion(movement(name, TWO_LEGGED), HANDS), 1, 1, swapped=swapped)
+                made = varied(
+                    motion(movement(name, TWO_LEGGED, LIBRARY), HANDS), 1, 1, swapped=swapped
+                )
                 found = small(made, PERSON)
                 self.assertEqual(found.turns, made.turns)
                 arms = {
@@ -59,24 +68,31 @@ class SmallTest(CloseTest):
                 self.assertEqual(set(BONES) - found.loose, arms | head)
 
     def test_an_arm_counts_as_lifted_only_beyond_15_degrees(self) -> None:
-        made = motion(movement("shift-weight", TWO_LEGGED), HANDS)
+        made = motion(movement("shift-weight", TWO_LEGGED, LIBRARY), HANDS)
         for lift, held in ((15, False), (15.5, True)):
             with self.subTest(lift=lift):
                 track = Track(((0, -5), (1, lift - 5)), (0, 0))
                 turned = replace(made, turns=made.turns | {("leftUpperArm", "x"): track})
                 self.assertEqual("leftHand" not in small(turned, PERSON).loose, held)
 
+    def test_an_arm_that_a_movement_does_not_name_is_left_to_the_situation(self) -> None:
+        made = replace(motion(movement("shift-weight", TWO_LEGGED, LIBRARY), HANDS), turns={})
+        self.assertEqual(small(made, PERSON).loose, set(BONES))
+        aside = {("rightUpperArm", "z"): Track(((0, 0), (1, 40)), (0, 0))}
+        found = small(replace(made, turns=aside), PERSON).loose
+        self.assertEqual({"rightHand", "leftHand", "head"} & found, {"leftHand"})
+
     def test_an_animal_holds_the_head_that_it_moves_and_nothing_else(self) -> None:
         for name, held in (("head-tilt", {"neck", "head"}), ("ear-flick", set())):
             with self.subTest(name=name):
-                made = motion(movement(name, FOUR_LEGGED), {})
+                made = motion(movement(name, FOUR_LEGGED, LIBRARY), {})
                 found = small(made, ANIMAL)
                 self.assertEqual(found.turns, made.turns)
                 self.assertEqual(set(ANIMAL.bones) - found.loose, held)
         for bone, holds in (("neck", True), ("head", True), ("chest", False)):
             with self.subTest(bone=bone):
                 track = Track(((0, -5), (1, 11)), (0, 0))
-                nods = replace(motion(movement("ear-flick", FOUR_LEGGED), {}), turns={})
+                nods = replace(motion(movement("ear-flick", FOUR_LEGGED, LIBRARY), {}), turns={})
                 found = small(replace(nods, turns={(bone, "z"): track}), ANIMAL)
                 self.assertEqual("head" not in found.loose, holds)
 
@@ -108,7 +124,7 @@ class MovesTest(CloseTest):
         named = kinds(found)
         self.assertEqual(
             set(named),
-            {f"plays {kind}" for kind in situation(TWO_LEGGED, "calm").movements.kinds},
+            {f"plays {kind}" for kind in situation(LIBRARY, TWO_LEGGED, "calm").movements.kinds},
         )
         for before, after in pairwise(named):
             self.assertNotEqual(before, after)
@@ -135,7 +151,7 @@ class MovesTest(CloseTest):
 
     def test_a_movement_is_the_one_of_the_library_at_its_own_pace_size_and_side(self) -> None:
         chance = random.Random("7/walk/0/moves")  # noqa: S311
-        calm = situation(TWO_LEGGED, "calm").movements
+        calm = situation(LIBRARY, TWO_LEGGED, "calm").movements
         time, last, expected = (0.5 + chance.random()) * 8, "", []
         while time < 300:
             others = {name: share for name, share in calm.kinds.items() if name != last}
@@ -143,7 +159,7 @@ class MovesTest(CloseTest):
             pace, size = 0.85 + 0.35 * chance.random(), 0.88 + 0.12 * chance.random()
             swapped = chance.random() < 0.5
             chance.random()
-            plain = motion(movement(last, TWO_LEGGED), DUMMY.definition.hands)
+            plain = motion(movement(last, TWO_LEGGED, LIBRARY), DUMMY.definition.hands)
             made = varied(plain, pace, size, swapped=swapped)
             expected.append((time, f"plays {last}", small(made, PERSON)))
             time += (0.5 + chance.random()) * 8
@@ -183,7 +199,7 @@ class MovesTest(CloseTest):
         found = own(situations=settings)
         for name, first, last in (("joyful", 0, 150), ("tired", 150, 300)):
             during = [move for move in found if first <= move.deed.starts < last]
-            wanted = situation(TWO_LEGGED, name).movements
+            wanted = situation(LIBRARY, TWO_LEGGED, name).movements
             self.assertLessEqual(set(kinds(during)), {f"plays {kind}" for kind in wanted.kinds})
             self.assertAlmostEqual(len(during), 150 / wanted.every, delta=9)
 
@@ -203,7 +219,7 @@ class MovesTest(CloseTest):
         self.assertEqual([move.deed.because for move in starts], ["sound bang", "sound knock"])
         for move, heard in zip(starts, (100, 150), strict=True):
             self.assertTrue(heard + 0.2 <= move.deed.starts <= heard + 0.5)
-        startle = motion(movement("startle", TWO_LEGGED), DUMMY.definition.hands)
+        startle = motion(movement("startle", TWO_LEGGED, LIBRARY), DUMMY.definition.hands)
         self.assertEqual(starts[0].motion, small(varied(startle, 1, 1), PERSON))
         self.assertEqual(starts[1].motion, small(varied(startle, 1, 0.5), PERSON))
         named = [move.deed.starts for move in found]
@@ -234,7 +250,7 @@ class MovesTest(CloseTest):
     def test_an_animal_makes_its_own_small_movements(self) -> None:
         made = scenery(dog(lively=1), timed=LONG)
         _, found, _ = made.performances[0]
-        wanted = situation(FOUR_LEGGED, "calm").movements.kinds
+        wanted = situation(LIBRARY, FOUR_LEGGED, "calm").movements.kinds
         self.assertEqual(set(kinds(found)), {f"plays {kind}" for kind in wanted})
         self.assertLessEqual(
             {bone for move in found for bone in move.motion.loose}, {*ANIMAL.bones}
@@ -247,7 +263,7 @@ class MovesTest(CloseTest):
         answers = [move for move in found if move.deed.because is not None]
         self.assertGreater(len(answers), 5)
         self.assertEqual({move.deed.because for move in answers}, {"ann plays wave"})
-        plain = motion(movement("head-tilt", FOUR_LEGGED), {})
+        plain = motion(movement("head-tilt", FOUR_LEGGED, LIBRARY), {})
         sides = [small(varied(plain, 1, 1, swapped=swapped), ANIMAL) for swapped in (False, True)]
         self.assertEqual([side in [move.motion for move in answers] for side in sides], [True] * 2)
         self.assertEqual([move for move in answers if move.motion not in sides], [])
@@ -263,7 +279,7 @@ class MovesTest(CloseTest):
             for move in made.performances[0][1]
             if move.deed.because is not None
         ]
-        startle = small(motion(movement("startle", FOUR_LEGGED), {}), ANIMAL)
+        startle = small(motion(movement("startle", FOUR_LEGGED, LIBRARY), {}), ANIMAL)
         self.assertEqual(because, [("plays startle", startle)])
 
     def test_nothing_starts_after_the_character_has_left(self) -> None:
@@ -279,9 +295,9 @@ class MovesTest(CloseTest):
 
     def test_a_situation_with_one_kind_repeats_it(self) -> None:
         role = scenery(character(lively=1), timed=LONG).roles[0]
-        only = situation(TWO_LEGGED, "calm").model_copy(
+        only = situation(LIBRARY, TWO_LEGGED, "calm").model_copy(
             update={
-                "movements": situation(TWO_LEGGED, "calm").movements.model_copy(
+                "movements": situation(LIBRARY, TWO_LEGGED, "calm").movements.model_copy(
                     update={"kinds": {"bounce": 1}}
                 )
             }

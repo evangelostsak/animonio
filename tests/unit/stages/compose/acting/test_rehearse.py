@@ -1,17 +1,20 @@
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from animonio.character.freeze import freeze
 from animonio.character.load import load as load_character
 from animonio.spec.models import CharacterElement, Project
-from animonio.stages.compose.acting import casting, surround
+from animonio.stages.compose.acting import casting
 from animonio.stages.compose.acting.camera import Filmed, check, path
-from animonio.stages.compose.acting.casting import cast
 from animonio.stages.compose.acting.direct import Scenery
+from animonio.stages.compose.acting.lively.files import Library
 from animonio.stages.compose.acting.lively.life import life
 from animonio.stages.compose.acting.rehearse import (
+    gathered,
     guessed,
+    owned,
     problems,
     rehearsed,
     sceneries,
@@ -24,11 +27,12 @@ from animonio.stages.compose.acting.stage import play
 from animonio.stages.compose.inputs import Stores
 from animonio.stages.compose.schedule import schedule
 from animonio.stages.timeline.layout import layout
+from tests.repository import ROOT
 from tests.unit.character.figure.action.test_rig import CloseTest
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.environment.worlds import frozen_world
 from tests.unit.pipeline.documents import minimal
-from tests.unit.stages.compose.acting.lively.roles import character
+from tests.unit.stages.compose.acting.lively.roles import LIBRARY, character
 from tests.unit.stages.compose.studio import write_dummy
 
 TEXT = {"type": "text", "text": "Hi", "id": "title"}
@@ -50,7 +54,7 @@ class RehearseTest(CloseTest):
         workspace = tempfile.TemporaryDirectory()
         cls.addClassCleanup(workspace.cleanup)
         root = Path(workspace.name)
-        cls.stores = Stores(root / "characters", root / "environments")
+        cls.stores = Stores(root / "characters", root / "environments", LIBRARY)
         write_character(cls.stores.characters, "max", definition(), EVERY_LAYER)
         freeze(load_character(cls.stores.characters, "max"))
         freeze(write_dummy(cls.stores.characters))
@@ -102,10 +106,10 @@ class SettledTest(RehearseTest):
 
     def test_everything_that_a_character_cannot_do_comes_first(self) -> None:
         project = self.project(doll({"action": "dance", "go": "moon"}))
-        actors = cast(project, self.stores.characters)
-        worlds = surround.worlds(project, self.stores.environments)
-        found = [str(problem) for problem in settled(project, actors, worlds)]
-        self.assertEqual(found[:1], [str(one) for one in casting.problems(project, actors)])
+        ensemble = gathered(project, self.stores)
+        found = [str(problem) for problem in settled(project, ensemble)]
+        first = casting.problems(project, ensemble.actors, LIBRARY)
+        self.assertEqual(found[:1], [str(one) for one in first])
         self.assertEqual(
             found[1:],
             ["scenes[1].elements[0].acts[0].go: unknown name 'moon', expected one of: gate, well"],
@@ -135,6 +139,22 @@ class SettledTest(RehearseTest):
 
     def test_scenes_without_an_environment_are_left_alone(self) -> None:
         self.assertEqual(self.found(doll(x=2), environment=None), [])
+
+    def test_the_files_of_the_workspace_are_known_and_named(self) -> None:
+        examples = ROOT / "examples"
+        stores = replace(self.stores, library=Library(examples))
+        project = self.project(doll({"action": "shrug"}), situations=[{"holds": ["proud"]}])
+        self.assertEqual(len(problems(project, self.stores)), 2)
+        self.assertEqual(problems(project, stores), [])
+        self.assertEqual(
+            owned(project, stores),
+            [
+                examples / "actions/two-legged/shrug.yml",
+                examples / "situations/two-legged/proud.yml",
+                examples / "movements/two-legged/nod.yml",
+            ],
+        )
+        self.assertEqual(owned(self.project(doll({"action": "wave"})), stores), [])
 
 
 class GuessTest(RehearseTest):
@@ -183,12 +203,13 @@ class GuessTest(RehearseTest):
             update={"outfit": "winter"}
         )
         timed = layout(project, guessed(project)).scenes[1]
-        actors = cast(project, self.stores.characters)
-        roles = rehearsed(project, project.scenes[1], timed, actors)
+        ensemble = gathered(project, self.stores)
+        roles = rehearsed(project, project.scenes[1], timed, ensemble)
         self.assertEqual(list(roles), [2])
         role, shown = roles[2], (timed.lines[1].start, timed.end)
         self.assertEqual(
-            (role.element, role.figure), (project.scenes[1].elements[2], actors["doll"])
+            (role.element, role.figure, role.library),
+            (project.scenes[1].elements[2], ensemble.actors["doll"], LIBRARY),
         )
         self.assertEqual((role.outfit, role.window, role.fps), ("winter", shown, 10))
         self.assertEqual([one.act.action for one in role.begun], ["wave"])
@@ -198,16 +219,15 @@ class GuessTest(RehearseTest):
     def test_a_character_without_an_outfit_wears_its_first(self) -> None:
         project = self.project(doll())
         timed = layout(project, guessed(project)).scenes[1]
-        actors = cast(project, self.stores.characters)
-        roles = rehearsed(project, project.scenes[1], timed, actors)
+        roles = rehearsed(project, project.scenes[1], timed, gathered(project, self.stores))
         self.assertEqual(roles[0].outfit, "plain")
 
     def test_an_act_of_a_figure_is_named_with_its_element(self) -> None:
         project = self.project(TEXT, doll({"after": 50, "action": "wave"}))
         timed = layout(project, guessed(project)).scenes[1]
-        actors = cast(project, self.stores.characters)
+        ensemble = gathered(project, self.stores)
         with self.assertRaisesRegex(Exception, r"^elements\[1\]\.acts\[0\]\.after: starts"):
-            rehearsed(project, project.scenes[1], timed, actors)
+            rehearsed(project, project.scenes[1], timed, ensemble)
 
 
 class SceneryTest(RehearseTest):
@@ -217,17 +237,18 @@ class SceneryTest(RehearseTest):
         document["format"].update(width=1080, height=1920)
         document["seed"] = 5
         project = Project.model_validate(document)
-        actors = cast(project, self.stores.characters)
-        worlds = surround.worlds(project, self.stores.environments)
+        ensemble = gathered(project, self.stores)
         laid = layout(project, guessed(project))
-        found = sceneries(project, laid, actors, worlds)
+        found = sceneries(project, laid, ensemble)
         self.assertEqual(list(found), ["before", "walk"])
         self.assertEqual((found["before"].around, found["before"].roles), (None, {}))
         made = found["walk"]
-        self.assertEqual(made.around, worlds["meadow@v1"].definition)
+        self.assertEqual(made.around, ensemble.worlds["meadow@v1"].definition)
         self.assertEqual((made.space, made.scene), (Space(1080 / 1920), project.scenes[1]))
         self.assertEqual(made.life, life(5, project.scenes[1], laid.scenes[1], 10))
-        self.assertEqual(made.roles, rehearsed(project, project.scenes[1], laid.scenes[1], actors))
+        self.assertEqual(
+            made.roles, rehearsed(project, project.scenes[1], laid.scenes[1], ensemble)
+        )
 
 
 class EdgeTest(RehearseTest):
@@ -242,14 +263,14 @@ class EdgeTest(RehearseTest):
         document["scenes"][1]["camera"] = [{"after": 1, "seconds": 0, "frame": "wide"}]
         wide = Project.model_validate(document)
         laid = layout(wide, guessed(wide))
-        actors = cast(wide, self.stores.characters)
-        world = surround.worlds(wide, self.stores.environments)[ref]
+        ensemble = gathered(wide, self.stores)
+        world = ensemble.worlds[ref]
         for burn_in in (False, True):
             with self.subTest(burn_in=burn_in):
                 shown = wide.model_copy(
                     update={"captions": wide.captions.model_copy(update={"burn_in": burn_in})}
                 )
-                roles = rehearsed(shown, shown.scenes[1], laid.scenes[1], actors)
+                roles = rehearsed(shown, shown.scenes[1], laid.scenes[1], ensemble)
                 made = Scenery(
                     Space(16 / 9),
                     shown.scenes[1],

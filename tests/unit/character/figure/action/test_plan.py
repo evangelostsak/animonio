@@ -23,6 +23,7 @@ from animonio.character.figure.action.travel import Route, Trip, trip
 from animonio.character.figure.contract import BONES, FOUR_LEGGED, SIDES, SKELETONS, TWO_LEGGED
 from tests.unit.character.figure.action.bodies import (
     HANDS,
+    SHELF,
     Array,
     Build,
     build,
@@ -99,7 +100,7 @@ MOTIONS = {
     ),
 }
 LIBRARY = {
-    name: motion(load_action(name, TWO_LEGGED), HANDS)
+    name: motion(load_action(name, TWO_LEGGED, SHELF), HANDS)
     for name in ("idle", "walk", "run", "wave", "sit", "jump", "celebrate")
 }
 
@@ -1079,7 +1080,7 @@ SCENES: dict[str, list[tuple[Any, ...]]] = {
 }
 DOGS = {"dog": dog(), "wolf": dog(1.8, tall=1.05), "puppy": dog(0.6, long=0.95)}
 ANIMALS = {
-    name: motion(load_action(name, FOUR_LEGGED), {})
+    name: motion(load_action(name, FOUR_LEGGED, SHELF), {})
     for name in ("idle", "walk", "trot", "run", "sit", "give-paw", "jump")
 }
 ANIMAL_SCENES: dict[str, list[tuple[float, str, tuple[float, float] | None]]] = {

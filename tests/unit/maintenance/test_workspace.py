@@ -1,3 +1,4 @@
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ import yaml
 from animonio.character.errors import CharacterError
 from animonio.character.freeze import freeze
 from animonio.character.load import load
-from animonio.maintenance.workspace import DUMMIES, FOLDERS, check, create
+from animonio.maintenance.workspace import DUMMIES, FOLDERS, OWN, check, create
 from tests.repository import ROOT
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
 from tests.unit.environment.worlds import frozen_world
@@ -53,7 +54,8 @@ class WorkspaceTest(unittest.TestCase):
 class CreateTest(WorkspaceTest):
     def source(self) -> Path:
         source = self.root / "animonio"
-        for name in (*DUMMIES, "examples/tour", "examples/drafts", "characters/secret"):
+        own = (f"examples/{name}" for name in OWN)
+        for name in (*DUMMIES, *own, "examples/tour", "examples/drafts", "characters/secret"):
             (source / name / "__pycache__").mkdir(parents=True)
             (source / name / "__pycache__" / "build.pyc").write_bytes(b"cache")
             (source / name / "notes.txt").write_text(name, encoding="utf-8")
@@ -75,12 +77,16 @@ class CreateTest(WorkspaceTest):
                 "characters/dummy/notes.txt": b"characters/dummy",
                 "characters/companions/dummy/notes.txt": b"characters/companions/dummy",
                 "environments/forest/notes.txt": b"environments/forest",
+                "actions/notes.txt": b"examples/actions",
+                "movements/notes.txt": b"examples/movements",
+                "situations/notes.txt": b"examples/situations",
                 "projects/tour/notes.txt": b"examples/tour",
                 "projects/tour/project.yml": PROJECT.encode(),
             },
         )
         self.assertEqual(
-            sorted(path.name for path in self.space.iterdir()), sorted([*FOLDERS, "workspace.yml"])
+            sorted(path.name for path in self.space.iterdir()),
+            sorted([*FOLDERS, *OWN, "workspace.yml"]),
         )
         self.assertEqual(list(self.space.rglob("__pycache__")), [])
 
@@ -89,7 +95,7 @@ class CreateTest(WorkspaceTest):
         examples = create(ROOT, self.space)
         self.assertEqual(examples, len(list((ROOT / "examples").glob("*/project.yml"))))
         self.assertGreater(examples, 0)
-        self.assertEqual(check(self.space), (len(DUMMIES), examples))
+        self.assertEqual(check(self.space), (len(DUMMIES), len(OWN), examples))
 
     def test_a_folder_that_holds_something_is_left_alone(self) -> None:
         source, photo = self.source(), self.space / "photo.jpg"
@@ -128,7 +134,9 @@ class CreateTest(WorkspaceTest):
                     "characters/dummy",
                     "characters/companions/dummy",
                     "environments/forest",
-                    "examples",
+                    "examples/actions",
+                    "examples/movements",
+                    "examples/situations",
                 )
             ],
         )
@@ -153,13 +161,40 @@ class CheckTest(WorkspaceTest):
         freeze(load(self.characters, "max"))
         (self.characters / "notes.txt").write_text("mine", encoding="utf-8")
         (self.space / "projects" / "ideas").mkdir()
-        self.assertEqual(check(self.space), (4, 1))
+        for name in OWN:
+            shutil.copytree(ROOT / "examples" / name, self.space / name)
+        self.assertEqual(check(self.space), (4, 3, 1))
+
+    def test_every_own_file_is_checked_whether_a_project_names_it_or_not(self) -> None:
+        for name in OWN:
+            shutil.copytree(ROOT / "examples" / name, self.space / name)
+        nod = self.space / "movements" / "two-legged" / "nod.yml"
+        shrug = self.space / "actions" / "two-legged" / "shrug.yml"
+        for path in (nod, shrug):
+            path.write_text(f"{path.read_text('utf-8')}bounce: 1\n", encoding="utf-8")
+        self.project.write_text(f"{PROJECT}title: Tour\n", encoding="utf-8")
+        self.assertEqual(
+            self.problems(),
+            [
+                f"{shrug}: bounce: is not a known field",
+                f"{nod}: bounce: is not a known field",
+                f"{self.project}: title: is not a known field",
+            ],
+        )
+
+    def test_an_own_file_with_the_name_of_one_of_animonio_is_named_once(self) -> None:
+        walk = self.space / "actions" / "two-legged" / "walk.yml"
+        walk.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "examples" / "actions" / "two-legged" / "shrug.yml", walk)
+        (problem,) = self.problems()
+        self.assertTrue(problem.startswith(f"{walk}: has the name of "), problem)
+        self.assertIn("two_legged/walk.yml, which comes with Animonio: rename it", problem)
 
     def test_a_workspace_without_a_folder_for_anything_is_whole(self) -> None:
         empty = self.root / "empty"
         empty.mkdir()
         (empty / "workspace.yml").write_text("format: 1\n", encoding="utf-8")
-        self.assertEqual(check(empty), (0, 0))
+        self.assertEqual(check(empty), (0, 0, 0))
 
     def test_every_damaged_and_missing_file_is_named_once(self) -> None:
         head = self.characters / "companions" / "rex" / "v1" / "character.yml"

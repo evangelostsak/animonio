@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from functools import cache
+from dataclasses import dataclass
+from functools import cache, cached_property
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -23,14 +24,62 @@ LIBRARY = Path(__file__).parent / "library"
 SUFFIX = ".yml"
 
 
-@cache
-def shelf(kind: Kind) -> dict[str, Path]:
-    """Returns the file of every action of the library for a skeleton, by the name of the action."""
-    return {path.stem: path for path in sorted((LIBRARY / FOLDERS[kind]).rglob(f"*{SUFFIX}"))}
+@dataclass(frozen=True, eq=False)
+class Shelf:
+    """The files of one sort for each skeleton, by their names.
 
+    Args:
+    library: the folder of Animonio, which holds one folder for each skeleton.
+    workspace: the folder of a workspace that does so too, or None for Animonio alone.
+    """
 
-def library(kind: Kind) -> list[str]:
-    return sorted(shelf(kind))
+    library: Path
+    workspace: Path | None
+
+    @cached_property
+    def shipped(self) -> dict[Kind, dict[str, Path]]:
+        return {
+            kind: {path.stem: path for path in (self.library / folder).rglob(f"*{SUFFIX}")}
+            for kind, folder in FOLDERS.items()
+        }
+
+    @cached_property
+    def owned(self) -> dict[Kind, dict[str, Path]]:
+        """The files of the workspace. One that lies elsewhere than in the folder of a skeleton, or
+        whose name Animonio uses already, is an error."""
+        found: dict[Kind, dict[str, Path]] = {kind: {} for kind in SKELETONS}
+        if self.workspace is None:
+            return found
+        folders: dict[Path, Kind] = {self.workspace / kind: kind for kind in SKELETONS}
+        problems = []
+        for path in sorted(self.workspace.rglob(f"*{SUFFIX}")):
+            if path.parent not in folders:
+                places = " or ".join(str(folder) for folder in folders)
+                message = f"lies in no folder of a skeleton: move it into {places}"
+                problems.append(file_problem(path, message))
+                continue
+            kind = folders[path.parent]
+            taken = self.shipped[kind].get(path.stem)
+            if taken is not None:
+                message = f"has the name of {taken}, which comes with Animonio: rename it"
+                problems.append(file_problem(path, message))
+            found[kind][path.stem] = path
+        if problems:
+            raise CharacterError(problems)
+        return found
+
+    @cached_property
+    def files(self) -> dict[Kind, dict[str, Path]]:
+        return {kind: self.shipped[kind] | self.owned[kind] for kind in SKELETONS}
+
+    def kinds(self, name: str, noun: str) -> list[Kind]:
+        """Returns the skeletons that have a file with the name, at least one."""
+        found = [kind for kind in SKELETONS if name in self.files[kind]]
+        if not found:
+            listed = ", ".join(sorted({known for files in self.files.values() for known in files}))
+            message = f"is no {noun}, expected one of: {listed}"
+            raise CharacterError([file_problem(Path(name), message)])
+        return found
 
 
 def pose_problems(where: str, pose: Pose, skeleton: Skeleton) -> list[Problem]:
@@ -135,51 +184,50 @@ def action_problems(action: Action) -> list[Problem]:
     ]
 
 
-def read_action(path: Path) -> Action:
+def read_action(path: Path, kind: Kind | None) -> Action:
+    """Args:
+    path: the action file.
+    kind: the skeleton that it has to be made for, or None for any.
+    """
     action = document(path, Action)
+    if kind not in {None, action.skeleton}:
+        message = f"is made for a {action.skeleton} character, and this one is {kind}"
+        raise CharacterError([FileProblem(path, Problem("skeleton", message))])
     problems = action_problems(action)
     if problems:
         raise CharacterError(located(path, problems))
     return action
 
 
-def load_action(name: str, kind: Kind) -> Action:
+@cache
+def shelved(shelf: Shelf, name: str, kind: Kind) -> Action:
+    return read_action(shelf.files[kind][name], kind)
+
+
+def load_action(name: str, kind: Kind, shelf: Shelf) -> Action:
     """Args:
-    name: the name of an action of the library, or the path of an action file that ends in .yml.
+    name: the name of an action, or the path of an action file that ends in .yml.
     kind: the skeleton of the character that plays it.
+    shelf: the actions that have a name.
     """
     path = Path(name)
-    if path.suffix != SUFFIX:
-        if name not in shelf(kind):
-            listed = ", ".join(library(kind))
-            message = f"is no {kind} action of the library, expected one of: {listed}"
-            raise CharacterError([file_problem(path, message)])
-        return read_action(shelf(kind)[name])
-    action = read_action(path)
-    if action.skeleton != kind:
-        message = f"is made for a {action.skeleton} character, and this one is {kind}"
-        raise CharacterError([FileProblem(path, Problem("skeleton", message))])
-    return action
+    if path.suffix == SUFFIX:
+        return read_action(path, kind)
+    if name not in shelf.files[kind]:
+        listed = ", ".join(sorted(shelf.files[kind]))
+        message = f"is no {kind} action, expected one of: {listed}"
+        raise CharacterError([file_problem(path, message)])
+    return shelved(shelf, name, kind)
 
 
-def check_action(name: str) -> None:
+def check_action(name: str, shelf: Shelf) -> None:
     """Args:
-    name: the name of an action of the library for one skeleton or both, or the path of an action
-        file that ends in .yml.
+    name: the name of an action for one skeleton or both, or the path of an action file that ends
+        in .yml.
+    shelf: the actions that have a name.
     """
     if Path(name).suffix == SUFFIX:
-        read_action(Path(name))
+        read_action(Path(name), None)
         return
-    kinds = [kind for kind in SKELETONS if name in shelf(kind)]
-    if not kinds:
-        listed = ", ".join(sorted({known for kind in SKELETONS for known in shelf(kind)}))
-        message = f"is no action of the library, expected one of: {listed}"
-        raise CharacterError([file_problem(Path(name), message)])
-    for kind in kinds:
-        load_action(name, kind)
-
-
-@cache
-def gaits(kind: Kind) -> frozenset[str]:
-    """Returns the actions of the library that take a character somewhere."""
-    return frozenset(name for name in library(kind) if load_action(name, kind).speed > 0)
+    for kind in shelf.kinds(name, "action"):
+        shelved(shelf, name, kind)

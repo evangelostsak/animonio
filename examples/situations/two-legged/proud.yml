@@ -1,0 +1,30 @@
+stand:
+  hips: {up: 0}
+  turns:
+    spine: {x: -4}
+    chest: {x: -7}
+    neck: {x: -3}
+    head: {x: -4}
+    leftShoulder: {y: 8}
+    rightShoulder: {y: -8}
+walk:
+  pace: 0.85
+  stride: 1.1
+  turns:
+    spine: {x: -3}
+    chest: {x: -7}
+    neck: {x: -3}
+    head: {x: -3}
+    leftShoulder: {y: 8}
+    rightShoulder: {y: -8}
+sway: 0.8
+face: {mouth/happy: 0.4, brows/happy: 0.4}
+startle: 0.6
+glances:
+  every: 4
+  viewer: 3
+  others: 2
+  around: 1
+movements:
+  every: 4
+  kinds: {nod: 3, breathe-deep: 1, shift-weight: 1}

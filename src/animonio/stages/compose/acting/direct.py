@@ -7,7 +7,7 @@ from functools import cached_property
 from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING, cast
 
-from animonio.character.figure.action.files import load_action
+from animonio.character.figure.action.files import shelved
 from animonio.character.figure.action.motion import motion, varied
 from animonio.character.figure.action.plan import BLEND, Order, Planner, direction
 from animonio.character.figure.action.play import Cue, Performer
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from animonio.spec.models import Look as Aim
     from animonio.stages.compose.acting.gaze import Target
     from animonio.stages.compose.acting.lively.definition import Following, Situation
+    from animonio.stages.compose.acting.lively.files import Library
     from animonio.stages.compose.acting.lively.life import Life, Toward
     from animonio.stages.compose.acting.lively.looks import Look
     from animonio.stages.compose.acting.lively.moves import Move
@@ -99,6 +100,7 @@ class Role:
     begun: what it does, in the order of time.
     lines: what it says, with its mouth shapes.
     timing: when it blinks, and how far into its idle action it starts.
+    library: the actions, small movements, and situations that have a name.
     """
 
     element: CharacterElement
@@ -109,6 +111,7 @@ class Role:
     begun: tuple[Begun, ...]
     lines: Sequence[Spoken]
     timing: Schedule
+    library: Library
 
     @property
     def enters(self) -> float:
@@ -139,7 +142,8 @@ class Role:
         easy = (IDLE, *GAITS[skeleton.kind])
         names = {*easy, *(one.act.action for one in self.begun if one.act.action)}
         found = {
-            name: motion(load_action(name, skeleton.kind), self.hands) for name in sorted(names)
+            name: motion(shelved(self.library.actions, name, skeleton.kind), self.hands)
+            for name in sorted(names)
         }
         every = frozenset(skeleton.bones)
         return found | {name: replace(found[name], loose=every) for name in easy}
@@ -425,14 +429,21 @@ class Scenery:
         kind: the skeleton whose situations to take, which is another one than that of the
             character for somebody who follows it.
 
-        Returns the situations that hold for it, with the seconds of the video from which on.
+        Returns the situations that hold for it, with the seconds of the video from which on. One
+        without a file for the skeleton leaves it calm.
         """
+        library = self.roles[number].library
+        made = library.situations.files[kind]
+
+        def held(names: Sequence[str]) -> Situation:
+            return situation(library, kind, *([name for name in names if name in made] or [CALM]))
+
         changes = [
-            (starts, situation(kind, *setting.holds))
+            (starts, held(setting.holds))
             for starts, setting in self.life.settings
             if not setting.who or number in {self.names[name] for name in setting.who}
         ]
-        return [(-math.inf, situation(kind, CALM)), *changes]
+        return [(-math.inf, held([CALM])), *changes]
 
     def closeness(self, number: int, time: float) -> Following:
         """Returns how a companion behaves that follows a character at a time of the video."""
