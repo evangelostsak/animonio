@@ -4,7 +4,7 @@ voices:
   host: {engine: speech, model: kokoro, voice: am_puck}
   friend: {engine: speech, model: kokoro, voice: af_heart}
 characters:
-  walker: {ref: dummy@v1, voice: host}
+  walker: {ref: dummy@v2, voice: host}
   red: {ref: companions/dummy@v1, voice: friend, outfit: light}
   blue: {ref: companions/dummy@v1, outfit: dark}
 captions: {burn_in: true}
