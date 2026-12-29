@@ -1,6 +1,6 @@
 # Args:
 #   animonio_workspace: the folder that the controller reads the workspace from.
-#   animonio_workspace_folders: the folders of the workspace to copy, such as characters/dummy/v1 or projects/tour.
+#   animonio_workspace_folders: the folders of the workspace to copy, such as characters/dummy/v2 or projects/tour.
 - name: Copy folders of a workspace
   hosts: animonio_servers
   gather_facts: false
