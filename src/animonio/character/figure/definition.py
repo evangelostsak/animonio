@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
@@ -76,6 +76,10 @@ class Sound(Strict):
     license: Annotated[Text, Field(description="License that it may be used under.")]
 
 
+class Prop(Strict):
+    hand: Annotated[Id, Field(description="Hand shape that holds it.")]
+
+
 class Definition(Strict):
     model_config = ConfigDict(title="Animonio 3D character")
 
@@ -99,6 +103,15 @@ class Definition(Strict):
         dict[Id, Hand],
         Field(description="Bends of the fingers by name; only for a two-legged character."),
     ] = {}
+    props: Annotated[
+        dict[Id, Prop],
+        Field(
+            description=(
+                "Things that it can hold, by the name of their file in model/props/; only for a "
+                "two-legged character."
+            )
+        ),
+    ] = {}
     sounds: Annotated[
         dict[Id, Sound], Field(description="Sounds that the character can make, by name.")
     ] = {}
@@ -106,6 +119,9 @@ class Definition(Strict):
 
 class Outfit(Strict):
     shows: Annotated[Groups, Field(description="Groups shown besides the ones of always.")]
+    covers: Annotated[
+        Groups, Field(description="Groups of wears that disappear under the outfit.")
+    ] = []
     accessories: Annotated[Groups, Field(description="Accessories that belong to the outfit.")]
 
 
@@ -118,14 +134,26 @@ class Wardrobe(Strict):
     model_config = ConfigDict(title="Animonio outfits")
 
     always: Annotated[Groups, Field(description="Groups that every outfit shows.")]
+    wears: Annotated[
+        Groups,
+        Field(description="Things that it always wears, such as a watch, unless covered."),
+    ] = []
     outfits: Annotated[
         dict[Id, Outfit],
         Field(min_length=1, description="Outfits by name; the first is worn unless one is named."),
     ]
     accessories: Annotated[dict[Id, Accessory], Field(description="Accessories by name.")]
 
-    def worn(self, outfit: str) -> frozenset[str]:
+    def worn(self, outfit: str, accessories: Sequence[str] | None) -> frozenset[str]:
+        """Args:
+        outfit: the name of an outfit.
+        accessories: the names of the accessories; None for those that belong to the outfit.
+
+        Returns the groups that show.
+        """
         chosen = self.outfits[outfit]
-        added = [self.accessories[name] for name in chosen.accessories]
-        shown = {*self.always, *chosen.shows, *(group for one in added for group in one.shows)}
-        return frozenset(shown.difference(group for one in added for group in one.hides))
+        names = chosen.accessories if accessories is None else accessories
+        added = [self.accessories[name] for name in names]
+        shown = {*self.wears}.difference(chosen.covers).union(self.always, chosen.shows)
+        shown = shown.union(*(one.shows for one in added))
+        return frozenset(shown.difference(*(one.hides for one in added)))
