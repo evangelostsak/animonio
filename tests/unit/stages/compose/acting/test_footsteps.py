@@ -54,9 +54,9 @@ class WalkedTest(CloseTest):
 
     def test_it_walks_in_the_outfit_that_it_wears(self) -> None:
         made = scenery(character(ACROSS))
-        worn = next(reversed(DUMMY.wardrobe.outfits))
-        made.roles[0] = replace(made.roles[0], outfit=worn)
-        self.assertNotEqual(worn, "plain")
+        worn = DUMMY.wardrobe.worn("winter", None)
+        self.assertNotEqual(worn, made.roles[0].groups)
+        made.roles[0] = replace(made.roles[0], groups=worn)
         with patch.object(direct, "read_surface", wraps=read_surface) as read:
             walked(made)
         read.assert_called_once_with(DUMMY, worn)
