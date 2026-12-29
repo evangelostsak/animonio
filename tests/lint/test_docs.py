@@ -106,6 +106,7 @@ TABLES: dict[Path, dict[str, type[BaseModel]]] = {
         "3D Character": figure.Definition,
         "Expressions": figure.Expression,
         "Hand Shapes": figure.Hand,
+        "Things to Hold": figure.Prop,
         "Character Sounds": figure.Sound,
         "Outfits File": figure.Wardrobe,
         "Outfits": figure.Outfit,
@@ -351,8 +352,9 @@ class FormatReferenceTest(unittest.TestCase):
     def test_the_3d_and_outfits_examples_are_valid_and_set_every_field(self) -> None:
         tables = TABLES[CHARACTER_FORMAT]
         dummy = figure.Definition.model_validate(example(CHARACTER_FORMAT, "3D Example"))
-        titles = ("3D Character", "Expressions", "Hand Shapes", "Character Sounds")
-        self.assertEqual(unset_fields(dummy, {title: tables[title] for title in titles}), [])
+        parts = ("Expressions", "Hand Shapes", "Things to Hold", "Character Sounds")
+        described = {title: tables[title] for title in ("3D Character", *parts)}
+        self.assertEqual(unset_fields(dummy, described), [])
         document = example(CHARACTER_FORMAT, "Outfits Example", "json")
         wardrobe = figure.Wardrobe.model_validate(document)
         worn = {title: tables[title] for title in ("Outfits File", "Outfits", "Accessories")}
