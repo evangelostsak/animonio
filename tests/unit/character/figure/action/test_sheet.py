@@ -70,7 +70,7 @@ class PageTest(unittest.TestCase):
                 with self.subTest(view=view, time=time):
                     cell = page.cells[8 * row + column]
                     self.assertEqual(cell.label, f"{view}, {time:.2f} s")
-                    self.assertEqual(cell.outfit, "plain")
+                    self.assertEqual(cell.groups, shown.groups)
                     self.assertEqual((cell.turns, cell.shift), (posed.turns, posed.shift))
                     ((camera),) = cell.cameras
                     self.assertEqual(camera.azimuth, azimuth)
@@ -121,12 +121,12 @@ class RenderTest(unittest.TestCase):
         nodes = json.loads(found[1] if found else "")["nodes"]
         figures = [node["stage"]["cast"][0] for node in nodes if "stage" in node]
         self.assertEqual(len(figures), 16)
-        outfit = next(iter(figure.wardrobe.outfits))
+        worn = figure.wardrobe.worn(next(iter(figure.wardrobe.outfits)), None)
         bones = read_model(figure.model).bones
-        made = rig(figure.skeleton, bones, read_surface(figure, outfit))
+        made = rig(figure.skeleton, bones, read_surface(figure, worn))
         played = motion(waving, figure.definition.hands)
         posed = Performer(made, alone(made, played)).at(0).posed
-        self.assertEqual(figures[0]["groups"], sorted(figure.wardrobe.worn(outfit)))
+        self.assertEqual(figures[0]["groups"], sorted(worn))
         self.assertEqual(figures[0]["shift"], [[0, list(posed.shift)]])
         self.assertEqual(
             figures[0]["turns"], {bone: [[0, list(turn)]] for bone, turn in posed.turns.items()}
