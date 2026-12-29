@@ -137,7 +137,7 @@ def rehearsed(
         roles[number] = Role(
             element,
             figure,
-            project.characters[element.character].outfit or next(iter(figure.wardrobe.outfits)),
+            casting.dressed(project, element, figure),
             shown,
             fps,
             begun(f"elements[{number}]", element, timed, shown, fps),
