@@ -69,7 +69,7 @@ WALK = {"line": "l01", "after": 0.4, "go": {"x": 0.7}}
 SOUNDSCAPE: dict[str, Any] = {
     "format": {"width": 64, "height": 48, "fps": 25},
     "voices": VOICE,
-    "characters": {"max": {"ref": "dummy@v1", "voice": "narrator"}},
+    "characters": {"max": {"ref": "dummy@v2", "voice": "narrator"}},
     "assets": {Path(name).stem: name for name in SOUNDS},
     "music": {"asset": "music", "gain": 0.1},
     "scenes": [
@@ -287,7 +287,7 @@ class SoundscapeTest(unittest.TestCase):
         for name, source in SOUNDS.items():
             made = ("-f", "lavfi", "-i", f"aevalsrc={source}", str(cls.root / name))
             checked(cls.root, "ffmpeg", "-v", "error", *made)
-        shutil.copytree(ROOT / "characters" / "dummy" / "v1", cls.root / "dummy" / "v1")
+        shutil.copytree(ROOT / "characters" / "dummy" / "v2", cls.root / "dummy" / "v2")
         cls.run_ = mixed(cls.root, "soundscape", SOUNDSCAPE)
         stems = cls.run_.work / "stems"
         cls.ambience, cls.effects = heard(stems / "ambience.wav"), heard(stems / "effects.wav")
