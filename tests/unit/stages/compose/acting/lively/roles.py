@@ -18,7 +18,7 @@ from animonio.stages.timeline.layout import LineTime, SceneTime
 from tests.repository import ROOT
 from tests.unit.environment.worlds import definition
 
-DUMMY = open_figure(ROOT / "characters" / "dummy" / "v1", "dummy")
+DUMMY = open_figure(ROOT / "characters" / "dummy" / "v2", "dummy")
 DOG = open_figure(ROOT / "characters" / "companions" / "dummy" / "v1", "companions/dummy")
 LIBRARY = Library(None)
 DOGS = ("rex", "sky")
@@ -74,11 +74,11 @@ def scenery(
     for number, element in enumerate(scene.elements):
         if isinstance(element, CharacterElement):
             window = (windows or {}).get(number, (timed.start, timed.end))
-            four = element.character in DOGS
+            figure, outfit = (DOG, "light") if element.character in DOGS else (DUMMY, "plain")
             roles[number] = Role(
                 element,
-                DOG if four else DUMMY,
-                "light" if four else "plain",
+                figure,
+                figure.wardrobe.worn(outfit, None),
                 window,
                 FPS,
                 begun(f"elements[{number}]", element, timed, window, FPS),
