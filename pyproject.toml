@@ -125,3 +125,5 @@ pytest_add_cli_args_test_selection = ["tests/unit"]
 plugins.md013.enabled = false
 # Exception: documentation.md permits `here` as link text where the sentence reads naturally.
 plugins.md059.enabled = false
+# Exception: Markdown can neither center the logo of README.md, nor change it on dark pages, nor break a line in a table.
+plugins.md033.allowed_elements = "h1,h3,div,picture,source,img,br"
