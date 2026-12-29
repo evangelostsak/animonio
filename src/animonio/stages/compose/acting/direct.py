@@ -33,6 +33,7 @@ from animonio.stages.compose.tracks import moment
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
 
     from animonio.character.figure.action.motion import Motion
     from animonio.character.figure.action.play import Plan
@@ -94,7 +95,7 @@ class Role:
     """Args:
     element: the element.
     figure: the frozen version of the character.
-    outfit: what it wears.
+    groups: the groups of its model that its outfit and accessories show.
     window: the first frame that shows the character, and the one after the last.
     fps: the frame rate of the video.
     begun: what it does, in the order of time.
@@ -105,7 +106,7 @@ class Role:
 
     element: CharacterElement
     figure: Figure
-    outfit: str
+    groups: frozenset[str]
     window: tuple[int, int]
     fps: int
     begun: tuple[Begun, ...]
@@ -124,6 +125,11 @@ class Role:
     @property
     def hands(self) -> Mapping[str, Hand]:
         return self.figure.definition.hands
+
+    @property
+    def held(self) -> dict[str, Path]:
+        """The model of the thing that each hand holds, by its side."""
+        return {side: self.figure.props[name] for side, name in self.element.holds.items()}
 
     def expression(self, time: float) -> str | None:
         """Returns the expression that an act has it show at a time since it came on screen."""
@@ -151,7 +157,7 @@ class Role:
     @cached_property
     def body(self) -> Rig:
         bones = read_model(self.figure.model).bones
-        return rig(self.figure.skeleton, bones, read_surface(self.figure, self.outfit))
+        return rig(self.figure.skeleton, bones, read_surface(self.figure, self.groups))
 
 
 def begun(
