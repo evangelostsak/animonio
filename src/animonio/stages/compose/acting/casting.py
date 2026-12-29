@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from animonio.character.figure.action.files import Shelf
     from animonio.character.figure.contract import Kind
     from animonio.character.load import Character
+    from animonio.spec import models as spec
     from animonio.spec.models import Act, Project, Scene
     from animonio.stages.compose.acting.lively.files import Library, Named
 
@@ -54,12 +55,39 @@ def cast(project: Project, characters: Path) -> Cast:
     return {name: load_version(characters, project.characters[name].ref) for name in sorted(drawn)}
 
 
+def dressed(project: Project, element: CharacterElement, figure: Figure) -> frozenset[str]:
+    """Returns the groups of a 3D character that its outfit and accessories in a scene show."""
+    character = project.characters[element.character]
+    outfit = element.outfit or character.outfit or next(iter(figure.wardrobe.outfits))
+    named = character.accessories if element.accessories is None else element.accessories
+    return figure.wardrobe.worn(outfit, named)
+
+
 def misused(path: str, used: dict[str, bool], message: str) -> list[Problem]:
     return [
         Problem(f"{path}.{field}", message.format(field=field))
         for field, wrong in used.items()
         if wrong
     ]
+
+
+def clothes_problems(
+    path: str, wearer: spec.Character | CharacterElement, ref: str, actor: Character | Figure
+) -> list[Problem]:
+    """Returns every outfit and accessory that a character lacks, of a project or of a scene."""
+    if not isinstance(actor, Figure):
+        used = {
+            "outfit": wearer.outfit is not None,
+            "accessories": wearer.accessories is not None,
+        }
+        message = f"{ref} is a {actor.definition.kind} character, and only a 3D character has"
+        return misused(path, used, f"{message} {{field}}")
+    wardrobe = actor.wardrobe
+    problems = unknown(f"{path}.outfit", "outfit", wearer.outfit, wardrobe.outfits)
+    for number, name in enumerate(wearer.accessories or []):
+        at = f"{path}.accessories[{number}]"
+        problems += unknown(at, "accessory", name, wardrobe.accessories)
+    return problems
 
 
 def standing(scene: Scene, actors: Cast) -> dict[str, Kind]:
@@ -142,6 +170,8 @@ def figure_problems(
         message = f"{ref} is a 3D character, which stands on the ground"
         problems.append(Problem(f"{path}.y", message))
     expressions, hands = figure.definition.expressions, figure.definition.hands
+    for side, name in element.holds.items():
+        problems += unknown(f"{path}.holds.{side}", "thing", name, figure.definition.props)
     for number, act in enumerate(element.acts):
         at = f"{path}.acts[{number}]"
         kind = figure.skeleton.kind
@@ -156,6 +186,9 @@ def figure_problems(
             continue
         for side, shape in act.hands.items():
             problems += unknown(f"{at}.hands.{side}", "hand shape", shape, hands)
+            if side in element.holds:
+                message = f"the {side} hand holds {element.holds[side]!r} for the whole scene"
+                problems.append(Problem(f"{at}.hands.{side}", message))
         if kind != FOUR_LEGGED and act.follow is not None:
             message = f"{ref} is {kind}, and only a {FOUR_LEGGED} character follows somebody"
             problems.append(Problem(f"{at}.follow", message))
@@ -170,6 +203,7 @@ def flat_problems(
         "across": element.across is not None,
         "depth": element.depth != 0,
         "place": element.place is not None,
+        "holds": bool(element.holds),
         "acts": bool(element.acts),
         "lively": element.lively != 1,
     }
@@ -247,20 +281,15 @@ def problems(project: Project, actors: Cast, library: Library) -> list[Problem]:
     """
     found: list[Problem] = []
     for name, actor in actors.items():
-        ref, outfit = project.characters[name].ref, project.characters[name].outfit
-        path = f"characters.{name}.outfit"
-        if isinstance(actor, Figure):
-            found += unknown(path, "outfit", outfit, actor.wardrobe.outfits)
-        elif outfit is not None:
-            kind = actor.definition.kind
-            message = f"{ref} is a {kind} character, and only a 3D character wears outfits"
-            found.append(Problem(path, message))
+        character = project.characters[name]
+        found += clothes_problems(f"characters.{name}", character, character.ref, actor)
     for index, scene in enumerate(project.scenes):
         found += scene_problems(f"scenes[{index}]", scene, actors, library.situations)
         for number, element in enumerate(scene.elements):
             if isinstance(element, CharacterElement):
                 path, actor = f"scenes[{index}].elements[{number}]", actors[element.character]
                 ref = project.characters[element.character].ref
+                found += clothes_problems(path, element, ref, actor)
                 if isinstance(actor, Figure):
                     found += figure_problems(path, element, ref, actor, library.actions)
                 else:
