@@ -160,9 +160,10 @@
     }
     const values = (tracks) =>
       Object.fromEntries(Object.entries(tracks).map(([name, keys]) => [name, at(keys, frame)]));
-    const cast = stage.cast.map(({ model, groups, motion, place, shift, turns, shapes }) => ({
+    const cast = stage.cast.map(({ model, groups, holds, motion, place, shift, turns, shapes }) => ({
       model,
       groups,
+      holds,
       motion: at(motion, frame),
       place: at(place, frame),
       shift: at(shift, frame),
