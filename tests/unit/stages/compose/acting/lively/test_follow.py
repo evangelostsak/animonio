@@ -63,14 +63,14 @@ class PrintTest(CloseTest):
     def test_a_person_covers_one_circle_as_wide_as_it_is_high(self) -> None:
         found = footprint(scenery(character()).roles[0])
         boxes = read_model(DUMMY.model).boxes
-        high = max(boxes[group].high[1] for group in DUMMY.wardrobe.worn("plain"))
+        high = max(boxes[group].high[1] for group in DUMMY.wardrobe.worn("plain", None))
         self.assert_close(found.middles, (0,))
         self.assertAlmostEqual(found.half, 0.16 * high)
 
     def test_an_animal_covers_four_from_nose_to_tail(self) -> None:
         found = footprint(scenery(dog()).roles[0])
         boxes = read_model(DOG.model).boxes
-        worn = [boxes[group] for group in DOG.wardrobe.worn("light")]
+        worn = [boxes[group] for group in DOG.wardrobe.worn("light", None)]
         half = boxes["body"].high[0]
         self.assertEqual(found.half, half)
         self.assertEqual(len(found.middles), 4)
