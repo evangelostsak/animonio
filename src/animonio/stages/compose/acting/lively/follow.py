@@ -76,7 +76,7 @@ class Print:
 def footprint(role: Role) -> Print:
     figure = role.figure
     boxes = read_model(figure.model).boxes
-    worn = [boxes[group] for group in figure.wardrobe.worn(role.outfit)]
+    worn = [boxes[group] for group in role.groups]
     if figure.skeleton.kind != FOUR_LEGGED:
         return Print(np.zeros(1), THICK * max(box.high[1] for box in worn))
     half = boxes[BODY].high[0]
