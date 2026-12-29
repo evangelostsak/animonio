@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 from typing import ClassVar
 
+import numpy as np
 import yaml
 from PIL import Image
 
@@ -17,6 +18,7 @@ from tests.image.containers import checked
 from tests.image.stages.media import TOOLS
 from tests.image.stages.test_puppet import SNAPSHOT, different, picture
 from tests.image.stages.test_render import DRIVER, frame_digests
+from tests.unit.character.figure.action.bodies import Array
 from tests.unit.stages.compose.studio import write_dummy
 
 HEIGHT = 720
@@ -29,12 +31,14 @@ FACE = (248, 80, 472, 272)
 LEGS = (248, 500, 472, 680)
 TUNIC = (320, 320, 400, 400)
 GROUND = (0, 472, 248, 680)
-COAT = (660, 320, 780, 460)
+COAT = (732, 325, 766, 392)
 BESIDE = (560, 200, 880, 460)
 LEFT = (0, 0, 440, HEIGHT)
 RIGHT = (1000, 0, 2 * HEIGHT, HEIGHT)
-TIMES = (0.0, 1.2, 1.7, 2.9, 3.0, 4.9, 6.9)
-CROSSING = 4
+TIMES = (0.0, 1.2, 1.7, 2.9, 3.0, 4.9, 6.9, 7.5)
+CROSSING = slice(4, 7)
+HOLDING = 7
+PURPLE = 15
 PROJECT = {
     "format": {"width": 2 * HEIGHT, "height": HEIGHT, "fps": 10},
     "seed": 5,
@@ -75,14 +79,38 @@ PROJECT = {
                 },
             ],
         },
+        {
+            "id": "hold",
+            "background": "paper",
+            "min_duration": 1.0,
+            "elements": [
+                {
+                    "type": "character",
+                    "character": "plain",
+                    "x": 0.25,
+                    "lively": 0,
+                    "holds": {"left": "flag"},
+                },
+                {
+                    "type": "character",
+                    "character": "winter",
+                    "x": 0.75,
+                    "lively": 0,
+                    "outfit": "plain",
+                    "accessories": [],
+                    "holds": {"right": "flag"},
+                },
+            ],
+        },
     ],
 }
 TIMELINE = {
     "fps": 10,
-    "frames": 70,
+    "frames": 80,
     "scenes": [
         {"id": "talk", "start": 0, "end": 30, "lines": [{"id": "l1", "start": 4, "end": 24}]},
         {"id": "cross", "start": 30, "end": 70, "lines": []},
+        {"id": "hold", "start": 70, "end": 80, "lines": []},
     ],
 }
 CUES = [
@@ -111,6 +139,12 @@ def share(found: Counter[tuple[int, ...]], tone: tuple[int, ...]) -> float:
         if max(abs(one - two) for one, two in zip(tone, other, strict=True)) <= 6
     )
     return near / found.total()
+
+
+def purple(image: Image.Image) -> Array:
+    """Returns the row and the column of every pixel in the colour of the coat and the flag."""
+    red, green, blue = np.moveaxis(np.asarray(image, dtype=np.int16), 2, 0)
+    return np.argwhere(np.minimum(red, blue) - green > PURPLE).astype(float)
 
 
 class FigureRenderTest(unittest.TestCase):
@@ -177,7 +211,7 @@ class FigureRenderTest(unittest.TestCase):
                 self.assertEqual(forward.read_bytes(), backward.read_bytes())
 
     def test_any_number_of_workers_renders_the_same_frames(self) -> None:
-        self.assertEqual(len(self.digests[1]), 70)
+        self.assertEqual(len(self.digests[1]), 80)
         self.assertEqual(self.digests[2], self.digests[1])
 
     def test_it_is_drawn_in_flat_tones_with_a_dark_outline(self) -> None:
@@ -195,8 +229,8 @@ class FigureRenderTest(unittest.TestCase):
         self.assertEqual(tone, (184, 184, 184))
 
     def test_only_the_speaker_opens_its_mouth(self) -> None:
-        speaker = [half(path, 0).crop(FACE) for path in self.forward[:CROSSING]]
-        listener = [half(path, 1).crop(FACE) for path in self.forward[:CROSSING]]
+        speaker = [half(path, 0).crop(FACE) for path in self.forward[: CROSSING.start]]
+        listener = [half(path, 1).crop(FACE) for path in self.forward[: CROSSING.start]]
         self.assertGreater(different(speaker[0], speaker[1]), 20)
         self.assertGreater(different(speaker[0], speaker[1]), different(listener[0], listener[1]))
 
@@ -204,8 +238,24 @@ class FigureRenderTest(unittest.TestCase):
         plain, winter = (half(self.forward[0], number) for number in (0, 1))
         self.assertGreater(different(plain, winter), 5000)
 
+    def test_a_scene_changes_the_outfit_and_the_flag_in_the_right_hand_mirrors_the_left(
+        self,
+    ) -> None:
+        self.assertGreater(len(purple(half(self.forward[0], 1))), 10000)
+        left, right = (purple(half(self.forward[HOLDING], number)) for number in (0, 1))
+        self.assertGreater(len(left), 200)
+        self.assertLess(len(left), 5000)
+        self.assertGreater(left[:, 1].min(), HEIGHT / 2)
+        mirrored = np.column_stack([right[:, 0], HEIGHT - 1 - right[:, 1]])
+        for shape, other in (
+            (left.min(axis=0), mirrored.min(axis=0)),
+            (left.max(axis=0), mirrored.max(axis=0)),
+        ):
+            np.testing.assert_allclose(shape, other, atol=4)
+        self.assertEqual(len(purple(half(self.forward[0], 0))), 0)
+
     def test_a_character_runs_from_one_side_to_the_other(self) -> None:
-        before, _, after = (picture(path) for path in self.forward[CROSSING:])
+        before, _, after = (picture(path) for path in self.forward[CROSSING])
         for name, side, there, gone in (
             ("left", LEFT, before, after),
             ("right", RIGHT, after, before),
@@ -215,11 +265,11 @@ class FigureRenderTest(unittest.TestCase):
                 self.assertEqual(tones(gone.crop(side)).total(), 0)
 
     def test_a_situation_changes_how_a_character_stands(self) -> None:
-        still, before, after = (picture(path).crop(BESIDE) for path in self.forward[CROSSING:])
+        still, before, after = (picture(path).crop(BESIDE) for path in self.forward[CROSSING])
         self.assertGreater(different(still, after), 2 * different(still, before))
 
     def test_a_nearer_character_covers_the_one_that_runs_behind_it(self) -> None:
-        alone, behind, _ = (picture(path) for path in self.forward[CROSSING:])
+        alone, behind, _ = (picture(path) for path in self.forward[CROSSING])
         self.assertGreater(different(alone.crop(BESIDE), behind.crop(BESIDE)), 1000)
         [(coat, _)] = tones(alone.crop(COAT)).most_common(1)
         self.assertGreater(share(tones(behind.crop(COAT)), coat), 0.95)
