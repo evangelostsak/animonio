@@ -1,0 +1,8 @@
+engines:
+  speech:
+    url: http://localhost:8000
+    timeout: 120
+    models:
+      kokoro: speaches-ai/Kokoro-82M-v1.0-ONNX
+      whisper: Systran/faster-whisper-tiny.en
+transcription: {engine: speech, model: whisper}
