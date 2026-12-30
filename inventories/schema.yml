@@ -67,7 +67,7 @@ variables:
   animonio_cubism_enabled:
     type: bool
     description: >-
-      Whether the owner accepted Live2D's license for its Cubism runtime, so animonio character rig also
+      Whether the operator accepted Live2D's license for its Cubism runtime, so animonio character rig also
       writes every puppet as Live2D model JSON.
     required_for: [local, ssh]
     secret: false
