@@ -134,6 +134,12 @@ class Character(Strict):
         Id | None,
         Field(description="Outfit a 3D character wears; null means the first one it has."),
     ] = None
+    accessories: Annotated[
+        list[Id] | None,
+        Field(
+            description="Accessories a 3D character wears; null means those of the outfit it wears."
+        ),
+    ] = None
 
 
 class Music(Strict):
@@ -457,6 +463,24 @@ class CharacterElement(Placement):
     ] = None
     type: Annotated[Literal["character"], Field(description="Always character.")]
     character: Annotated[Id, Field(description="Id of the character.")]
+    outfit: Annotated[
+        Id | None,
+        Field(
+            description="Outfit a 3D character wears in this scene; null means that of the project."
+        ),
+    ] = None
+    accessories: Annotated[
+        list[Id] | None,
+        Field(
+            description=(
+                "Accessories a 3D character wears in this scene; null means those of the project."
+            )
+        ),
+    ] = None
+    holds: Annotated[
+        dict[Literal["left", "right"], Id],
+        Field(description="Thing a 3D character holds in each hand for the whole scene."),
+    ] = {}
     acts: Annotated[
         list[Act], Field(description="What a 3D character does during the scene, in any order.")
     ] = []

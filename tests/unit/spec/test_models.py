@@ -317,6 +317,26 @@ class CharacterTest(unittest.TestCase):
             [(("characters", "max", "outfit"), "string_pattern_mismatch")],
         )
 
+    def test_a_character_wears_what_the_project_and_then_the_scene_names(self) -> None:
+        character = {"ref": "max@v1", "voice": "narrator"}
+        element: dict[str, object] = {"type": "character", "character": "max"}
+        document = with_element(element) | {"characters": {"max": character}}
+        project = Project.model_validate(document)
+        self.assertIsNone(project.characters["max"].accessories)
+        shown = project.scenes[0].elements[0].model_dump()
+        self.assertEqual(
+            [shown[name] for name in ("outfit", "accessories", "holds")], [None, None, {}]
+        )
+        clothes = {"outfit": "winter", "accessories": ["hat"]}
+        held = {"holds": {"left": "flag", "right": "cup"}}
+        document = with_element(element | clothes | held)
+        self.assertEqual(errors(document | {"characters": {"max": character | clothes}}), [])
+
+    def test_a_character_holds_things_in_its_left_and_its_right_hand(self) -> None:
+        element: dict[str, object] = {"type": "character", "character": "max"}
+        document = with_element(element | {"holds": {"mouth": "stick"}})
+        self.assertEqual([kind for _, kind in errors(document)], ["literal_error"])
+
     def test_reference_pattern_names_id_and_version(self) -> None:
         self.assertIsNotNone(re.fullmatch(CHARACTER_REF_PATTERN, "office-cat@v12"))
 

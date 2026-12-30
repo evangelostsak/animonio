@@ -211,7 +211,8 @@ class GuessTest(RehearseTest):
             (role.element, role.figure, role.library),
             (project.scenes[1].elements[2], ensemble.actors["doll"], LIBRARY),
         )
-        self.assertEqual((role.outfit, role.window, role.fps), ("winter", shown, 10))
+        self.assertEqual((role.window, role.fps), (shown, 10))
+        self.assertEqual(role.groups, role.figure.wardrobe.worn("winter", None))
         self.assertEqual([one.act.action for one in role.begun], ["wave"])
         self.assertEqual(role.lines, ())
         self.assertEqual(role.timing, schedule(project.seed, "element-walk-2", *shown, 10))
@@ -220,7 +221,7 @@ class GuessTest(RehearseTest):
         project = self.project(doll())
         timed = layout(project, guessed(project)).scenes[1]
         roles = rehearsed(project, project.scenes[1], timed, gathered(project, self.stores))
-        self.assertEqual(roles[0].outfit, "plain")
+        self.assertEqual(roles[0].groups, roles[0].figure.wardrobe.worn("plain", None))
 
     def test_an_act_of_a_figure_is_named_with_its_element(self) -> None:
         project = self.project(TEXT, doll({"after": 50, "action": "wave"}))

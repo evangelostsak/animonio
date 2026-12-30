@@ -18,7 +18,7 @@ from animonio.character.figure.action import sheet as action_sheet
 from animonio.character.figure.action.files import load_action
 from animonio.character.figure.action.motion import motion
 from animonio.character.figure.contract import SIDES, TWO_LEGGED
-from animonio.character.figure.files import Figure, load_figure, read_model, read_surface
+from animonio.character.figure.files import Figure, load_figure, read_surface
 from animonio.character.figure.sheet import Body, Camera, Page
 from animonio.stages.compose.tracks import Video
 from tests.image.containers import checked
@@ -36,9 +36,8 @@ def changed(first: Image.Image, second: Image.Image) -> int:
     return sum(ImageChops.difference(first, second).convert("L").histogram()[9:])
 
 
-def cut(body: Body, page: Page, number: int, part: ET.Element) -> list[Image.Image]:
+def cut(page: Page, number: int, part: ET.Element) -> list[Image.Image]:
     """Args:
-    body: the character on the sheet.
     page: what the page shows.
     number: the place of the page on the sheet.
     part: the element of the sheet that holds the page.
@@ -49,7 +48,7 @@ def cut(body: Body, page: Page, number: int, part: ET.Element) -> list[Image.Ima
     data = "" if picture is None else picture.attrib["href"].partition(",")[2]
     with Image.open(io.BytesIO(base64.b64decode(data))) as image:
         whole = image.convert("RGB")
-    markup, nodes = sheet.drawn(body, number, page, Video(1, *whole.size))
+    markup, nodes = sheet.drawn(number, page, Video(1, *whole.size))
     middles = [[float(value) for value in found] for found in CANVAS.findall(markup)]
     sizes = [node["stage"]["size"] for node in nodes if isinstance(node, dict) and "stage" in node]
     return [
@@ -113,7 +112,7 @@ class SheetTest(unittest.TestCase):
         directory = cls.root / "characters" / cls.character
         shutil.copytree(ROOT / "characters" / cls.character, directory)
         cls.figure = load_figure(directory, cls.character)
-        cls.body = Body(cls.figure, read_model(cls.figure.model))
+        cls.body = sheet.dressed(cls.figure)
 
     @classmethod
     def draw(cls, name: str, command: str, *arguments: str) -> bytes:
@@ -125,14 +124,14 @@ class SheetTest(unittest.TestCase):
 
 class ActionSheetTest(SheetTest):
     def test_the_browser_puts_the_feet_where_the_action_puts_them(self) -> None:
-        surface = read_surface(self.figure, self.body.outfit)
+        surface = read_surface(self.figure, self.body.groups)
         made = Build(self.body.model.bones, surface)
         for name in ("walk", "run"):
             drawn = self.draw(f"{name}.svg", "action", "--character", "dummy", name)
             played = motion(load_action(name, TWO_LEGGED, SHELF), self.figure.definition.hands)
             page = action_sheet.page(self.body, made.rig, name, played)
             (part,) = ET.fromstring(drawn).findall(f"{SVG}svg")  # noqa: S314
-            pictures = cut(self.body, page, 0, part)
+            pictures = cut(page, 0, part)
             self.assertEqual(len(pictures), 16)
             for cell, picture in zip(page.cells, pictures, strict=True):
                 with self.subTest(action=name, label=cell.label):
@@ -175,7 +174,7 @@ class FigureSheetTest(SheetTest):
         cls.sheet = cls.draw("first.svg", "character", cls.character)
         parts = ET.fromstring(cls.sheet).findall(f"{SVG}svg")  # noqa: S314
         cls.pictures = [
-            cut(cls.body, page, number, part)
+            cut(page, number, part)
             for number, (page, part) in enumerate(zip(cls.pages, parts, strict=True))
         ]
 

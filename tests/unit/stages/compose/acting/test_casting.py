@@ -11,8 +11,8 @@ from animonio.character.figure.files import Figure
 from animonio.character.freeze import freeze
 from animonio.character.load import Character
 from animonio.character.load import load as load_character
-from animonio.spec.models import Project
-from animonio.stages.compose.acting.casting import cast, owned, problems, unfrozen
+from animonio.spec.models import CharacterElement, Project
+from animonio.stages.compose.acting.casting import cast, dressed, owned, problems, unfrozen
 from animonio.stages.compose.acting.lively.files import Library
 from tests.repository import ROOT
 from tests.unit.character.samples.drawings import EVERY_LAYER, definition, write_character
@@ -163,6 +163,57 @@ class FigureTest(CastingTest):
             self.found(shown, doll={"outfit": "gala"}),
             [f"characters.doll.outfit: unknown outfit 'gala', expected one of: {listed}"],
         )
+
+    def test_every_unknown_accessory_and_thing_is_named_with_its_path(self) -> None:
+        clothes = {"outfit": "gala", "accessories": ["hat", "bow"]}
+        shown = character(
+            {"hands": {"left": "open", "right": "relaxed"}},
+            character="doll",
+            y=0.2,
+            holds={"left": "flag", "right": "kite"},
+            **clothes,
+        )
+        outfit = "unknown outfit 'gala', expected one of: plain, winter"
+        bow = "unknown accessory 'bow', expected one of: hat"
+        at = "scenes[0].elements[0]"
+        self.assertEqual(
+            self.found(shown, doll=clothes),
+            [
+                f"characters.doll.outfit: {outfit}",
+                f"characters.doll.accessories[1]: {bow}",
+                f"{at}.outfit: {outfit}",
+                f"{at}.accessories[1]: {bow}",
+                f"{at}.y: doll@v1 is a 3D character, which stands on the ground",
+                f"{at}.holds.right: unknown thing 'kite', expected one of: flag",
+                f"{at}.acts[0].hands.left: the left hand holds 'flag' for the whole scene",
+                f"{at}.acts[0].hands.right: the right hand holds 'kite' for the whole scene",
+            ],
+        )
+
+    def test_the_other_hand_stays_free(self) -> None:
+        act = {"hands": {"left": "open"}}
+        self.assertEqual(self.doll(act, holds={"right": "flag"}, accessories=["hat"]), [])
+
+    def test_a_scene_changes_what_the_project_has_it_wear(self) -> None:
+        plain, winter = DUMMY.wardrobe.worn("plain", []), DUMMY.wardrobe.worn("winter", [])
+        hat = {"hat"}
+        for project, scene, expected in (
+            ({}, {}, plain),
+            ({"outfit": "winter"}, {}, winter | hat),
+            ({"outfit": "winter"}, {"outfit": "plain"}, plain),
+            ({}, {"outfit": "winter"}, winter | hat),
+            ({"accessories": ["hat"]}, {}, plain | hat),
+            ({"accessories": ["hat"]}, {"accessories": []}, plain),
+            ({"outfit": "winter", "accessories": []}, {}, winter),
+            ({"outfit": "winter", "accessories": []}, {"accessories": ["hat"]}, winter | hat),
+            ({"accessories": []}, {"outfit": "winter"}, winter),
+        ):
+            with self.subTest(project=project, scene=scene):
+                made = self.project(character(character="doll", **scene), doll=project)
+                element = made.scenes[0].elements[0]
+                if not isinstance(element, CharacterElement):
+                    self.fail("the element is no character")
+                self.assertEqual(dressed(made, element, DUMMY), expected)
 
     def test_the_outfits_of_all_characters_are_checked(self) -> None:
         wrong = {"outfit": "gala"}
@@ -417,16 +468,25 @@ class FlatTest(CastingTest):
             with self.subTest(kind=kind):
                 self.assertEqual(self.found(character(character=name, x=0, y=1)), [])
                 self.assertEqual(self.found(character(character=name, x=1)), [])
-                shown = character({"look": "viewer"}, character=name, depth=1, x=1.1)
+                shown = character(
+                    {"look": "viewer"},
+                    character=name,
+                    depth=1,
+                    x=1.1,
+                    outfit="winter",
+                    accessories=[],
+                    holds={"left": "flag"},
+                )
                 only = f"{name}@v1 is a {kind} character, and only a 3D character has"
                 self.assertEqual(
-                    self.found(shown, **{name: {"outfit": "winter"}}),
+                    self.found(shown, **{name: {"outfit": "winter", "accessories": ["hat"]}}),
                     [
-                        (
-                            f"characters.{name}.outfit: {name}@v1 is a {kind} character, "
-                            "and only a 3D character wears outfits"
-                        ),
+                        f"characters.{name}.outfit: {only} outfit",
+                        f"characters.{name}.accessories: {only} accessories",
+                        f"scenes[0].elements[0].outfit: {only} outfit",
+                        f"scenes[0].elements[0].accessories: {only} accessories",
                         f"scenes[0].elements[0].depth: {only} depth",
+                        f"scenes[0].elements[0].holds: {only} holds",
                         f"scenes[0].elements[0].acts: {only} acts",
                         (
                             "scenes[0].elements[0].x: must be from 0 to 1, "

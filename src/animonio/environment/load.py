@@ -6,9 +6,8 @@ from typing import TYPE_CHECKING
 
 from animonio.character import images
 from animonio.character.errors import CharacterError, file_problem, located
-from animonio.character.figure.files import NO_RELEASE, parsed
+from animonio.character.figure.files import thing_problems
 from animonio.character.load import document
-from animonio.environment import model
 from animonio.environment.definition import Environment, Making
 from animonio.spec.acts import FACES, LOOKS
 from animonio.spec.models import ID_PATTERN
@@ -191,15 +190,6 @@ def picture_problems(path: Path) -> list[FileProblem]:
     return []
 
 
-def model_problems(path: Path) -> list[FileProblem]:
-    try:
-        found = parsed(path, model.read)
-    except CharacterError as error:
-        return error.problems
-    unknown = [] if found.blender else [NO_RELEASE]
-    return [file_problem(path, problem) for problem in (*found.problems, *unknown)]
-
-
 def record_problems(path: Path) -> list[FileProblem]:
     if not path.is_file():
         return [file_problem(path, "is missing: it says what made the picture or clip next to it")]
@@ -279,7 +269,7 @@ def load_world(store: Path, environment_id: str) -> World:
     )
     if world.models and not (directory / SCRIPT).is_file():
         problems.append(file_problem(directory / SCRIPT, "is missing"))
-    problems += [found for path in world.models.values() for found in model_problems(path)]
+    problems += [found for path in world.models.values() for found in thing_problems(path)]
     problems += [found for path in world.pictures.values() for found in picture_problems(path)]
     problems += [found for path in world.records for found in record_problems(path)]
     if problems:

@@ -16,7 +16,8 @@ BUILDS = (
 
 def digests(directory: Path) -> dict[str, str]:
     return {
-        path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in directory.glob("*.glb")
+        path.relative_to(directory).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in directory.rglob("*.glb")
     }
 
 

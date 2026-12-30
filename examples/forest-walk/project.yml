@@ -4,8 +4,8 @@ voices:
   host: {engine: speech, model: kokoro, voice: am_puck}
   guest: {engine: speech, model: kokoro, voice: af_heart}
 characters:
-  plain: {ref: dummy@v1, voice: host}
-  winter: {ref: dummy@v1, voice: guest, outfit: winter}
+  plain: {ref: dummy@v2, voice: host}
+  winter: {ref: dummy@v2, voice: guest, outfit: winter}
 assets:
   birds: sounds/forest.ogg
   leaves: sounds/step.ogg

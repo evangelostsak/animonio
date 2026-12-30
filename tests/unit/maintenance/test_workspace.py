@@ -95,7 +95,8 @@ class CreateTest(WorkspaceTest):
         examples = create(ROOT, self.space)
         self.assertEqual(examples, len(list((ROOT / "examples").glob("*/project.yml"))))
         self.assertGreater(examples, 0)
-        self.assertEqual(check(self.space), (len(DUMMIES), len(OWN), examples))
+        versions = [path for folder in DUMMIES for path in (ROOT / folder).glob("v*")]
+        self.assertEqual(check(self.space), (len(versions), len(OWN), examples))
 
     def test_a_folder_that_holds_something_is_left_alone(self) -> None:
         source, photo = self.source(), self.space / "photo.jpg"

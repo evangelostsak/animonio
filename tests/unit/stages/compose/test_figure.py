@@ -31,7 +31,9 @@ class LibraryTest(unittest.TestCase):
 
 class PublishedTest(unittest.TestCase):
     def test_a_model_is_published_under_its_id_and_version(self) -> None:
-        dummy = open_figure(ROOT / "characters" / "dummy" / "v1", "dummy")
-        self.assertEqual(published(dummy), "characters/dummy/v1/model/character.glb")
+        dummy = open_figure(ROOT / "characters" / "dummy" / "v2", "dummy")
+        self.assertEqual(published(dummy, dummy.model), "characters/dummy/v2/model/character.glb")
         other = Figure("ada", Path("store/v7"), dummy.definition, dummy.wardrobe)
-        self.assertEqual(published(other), "characters/ada/v7/model/character.glb")
+        self.assertEqual(
+            published(other, other.props["flag"]), "characters/ada/v7/model/props/flag.glb"
+        )

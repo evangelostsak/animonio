@@ -197,7 +197,8 @@ class SkeletonsTest(unittest.TestCase):
         self.assertEqual(animal.empties, ("mouthGrip", "collarRing"))
         self.assertEqual(animal.calls, ("bark", "whine"))
         self.assertEqual(animal.hand_shapes, ())
-        self.assertEqual((human.shapes, human.empties, human.calls), (SHAPES, (), ()))
+        self.assertEqual((human.shapes, human.calls), (SHAPES, ()))
+        self.assertEqual(human.empties, ("leftGrip", "rightGrip"))
         self.assertEqual(human.hand_shapes, HAND_SHAPES)
 
     def test_only_the_tail_and_the_ears_move_on_top_of_every_action(self) -> None:

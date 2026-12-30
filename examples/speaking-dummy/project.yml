@@ -3,8 +3,7 @@ seed: 5
 voices:
   dummy: {engine: speech, model: kokoro, voice: am_puck}
 characters:
-  plain: {ref: dummy@v1, voice: dummy}
-  winter: {ref: dummy@v1, voice: dummy, outfit: winter}
+  dummy: {ref: dummy@v2, voice: dummy}
 assets:
   meadow: assets/meadow.svg
   snow: assets/snow.svg
@@ -13,14 +12,20 @@ scenes:
   - id: meadow
     background: meadow
     elements:
-      - {type: character, character: plain, x: 0.35}
+      - {type: character, character: dummy, x: 0.35}
       - {type: text, text: "The dummy", x: 0.72, y: 0.3, enter: rise}
     lines:
-      - {id: meadow-1, speaker: plain, text: "Hello, I am the dummy, and I am made of wood."}
-      - {id: meadow-2, speaker: plain, text: "I stand in for every character who stays at home.", hold: 0.4}
+      - {id: meadow-1, speaker: dummy, text: "Hello, I am the dummy, and I am made of wood."}
+      - {id: meadow-2, speaker: dummy, text: "I stand in for every character who stays at home.", hold: 0.4}
   - id: snow
     background: snow
     elements:
-      - {type: character, character: winter, x: 0.65}
+      - type: character
+        character: dummy
+        x: 0.65
+        outfit: winter
+        holds: {right: flag}
+        acts:
+          - {action: point, look: viewer}
     lines:
-      - {id: snow-1, speaker: winter, text: "In winter I wear a coat and a hat.", hold: 0.6}
+      - {id: snow-1, speaker: dummy, text: "In winter I wear a coat and a hat.", hold: 0.6}

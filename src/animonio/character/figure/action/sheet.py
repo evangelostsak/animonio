@@ -9,8 +9,8 @@ from animonio.character.figure.action.motion import motion
 from animonio.character.figure.action.plan import alone
 from animonio.character.figure.action.play import Performer
 from animonio.character.figure.action.rig import HIPS, rig
-from animonio.character.figure.files import read_model, read_surface
-from animonio.character.figure.sheet import Body, Camera, Cell, Grid, Page, picture
+from animonio.character.figure.files import read_surface
+from animonio.character.figure.sheet import Camera, Cell, Grid, Page, dressed, picture
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from animonio.character.figure.action.motion import Motion
     from animonio.character.figure.action.rig import Rig
     from animonio.character.figure.files import Figure
+    from animonio.character.figure.sheet import Body
     from animonio.stages.qa.verify import Capture
 
 FRAMES = 8
@@ -73,7 +74,7 @@ def page(body: Body, made: Rig, title: str, played: Motion) -> Page:
         tuple(
             Cell(
                 f"{view}, {time:.2f} s",
-                body.outfit,
+                body.groups,
                 (Camera(target, room * SPACE, azimuth),),
                 pose.turns,
                 shift=pose.shift,
@@ -94,7 +95,7 @@ def render(figure: Figure, name: str, action: Action, capture: Capture) -> str:
 
     Returns an SVG picture with a row of frames from the front and one from the side.
     """
-    body = Body(figure, read_model(figure.model))
-    made = rig(body.skeleton, body.model.bones, read_surface(figure, body.outfit))
+    body = dressed(figure)
+    made = rig(body.skeleton, body.model.bones, read_surface(figure, body.groups))
     shown = page(body, made, escape(name), motion(action, figure.definition.hands))
     return picture(body, [shown], f"{name}, played by {figure.definition.name}", capture)

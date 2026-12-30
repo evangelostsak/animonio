@@ -360,10 +360,12 @@ render: ## Render a project through the running local stack into videos/ of the 
 	exit $$status
 
 .PHONY: character-build
-character-build: ## Build a 3D character's model/character.glb from its model/build.py with the pinned Blender package (WORKSPACE, CHARACTER)
+character-build: ## Build a 3D character's model/character.glb from its model/build.py, and model/props/ from its model/props.py if it has one, with the pinned Blender package (WORKSPACE, CHARACTER)
 	$(call require_character)
 	$(if $(wildcard $(CHARACTER_MODEL)/build.py),,$(error $(CHARACTER_MODEL)/build.py is missing: only a 3D character has a model to build))
 	$(call blender,$(CHARACTER_MODEL)/build.py $(CHARACTER_MODEL)/character.glb)
+	$(if $(wildcard $(CHARACTER_MODEL)/props.py),@mkdir -p $(CHARACTER_MODEL)/props)
+	$(if $(wildcard $(CHARACTER_MODEL)/props.py),$(call blender,$(CHARACTER_MODEL)/props.py $(CHARACTER_MODEL)/props))
 
 .PHONY: environment-build
 environment-build: ## Build every model of an environment from its models/build.py with the pinned Blender package (WORKSPACE, ENVIRONMENT)

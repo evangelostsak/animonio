@@ -37,6 +37,7 @@ COPIES = (
 COPIED = (
     f"characters/{COMPANION}/v1",
     "characters/dummy/v1",
+    "characters/dummy/v2",
     "environments/forest/v1",
     *OWN,
     "projects/forest-walk",

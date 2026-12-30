@@ -147,6 +147,16 @@ class DefinitionTest(unittest.TestCase):
             errors(Definition, definition(skeleton="six-legged")), [("skeleton", "literal_error")]
         )
 
+    def test_a_thing_to_hold_names_the_hand_shape_that_holds_it(self) -> None:
+        self.assertEqual(Definition.model_validate(definition()).props, {})
+        self.assertEqual(
+            errors(Definition, definition(props={"flag": {}, "Big Cup": {"hand": "open"}})),
+            [
+                ("props", "flag", "hand", "missing"),
+                ("props", "Big Cup", "[key]", "string_pattern_mismatch"),
+            ],
+        )
+
     def test_a_character_that_never_speaks_has_no_voice(self) -> None:
         self.assertIsNone(Definition.model_validate(definition(voice=None)).voice)
 
@@ -189,13 +199,33 @@ class WardrobeTest(unittest.TestCase):
 
     def test_an_outfit_shows_the_groups_of_always_and_its_own(self) -> None:
         self.assertEqual(
-            Wardrobe.model_validate(wardrobe()).worn("plain"), frozenset({"body", "tunic"})
+            Wardrobe.model_validate(wardrobe()).worn("plain", None), frozenset({"body", "tunic"})
         )
 
     def test_the_accessories_of_an_outfit_add_their_groups_and_hide_others(self) -> None:
         self.assertEqual(
-            Wardrobe.model_validate(wardrobe()).worn("winter"), frozenset({"body", "coat", "hat"})
+            Wardrobe.model_validate(wardrobe()).worn("winter", None),
+            frozenset({"body", "coat", "hat"}),
         )
+
+    def test_named_accessories_replace_those_of_the_outfit(self) -> None:
+        worn = Wardrobe.model_validate(wardrobe()).worn
+        self.assertEqual(worn("winter", []), frozenset({"body", "tunic", "coat"}))
+        self.assertEqual(worn("plain", ["hat"]), frozenset({"body", "hat"}))
+
+    def test_what_a_character_always_wears_shows_unless_the_outfit_covers_it(self) -> None:
+        outfits = {
+            "plain": {"shows": [], "accessories": []},
+            "winter": {"shows": ["coat"], "covers": ["watch"], "accessories": []},
+        }
+        worn = Wardrobe.model_validate(wardrobe(wears=["watch", "ring"], outfits=outfits)).worn
+        self.assertEqual(worn("plain", None), frozenset({"body", "watch", "ring"}))
+        self.assertEqual(worn("winter", None), frozenset({"body", "coat", "ring"}))
+        accessories = {"glove": {"shows": ["glove"], "hides": ["ring"]}}
+        gloved = Wardrobe.model_validate(
+            wardrobe(wears=["ring"], outfits=outfits, accessories=accessories)
+        )
+        self.assertEqual(gloved.worn("plain", ["glove"]), frozenset({"body", "glove"}))
 
     def test_what_one_accessory_hides_stays_hidden_when_another_shows_it(self) -> None:
         accessories = {
@@ -205,7 +235,7 @@ class WardrobeTest(unittest.TestCase):
         outfits = {"party": {"shows": [], "accessories": ["hood", "bow"]}}
         self.assertEqual(
             Wardrobe.model_validate(wardrobe(accessories=accessories, outfits=outfits)).worn(
-                "party"
+                "party", None
             ),
             frozenset({"body", "hood", "bow"}),
         )

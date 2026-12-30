@@ -82,7 +82,7 @@ def play(scenery: Scenery, number: int) -> Played:
     start, end = role.window
     shown = tuple(performer.at(frame / role.fps) for frame in range(end - start))
     heads = tuple(carried(role.figure.skeleton, bones, one) for one in shown)
-    height = max(model.boxes[group].high[1] for group in role.figure.wardrobe.worn(role.outfit))
+    height = max(model.boxes[group].high[1] for group in role.groups)
     hair = height - bones["head"][1]
     if role.figure.skeleton.kind != FOUR_LEGGED:
         return Played(role, performer.plan.aims, shown, heads, height, hair)
@@ -102,7 +102,7 @@ def held(role: Role, turns: Mapping[str, Turn], time: float) -> dict[str, Turn]:
     turns: the turns of its action.
     time: seconds since the character came on screen.
 
-    Returns the turns with the fingers bent as the acts say.
+    Returns the turns with the fingers bent as the acts say, or around the thing that a hand holds.
     """
     found = dict(turns)
     for one in role.begun:
@@ -116,6 +116,8 @@ def held(role: Role, turns: Mapping[str, Turn], time: float) -> dict[str, Turn]:
                     for place, begin in enumerate(found[bone])
                 )
                 found[bone] = (x, y, z, twist)
+    for side, name in role.element.holds.items():
+        found |= bent(role.hands[role.figure.definition.props[name].hand], side)
     return found
 
 
@@ -179,8 +181,9 @@ def member(
             turns.setdefault(bone, []).append((start + index, rounded(turn, DEGREE_PLACES)))
     names = sorted({name for weights in shapes for name in weights})
     return {
-        "model": published(role.figure),
-        "groups": sorted(role.figure.wardrobe.worn(role.outfit)),
+        "model": published(role.figure, role.figure.model),
+        "groups": sorted(role.groups),
+        "holds": {side: published(role.figure, path) for side, path in role.held.items()},
         "motion": entrance(scenery, played),
         "place": steps(
             (start + index, rounded((*one.place, one.heading), PLACES))

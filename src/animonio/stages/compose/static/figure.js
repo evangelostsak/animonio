@@ -128,13 +128,22 @@ const show = ({ meshes }, groups, shapes, thickness) => {
   }
 };
 
+const grip = (holder, side, { root, meshes }, thickness) => {
+  holder.root.getObjectByName(`${side}Grip`).add(root);
+  root.scale.x = side === "right" ? -1 : 1;
+  root.visible = true;
+  for (const { material } of meshes) {
+    outline(material, thickness);
+  }
+};
+
 const counted = (casts) => {
   const most = new Map();
   for (const cast of casts) {
     const counts = new Map();
-    for (const { model } of cast) {
-      counts.set(model, (counts.get(model) ?? 0) + 1);
-      most.set(model, Math.max(most.get(model) ?? 0, counts.get(model)));
+    for (const url of cast.flatMap(({ model, holds }) => [model, ...Object.values(holds)])) {
+      counts.set(url, (counts.get(url) ?? 0) + 1);
+      most.set(url, Math.max(most.get(url) ?? 0, counts.get(url)));
     }
   }
   return most;
@@ -213,9 +222,13 @@ export const theatre = async (stages) => {
       const drawn = free.get(member.model).shift();
       const [x, z] = member.place;
       const [opacity, , , scale] = member.motion;
+      const line = thickness(x, z) * scale;
       place(drawn, member.place, member.motion);
       pose(drawn, member.turns, member.shift);
-      show(drawn, new Set(member.groups), member.shapes, thickness(x, z) * scale);
+      show(drawn, new Set(member.groups), member.shapes, line);
+      for (const [side, url] of Object.entries(member.holds)) {
+        grip(drawn, side, free.get(url).shift(), line);
+      }
       return { opacity, root: drawn.root };
     });
   };

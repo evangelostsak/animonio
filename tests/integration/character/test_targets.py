@@ -189,6 +189,24 @@ class CharacterBuildTest(CharacterTargetTest):
                     ["round", str(self.checkout / "build" / "blender")],
                 )
 
+    def test_a_second_script_writes_the_things_that_the_character_holds(self) -> None:
+        self.program("uv", UV)
+        model = self.characters / "max" / "model"
+        write(model / "build.py", BUILD)
+        write(model / "shapes.py", 'HEAD = "round"\n')
+        write(model / "props.py", BUILD_MANY)
+        for number in (1, 2):
+            with self.subTest(number=number):
+                result = self.make("character-build", "CHARACTER=max")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    files(model),
+                    [
+                        *("build.py", "character.glb"),
+                        *("props.py", "props/tree.glb", "props/wheel.glb", "shapes.py"),
+                    ],
+                )
+
     def test_blender_and_everything_it_brings_along_are_pinned(self) -> None:
         self.program("uv", UV)
         model = self.characters / "max" / "model"

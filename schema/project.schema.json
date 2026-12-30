@@ -315,6 +315,23 @@
           "default": null,
           "description": "Outfit a 3D character wears; null means the first one it has.",
           "title": "Outfit"
+        },
+        "accessories": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Accessories a 3D character wears; null means those of the outfit it wears.",
+          "title": "Accessories"
         }
       },
       "required": [
@@ -460,6 +477,53 @@
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
           "title": "Character",
           "type": "string"
+        },
+        "outfit": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Outfit a 3D character wears in this scene; null means that of the project.",
+          "title": "Outfit"
+        },
+        "accessories": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Accessories a 3D character wears in this scene; null means those of the project.",
+          "title": "Accessories"
+        },
+        "holds": {
+          "additionalProperties": {
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "default": {},
+          "description": "Thing a 3D character holds in each hand for the whole scene.",
+          "propertyNames": {
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "title": "Holds",
+          "type": "object"
         },
         "acts": {
           "default": [],

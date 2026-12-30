@@ -2141,7 +2141,7 @@ class WorkspaceCommandTest(unittest.TestCase):
         self.assertEqual(created, (0, f"{self.space}: created with 6 example projects\n", ""))
         self.assertEqual(
             run_main(["workspace", "check", str(self.space)]),
-            (0, f"{self.space}: 3 frozen versions, 3 own files, and 6 projects are whole\n", ""),
+            (0, f"{self.space}: 4 frozen versions, 3 own files, and 6 projects are whole\n", ""),
         )
 
     def test_the_current_folder_is_the_checkout_when_no_other_is_named(self) -> None:
