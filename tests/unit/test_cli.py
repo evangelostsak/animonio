@@ -522,9 +522,7 @@ class MainTest(unittest.TestCase):
     def test_describe_and_accept_help_describes_their_arguments(self) -> None:
         _, actions, _ = run_main(["character", "--help"])
         listed = words(actions)
-        self.assertIn(
-            "describe suggest a recipe or generation brief from the owner's words", listed
-        )
+        self.assertIn("describe suggest a recipe or generation brief from your own words", listed)
         self.assertIn(
             "accept write the suggestion of a character to recipe.yml or generation.yml", listed
         )
@@ -539,7 +537,7 @@ class MainTest(unittest.TestCase):
         )
         for line in (
             "ID the character id",
-            "TEXT the owner's description of the character",
+            "TEXT your description of the character",
             "--characters DIR the directory that holds the characters",
             "--engines FILE the engines file",
             "--kind {recipe,generation} what to suggest",
@@ -2141,7 +2139,7 @@ class WorkspaceCommandTest(unittest.TestCase):
         self.assertEqual(created, (0, f"{self.space}: created with 6 example projects\n", ""))
         self.assertEqual(
             run_main(["workspace", "check", str(self.space)]),
-            (0, f"{self.space}: 4 frozen versions, 3 own files, and 6 projects are whole\n", ""),
+            (0, f"{self.space}: 3 frozen versions, 3 own files, and 6 projects are whole\n", ""),
         )
 
     def test_the_current_folder_is_the_checkout_when_no_other_is_named(self) -> None:
