@@ -23,5 +23,5 @@ class Brief(Strict):
         ),
     ]
     text: Annotated[
-        Text | None, Field(description="The owner's notes on the character, kept in its input.")
+        Text | None, Field(description="Notes on the character, kept in its input.")
     ] = None

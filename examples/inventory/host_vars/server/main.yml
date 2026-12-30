@@ -1,0 +1,17 @@
+ansible_connection: ssh
+ansible_host: animonio.example.org
+ansible_user: animonio
+ansible_ssh_common_args: "-o UserKnownHostsFile={{ inventory_dir }}/known-hosts"
+ansible_become: true
+animonio_gpu: false
+animonio_comfyui_models: []
+animonio_llm_enabled: false
+animonio_cubism_enabled: false
+docker_version: "29.9.2"
+docker_compose_version: "5.6.1"
+docker_log_max_size: 10m
+docker_log_max_file: 5
+animonio_download_cache: {}
+animonio_version: "0.1.0"
+animonio_image_repository: ghcr.io/evangelostsak/animonio-app
+animonio_image_source: pull

@@ -48,7 +48,7 @@ class Recipe(Strict):
     ] = []
     text: Annotated[
         Text | None,
-        Field(description="The owner's words that the assistant turned into this recipe."),
+        Field(description="The words that the assistant turned into this recipe."),
     ] = None
 
 

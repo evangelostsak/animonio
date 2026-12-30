@@ -383,6 +383,21 @@ class FormatReferenceTest(unittest.TestCase):
         document = engines.Engines.model_validate(example(SPEECH, "Example"))
         self.assertEqual(unset_fields(document, TABLES[SPEECH]), [])
 
+    def test_the_engines_file_of_the_examples_has_every_voice_of_their_projects(self) -> None:
+        document = yaml.safe_load((ROOT / "examples" / "engines.yml").read_text(encoding="utf-8"))
+        served = {
+            (name, model)
+            for name, engine in engines.Engines.model_validate(document).engines.items()
+            for model in engine.models
+        }
+        spoken = {
+            (voice["engine"], voice["model"])
+            for path in (ROOT / "examples").glob("*/project.yml")
+            for voice in yaml.safe_load(path.read_text(encoding="utf-8"))["voices"].values()
+        }
+        self.assertTrue(spoken)
+        self.assertEqual(spoken - served, set())
+
     def test_the_recipe_and_style_examples_are_valid_and_set_every_field(self) -> None:
         drawn = recipe.Recipe.model_validate(example(CHARACTER_FORMAT, "Recipe Example"))
         style = recipe.Style.model_validate(example(CHARACTER_FORMAT, "Style Example"))

@@ -62,7 +62,7 @@ class Brief(Strict):
     ] = {}
     text: Annotated[
         Text | None,
-        Field(description="The owner's words that the assistant turned into this brief."),
+        Field(description="The words that the assistant turned into this brief."),
     ] = None
 
 
