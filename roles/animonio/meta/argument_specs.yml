@@ -25,7 +25,7 @@ argument_specs:
         type: bool
         required: true
         description: >-
-          Whether the owner accepted Live2D's license for its Cubism runtime, so animonio character rig also writes
+          Whether the operator accepted Live2D's license for its Cubism runtime, so animonio character rig also writes
           every puppet as Live2D model JSON; the worker's engines file carries it as cubism.
       animonio_download_cache:
         type: dict
