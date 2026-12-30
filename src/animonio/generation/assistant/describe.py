@@ -32,12 +32,12 @@ if TYPE_CHECKING:
 SUGGESTION = "suggestion.yml"
 RECIPE_PROMPT = (
     "You pick the parts of a cartoon character from a parts library so that the character "
-    "looks like the owner's description. Wherever the description names a part or a colour, "
+    "looks like the author's description. Wherever the description names a part or a colour, "
     "pick exactly that one for exactly that feature or garment. Pick an accessory only when "
     "the description names it. Answer with JSON that fits this JSON Schema:\n"
 )
 PROMPTS_PROMPT = (
-    "You turn the owner's description of a cartoon character into prompts for an image model. "
+    "You turn the author's description of a cartoon character into prompts for an image model. "
     "Write description as what the character looks like and style as how it is drawn, both in "
     "English. Keep every detail that the description names, such as what kind of creature the "
     "character is, its age, its mood, its clothes, and its colours, and add no detail that it "
@@ -188,7 +188,7 @@ def answer[T](
 ) -> T:
     """Args:
     model: the model that answers, how often it may answer again, and how it is asked.
-    question: the system prompt, the JSON Schema of the answer, and the owner's words.
+    question: the system prompt, the JSON Schema of the answer, and the author's words.
     seed: the seed of the first answer; every further answer adds one.
     check: turns an answer into its result, or into the problems that the next answer fixes.
 
@@ -282,7 +282,7 @@ def describe(
     """Args:
     store: the directory that holds the characters.
     character_id: the character the suggestion is for, whose words become its name.
-    description: the owner's words, the character's voice, and the seed of the first answer.
+    description: the author's words, the character's voice, and the seed of the first answer.
     kind: the parts library of a recipe, or the canvas and candidates of a generation brief.
     model: the model that answers, how often it may answer again, and how it is asked.
 
@@ -318,7 +318,7 @@ def read_suggestion(path: Path) -> RecipeSuggestion | GenerationSuggestion:
 def accept(store: Path, character_id: str) -> Path:
     """Args:
     store: the directory that holds the characters.
-    character_id: the character whose suggestion.yml the owner accepts.
+    character_id: the character whose suggestion.yml the author accepts.
 
     Returns recipe.yml or generation.yml, after the suggestion is written to it and removed.
     """
