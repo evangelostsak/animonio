@@ -34,12 +34,12 @@ MODEL = "qwen3:4b"
 TEXT = "A tall fox in a green hoodie with glasses and a cap."
 RECIPE_PROMPT = (
     "You pick the parts of a cartoon character from a parts library so that the character "
-    "looks like the owner's description. Wherever the description names a part or a colour, "
+    "looks like the author's description. Wherever the description names a part or a colour, "
     "pick exactly that one for exactly that feature or garment. Pick an accessory only when "
     "the description names it. Answer with JSON that fits this JSON Schema:\n"
 )
 PROMPTS_PROMPT = (
-    "You turn the owner's description of a cartoon character into prompts for an image model. "
+    "You turn the author's description of a cartoon character into prompts for an image model. "
     "Write description as what the character looks like and style as how it is drawn, both in "
     "English. Keep every detail that the description names, such as what kind of creature the "
     "character is, its age, its mood, its clothes, and its colours, and add no detail that it "
