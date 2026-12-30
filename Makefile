@@ -136,6 +136,13 @@ define require_character
 	$(if $(shell printf '%s' '$(CHARACTER)' | grep -xE '(companions/)?[a-z0-9][a-z0-9-]*' | grep -vx companions),,$(error CHARACTER must be a folder below characters/ such as dummy or companions/dummy; got $(CHARACTER)))
 endef
 
+# Param: $(1) the variable that names a file which git must not be able to commit.
+define require_private
+	@file="$$(realpath --canonicalize-missing "$($(1))")"; \
+	case "$$file" in "$(CURDIR)"/*) git check-ignore --quiet "$$file" 2>/dev/null \
+		|| { echo "$($(1)) lies in the repository, where git could commit it: name a file outside of it or below build/" >&2; exit 1; };; esac
+endef
+
 # Param: $(1) characters or environments, $(2) the folder below it whose frozen versions are listed, as an extended regular expression.
 define frozen_versions
 $(shell cd $(WORKSPACE); test ! -d $(1) || find $(1) -regextype posix-extended -type f \
@@ -406,9 +413,7 @@ character-pack: ## Pack the whole folder of a character, hidden files included, 
 	$(call require_var,ARCHIVE)
 	@test -n "$$($(CHARACTER_FILE) 2>/dev/null)" || { echo "$(CHARACTER_DIRECTORY)/ holds no files to pack" >&2; exit 1; }
 	@test ! -e "$(ARCHIVE)" || { echo "$(ARCHIVE) exists already: name another file or remove it first" >&2; exit 1; }
-	@archive="$$(realpath --canonicalize-missing "$(ARCHIVE)")"; \
-	case "$$archive" in "$(CURDIR)"/*) git check-ignore --quiet "$$archive" 2>/dev/null \
-		|| { echo "$(ARCHIVE) lies in the repository, where git could commit it: name a file outside of it or below build/" >&2; exit 1; };; esac
+	$(call require_private,ARCHIVE)
 	@archive="$(ARCHIVE)"; packed=; trap 'test "$$packed" || rm -f "$$archive"' EXIT; \
 	tar --create --auto-compress --force-local --file "$$archive" --directory $(WORKSPACE)/characters $(CHARACTER); \
 	packed=true; echo "$(CHARACTER_DIRECTORY)/ is packed into $$archive"
@@ -472,6 +477,23 @@ image-scan: ## Fail on fixable critical vulnerabilities in the app, controller, 
 update-images: ## Move every pinned container image to its newest stable version (DRY_RUN=true only lists them, PULL_REQUESTS=true pushes a branch and opens a pull request for each)
 	$(call require_tool,python)
 	$(RUN) python -m animonio.maintenance.images $(UPDATE_ARGS)
+
+.PHONY: private-check
+private-check: export LC_ALL = C.UTF-8
+private-check: ## Fail on every tracked file, file name, and commit message of the branch that holds a word of a list that git does not track (WORDS)
+	$(call require_var,WORDS)
+	@test -f "$(WORDS)" || { echo "$(WORDS) is missing" >&2; exit 1; }
+	$(call require_private,WORDS)
+	@words="$$(sed -E 's/^[[:space:]]+|[[:space:]]+$$//g; /^$$/d' "$(WORDS)" | paste --serial --delimiters='|')"; \
+	test -n "$$words" || { echo "$(WORDS) holds no words" >&2; exit 1; }; \
+	pattern="(^|[^[:alpha:]])($$words)([^[:alpha:]]|$$)"; \
+	files="$$(git grep --ignore-case --line-number --only-matching --extended-regexp -e "$$pattern")" || test "$$?" -eq 1; \
+	tracked="$$(git ls-files -z | tr '\0' '\n')"; \
+	names="$$(grep --ignore-case --extended-regexp -e "$$pattern" <<< "$$tracked" | sed 's/^/file name: /')" || test "$$?" -eq 1; \
+	commits="$$(git log --regexp-ignore-case --extended-regexp --grep="$$pattern" --format='commit %h: %s' HEAD --not --remotes='*/main')"; \
+	found="$$(printf '%s\n' "$$files" "$$names" "$$commits" | sed '/^$$/d')"; \
+	test -z "$$found" || { echo "$$found" >&2; echo "words of $(WORDS) are in what git would publish" >&2; exit 1; }; \
+	echo "no word of $(WORDS) is in a tracked file, a file name, or a commit message of the branch"
 
 .PHONY: inventory-check
 inventory-check: ## Validate an inventory against inventories/schema.yml (WORKSPACE, INVENTORY, VAULT_PASSWORD_FILE)
