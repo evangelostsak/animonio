@@ -43,7 +43,7 @@ def parse_variable(name: str, spec: Mapping[str, Any]) -> Variable:
         message = f"{name}: unknown type {spec['type']!r}"
         raise SchemaError(message)
     choices = spec.get("choices")
-    # Exception: no scaffold value means the owner must supply one, which MARKER flags.
+    # Exception: no scaffold value means the operator must supply one, which MARKER flags.
     scaffold = spec.get("scaffold", MARKER)
     return Variable(
         name=name,
