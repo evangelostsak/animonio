@@ -288,7 +288,7 @@ def words(value: str) -> str:
 def add_assistant_commands(actions: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     describer = strict(
         actions.add_parser(
-            "describe", help="suggest a recipe or generation brief from the owner's words"
+            "describe", help="suggest a recipe or generation brief from your own words"
         )
     )
     accepter = strict(
@@ -341,7 +341,7 @@ def add_assistant_commands(actions: argparse._SubParsersAction[argparse.Argument
     for parser in (describer, accepter):
         parser.add_argument("id", metavar="ID", help="the character id")
     describer.add_argument(
-        "text", type=words, metavar="TEXT", help="the owner's description of the character"
+        "text", type=words, metavar="TEXT", help="your description of the character"
     )
 
 
