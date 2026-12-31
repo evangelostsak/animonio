@@ -9,11 +9,16 @@ import threading
 import wave
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, override
 
+from tests.unit.stages.audio.fakes import summary
+
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from types import TracebackType
+
+    from animonio.stages.audio.loudness import Loudness
 
 RATE = 24000
 
@@ -77,6 +82,24 @@ def closed_port() -> int:
         probe.bind(("127.0.0.1", 0))
         port: int = probe.getsockname()[1]
     return port
+
+
+class Converter:
+    def __init__(self, loudness: Loudness, samples: tuple[int, ...]) -> None:
+        """Args:
+        loudness: what every measurement finds.
+        samples: what every converted recording holds, at 48 kHz.
+        """
+        self.loudness = loudness
+        self.samples = samples
+        self.calls: list[list[str]] = []
+
+    def __call__(self, arguments: Sequence[str]) -> str:
+        self.calls.append(list(arguments))
+        if arguments[-1] == "-":
+            return summary(self.loudness)
+        Path(arguments[-1]).write_bytes(wav(self.samples, 48000))
+        return ""
 
 
 @dataclass(frozen=True)
