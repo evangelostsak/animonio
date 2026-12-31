@@ -66,6 +66,14 @@ def level(text: str) -> int:
     return 1000 + sum(map(ord, text)) % 1000
 
 
+def take(text: str, *rest: int) -> bytes:
+    """Args:
+    text: what the engine hears in the take, once it has spoken the same text itself.
+    rest: more samples at the end, which make the take longer.
+    """
+    return wav((0, 900, level(text), 800, -900, *rest, 0))
+
+
 class Engine:
     def __init__(self, misheard: dict[str, str]) -> None:
         self.misheard = misheard
@@ -75,11 +83,11 @@ class Engine:
         if "input" in request:
             text = request["input"]
             self.spoken[level(text)] = text
-            return Reply(200, wav((0, 900, level(text), 800, -900, 0)))
-        take = audio.decode(request["file"])
-        text = self.spoken[take.samples[1]]
+            return Reply(200, take(text))
+        heard = audio.decode(request["file"])
+        text = self.spoken[heard.samples[1]]
         words = script_words(self.misheard.get(text, text))
-        step = take.duration / len(words)
+        step = heard.duration / len(words)
         return Reply(
             200,
             verbose(
@@ -113,7 +121,9 @@ class FFmpeg:
             return summary(self.loudness)
         for index, part in enumerate(arguments):
             if part == "-c:a":
-                Path(arguments[index + 2]).write_bytes(written)
+                output = Path(arguments[index + 2])
+                recorded = output.parent.name == "recordings"
+                output.write_bytes(sources[0].read_bytes() if recorded else written)
         return ""
 
 
