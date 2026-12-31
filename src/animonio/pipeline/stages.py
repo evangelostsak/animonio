@@ -25,7 +25,7 @@ from animonio.stages.mux.mux import OUTPUT, POSTER, mux
 from animonio.stages.qa import verify
 from animonio.stages.render import hyperframes
 from animonio.stages.render.video import VIDEO, render
-from animonio.stages.speech.speak import MANIFEST, TAKES, speak, voice_id
+from animonio.stages.speech.speak import MANIFEST, TAKES, Source, speak, voice_id
 from animonio.stages.timeline.layout import TIMELINE, write
 
 if TYPE_CHECKING:
@@ -126,6 +126,10 @@ def speak_inputs(job: Job) -> Material:
     project, engines = job.project, job.engines
     spoken: list[object] = []
     for line in lines(project):
+        if line.recording is not None:
+            recording = digest(job.path.parent / line.recording.file)
+            spoken.append({"id": line.id, "recording": recording, "ffmpeg": job.ffmpeg_version})
+            continue
         voice = project.voices[voice_id(project, line)]
         model = engines.engines[voice.engine].models[voice.model]
         spoken.append(
@@ -146,10 +150,9 @@ def speak_outputs(job: Job) -> list[Path]:
     ]
 
 
-def speak_run(job: Job, _: Log) -> Outcome:
-    spoken = speak(job.project, job.engines, job.work)
-    cached = spoken.takes - spoken.synthesised
-    return said(f"{spoken.synthesised} synthesised, {cached} from the cache")
+def speak_run(job: Job, log: Log) -> Outcome:
+    source = Source(job.path.parent, logged(job.tools.ffmpeg, log))
+    return said(speak(job.project, job.engines, job.work, source).report)
 
 
 def takes_folder(job: Job) -> Path:
