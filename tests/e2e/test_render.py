@@ -35,6 +35,7 @@ EXAMPLES = sorted(path.parent.name for path in (ROOT / "examples").glob("*/proje
 CHANGED = "narrated-explainer"
 HEARD = "forest-walk"
 OWN = "own-moves"
+SPEAKING = "speaking-dummy"
 SHRUG = "actions/two-legged/shrug.yml"
 STAGES = ["validate", "speak", "align", "lip-sync", "timeline", "compose", "mix"]
 LATER = ["render", "mux", "verify"]
@@ -153,6 +154,8 @@ class RenderTest(unittest.TestCase):
             encoding="utf-8",
         )
         cls.runs["shrug"] = cls.render(OWN, "shrug", "none")
+        cls.record(SPEAKING, {"meadow-1": "meadow-1", "meadow-2": "meadow-1"})
+        cls.runs["recorded"] = cls.render(SPEAKING, "recorded", cls.network)
 
     @classmethod
     def quieten(cls, example: str, sound: str) -> None:
@@ -214,21 +217,42 @@ class RenderTest(unittest.TestCase):
         )
 
     @classmethod
-    def add_music(cls, example: str) -> None:
-        folder = cls.root / "examples" / example
-        source = f"aevalsrc={CHORD}|{CHORD}:s=44100:d=4"
+    def ffmpeg(cls, *arguments: str) -> None:
         subprocess.run(
             [
                 "docker",
                 "run",
                 "--rm",
                 *("--network", "none", "--user", f"{os.getuid()}:{os.getgid()}"),
-                *("--volume", f"{folder}:{folder}", "--entrypoint", "ffmpeg", APP_IMAGE),
-                *("-v", "error", "-f", "lavfi", "-i", source, str(folder / "bed.wav")),
+                *("--volume", f"{cls.root}:{cls.root}", "--entrypoint", "ffmpeg", APP_IMAGE),
+                *("-v", "error", *arguments),
             ],
             capture_output=True,
             check=True,
         )
+
+    @classmethod
+    def record(cls, example: str, said: dict[str, str]) -> None:
+        """Gives lines a quiet stereo recording each.
+
+        Args:
+        said: the line whose words the recording says, by the line that it is for.
+        """
+        project = yaml.safe_load(cls.project(example).read_text(encoding="utf-8"))
+        lines = {line["id"]: line for scene in project["scenes"] for line in scene.get("lines", [])}
+        for name, words in said.items():
+            take = cls.root / "work" / example / "takes" / f"{words}.wav"
+            file = f"{name}.m4a"
+            quiet = ("-af", "volume=-15dB", "-ac", "2", "-ar", "44100")
+            cls.ffmpeg("-i", str(take), *quiet, str(cls.project(example).with_name(file)))
+            lines[name]["recording"] = {"file": file, "by": "ann"}
+        people = {"ann": {"name": "Ann Miller", "agreed_to": "Tests of Animonio"}}
+        cls.edit(example, {"people": people, "scenes": project["scenes"]})
+
+    @classmethod
+    def add_music(cls, example: str) -> None:
+        source = f"aevalsrc={CHORD}|{CHORD}:s=44100:d=4"
+        cls.ffmpeg("-f", "lavfi", "-i", source, str(cls.project(example).with_name("bed.wav")))
         project = yaml.safe_load(cls.project(example).read_text(encoding="utf-8"))
         project["assets"]["bed"] = "bed.wav"
         cls.edit(example, {"assets": project["assets"], "music": {"asset": "bed", "gain": 0.25}})
@@ -378,6 +402,24 @@ class RenderTest(unittest.TestCase):
         deeds = {deed["does"] for scene in self.report(OWN)["acting"].values() for deed in scene}
         self.assertIn("plays nod", deeds)
         self.assertEqual(self.report(HEARD)["own_files"], {})
+
+    def test_recordings_replace_takes_and_one_with_other_words_is_a_likely_bad_take(self) -> None:
+        recorded = self.runs["recorded"]
+        self.assertEqual(recorded.returncode, 0, recorded.stderr[-4000:])
+        self.assertRegex(
+            recorded.stdout, r": speak: 0 synthesised, [1-9]\d* from the cache, 2 recorded\n"
+        )
+        statuses = self.statuses("recorded")
+        self.assertEqual(statuses, dict.fromkeys([*STAGES, *LATER], "ran"))
+        warned = re.findall(r"warning: line (\S+): likely bad take", recorded.stderr)
+        self.assertEqual(warned, ["meadow-2"], recorded.stderr)
+        self.assertIn(": lip-sync: 2 analysed, 1 from the cache\n", recorded.stdout)
+        work = self.root / "work" / SPEAKING
+        takes = json.loads((work / "takes.json").read_text(encoding="utf-8"))
+        cues = json.loads((work / "cues" / "meadow-1.json").read_text(encoding="utf-8"))["cues"]
+        self.assertAlmostEqual(cues[-1]["end"], takes["meadow-1"]["duration"], delta=0.05)
+        captions = self.output("recorded").with_suffix(".srt").read_text(encoding="utf-8")
+        self.assertIn("Hello, I am the dummy", captions)
 
     def test_from_forces_that_stage_and_every_later_one(self) -> None:
         forced = self.runs["from"]
