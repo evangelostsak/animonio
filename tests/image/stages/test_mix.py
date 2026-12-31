@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 import re
@@ -15,9 +16,10 @@ from animonio.spec.load import load
 from animonio.stages.audio.graph import RATE
 from animonio.stages.audio.loudness import Loudness, summary
 from animonio.stages.speech.audio import encode
+from animonio.stages.speech.speak import CACHE, key
 from animonio.stages.timeline.layout import Layout, write
 from tests.image.containers import checked, image, offline
-from tests.image.stages.media import TAKE, chord
+from tests.image.stages.media import REFERENCE, TAKE, chord
 from tests.repository import ROOT
 from tests.unit.character.samples.drawings import png
 
@@ -53,7 +55,34 @@ MUSIC_ONLY = {
     "music": {"asset": "bed"},
     "scenes": [{"id": "title", "min_duration": 2.0}],
 }
-
+MODEL = "kokoro-model"
+SPEECH = {"url": "http://127.0.0.1:9", "timeout": 5, "models": {"kokoro": MODEL}}
+RECORDINGS = {
+    "quiet.m4a": "-af volume=-20dB -ac 2 -ar 44100",
+    "loud.flac": "-af volume=6dB,alimiter=limit=0.9 -ar 96000 -sample_fmt s32",
+    "short.ogg": "-ss 1.3 -t 0.25 -af volume=-10dB",
+}
+RECORDED: dict[str, Any] = {
+    "format": {"width": 64, "height": 48, "fps": 25},
+    "voices": VOICE,
+    "people": {"ann": {"name": "Ann Miller", "agreed_to": "Tests of Animonio"}},
+    "scenes": [
+        {
+            "id": "intro",
+            "lines": [
+                {"id": "engine", "voice": "narrator", "text": "Hi there."},
+                *(
+                    {
+                        "id": Path(name).stem,
+                        "text": "Hi there.",
+                        "recording": {"file": name, "by": "ann"},
+                    }
+                    for name in RECORDINGS
+                ),
+            ],
+        }
+    ],
+}
 
 LOW, HIGH = 150, 1000
 CUT_SECONDS = 0.1
@@ -271,6 +300,82 @@ class MixCommandTest(unittest.TestCase):
         self.assertIsNone(self.voice_only.report["speaking"])
         self.assertFalse((self.voice_only.work / "stems" / "music.wav").exists())
         self.assertIsNone(self.music_only.report["speaking"])
+
+
+class RecordingTest(unittest.TestCase):
+    root: ClassVar[Path]
+    project: ClassVar[Path]
+    work: ClassVar[Path]
+    laid: ClassVar[Layout]
+    spoken: ClassVar[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(workspace.cleanup)
+        cls.root = Path(workspace.name)
+        cls.project, cls.work = cls.root / "project.yml", cls.root / "work"
+        for name, options in RECORDINGS.items():
+            made = ("-i", str(cls.root / "take.wav"), *options.split(), str(cls.root / name))
+            (cls.root / "take.wav").write_bytes(REFERENCE.read_bytes())
+            checked(cls.root, "ffmpeg", "-v", "error", *made)
+        cls.project.write_text(yaml.safe_dump(RECORDED), encoding="utf-8")
+        engines = {"engines": {"speech": SPEECH}}
+        (cls.root / "engines.yml").write_text(yaml.safe_dump(engines), encoding="utf-8")
+        loaded = load(cls.project)
+        text = loaded.scenes[0].lines[0].text
+        cached = cls.work / CACHE / f"{key(loaded.voices['narrator'], MODEL, text)}.wav"
+        cached.parent.mkdir(parents=True)
+        cached.write_bytes(REFERENCE.read_bytes())
+        arguments = ("--work", str(cls.work), str(cls.project))
+        named = ("--engines", str(cls.root / "engines.yml"))
+        cls.spoken = checked(cls.root, "animonio", "speak", *named, *arguments)
+        cls.laid = write(loaded, cls.work).layout
+        checked(cls.root, "animonio", "mix", *arguments)
+
+    def test_recordings_of_every_format_become_takes_without_an_engine(self) -> None:
+        said = f"{self.work / 'takes.json'}: 0 synthesised, 1 from the cache, 3 recorded\n"
+        self.assertEqual(self.spoken, said)
+        takes = json.loads((self.work / "takes.json").read_text(encoding="utf-8"))
+        for line in ("quiet", "loud"):
+            with self.subTest(line=line):
+                self.assertAlmostEqual(takes[line]["duration"], TAKE.duration, delta=0.1)
+        self.assertLess(takes["short"]["duration"], 0.3)
+
+    def test_recordings_are_as_loud_in_the_mix_as_the_lines_of_an_engine(self) -> None:
+        voice = self.work / "stems" / "voice.wav"
+        levels = {}
+        for timed in self.laid.scenes[0].lines:
+            start, end = timed.start / self.laid.fps, timed.end / self.laid.fps
+            chain = f"atrim={start}:{end},aloop=9:{2**31 - 1},ebur128=peak=true"
+            printed = stderr(self.work, "-i", str(voice), "-af", chain, "-f", "null", "-")
+            levels[timed.id] = summary(printed).integrated
+        for line, delta in (("quiet", 0.5), ("loud", 0.5), ("short", 1.5)):
+            with self.subTest(line=line):
+                self.assertAlmostEqual(levels[line], levels["engine"], delta=delta)
+
+    def test_validate_names_the_line_of_a_recording_that_is_missing_or_unknown(self) -> None:
+        arguments = ("--characters", str(self.root))
+        self.assertEqual(
+            checked(self.root, "animonio", "validate", *arguments, str(self.project)),
+            f"{self.project}: valid\n",
+        )
+        at = "scenes[0].lines[1].recording"
+        (self.root / "notes.wav").write_text("no sound", encoding="utf-8")
+        for recording, problem in (
+            ({"file": "quiet.m4a"}, f"{at}.by: line quiet: nobody is named"),
+            ({"file": "gone.wav", "by": "ann"}, f"{at}.file: line quiet: 'gone.wav' is not a file"),
+            ({"file": "notes.wav", "by": "ann"}, f"{at}.file: line quiet: 'notes.wav' is no read"),
+        ):
+            with self.subTest(recording=recording):
+                broken = self.root / "broken.yml"
+                document = copy.deepcopy(RECORDED)
+                document["scenes"][0]["lines"][1]["recording"] = recording
+                broken.write_text(yaml.safe_dump(document), encoding="utf-8")
+                app = image("ANIMONIO_APP_IMAGE")
+                result = offline(app, self.root, "animonio", "validate", *arguments, str(broken))
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertTrue(result.stderr.startswith(f"{broken}: {problem}"), result.stderr)
 
 
 class SoundscapeTest(unittest.TestCase):
