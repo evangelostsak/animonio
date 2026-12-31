@@ -14,7 +14,9 @@ from animonio.stages.audio.graph import (
     ducked,
     limited,
     measuring,
+    mono,
     outside,
+    repeated,
     selecting,
     speech,
     summed,
@@ -28,6 +30,7 @@ from animonio.stages.timeline.layout import TimelineError, read
 from tests.unit.stages.audio.fakes import BROKEN, Recorder
 
 DISCARDED = ["-map", "[out]", "-f", "null", "-"]
+TAKES = (Loudness(-20.0, -2.0), Loudness(-26.5, -9.0))
 SPEECH = Loudness(-22.2, -5.0)
 MUSIC = Loudness(-8.5, -0.5)
 FINAL = Loudness(-16.0, -1.5)
@@ -100,6 +103,15 @@ class MixTest(unittest.TestCase):
     def takes(self) -> list[str]:
         return ["-i", self.path("takes", "l01.wav"), "-i", self.path("takes", "l02.wav")]
 
+    @property
+    def measured(self) -> list[list[str]]:
+        """Returns the runs that measure how loud every take is."""
+        chain = measuring(repeated(mono("[0:a]")))
+        return [
+            ["-i", self.path("takes", f"{line}.wav"), "-filter_complex", chain, *DISCARDED]
+            for line in ("l01", "l02")
+        ]
+
     def stems(self, *names: str) -> list[str]:
         return [part for name in names for part in ("-i", self.path("stems", f"{name}.wav"))]
 
@@ -135,16 +147,17 @@ class MixTest(unittest.TestCase):
     def test_takes_and_music_become_stems_a_normalised_mix_and_voice_margins(self) -> None:
         self.lay_out()
         (self.work / "mix.wav").write_bytes(b"previous")
-        recorder = Recorder([SPEECH, MUSIC, SUM, FINAL, VOICE_LEVEL, UNDER, BETWEEN])
+        recorder = Recorder([*TAKES, SPEECH, MUSIC, SUM, FINAL, VOICE_LEVEL, UNDER, BETWEEN])
         mixed = self.mix(recorder)
         self.assertEqual(mixed, Mixed(self.work / "mix.wav", 414, 30, FINAL, Margins(17.5, 14.0)))
         self.assertEqual((self.work / "mix.wav").read_bytes(), b"RIFF")
         self.assertFalse((self.work / "mix.part.wav").exists())
-        voice = speech([24000, 262400], 662400)
+        voice = speech([(24000, -3.0), (262400, 3.5)], 662400)
         source = str(self.directory / "music" / "bed.mp3")
         self.assertEqual(
             recorder.calls,
             [
+                *self.measured,
                 [*self.takes, "-filter_complex", measuring(voice), *DISCARDED],
                 self.spoken(self.takes, voice, -0.8),
                 ["-i", source, "-filter_complex", measuring(conformed("[0:a]")), *DISCARDED],
@@ -170,13 +183,14 @@ class MixTest(unittest.TestCase):
 
     def test_a_project_without_music_mixes_the_voice_alone(self) -> None:
         self.lay_out()
-        recorder = Recorder([SPEECH, SUM, FINAL])
+        recorder = Recorder([*TAKES, SPEECH, SUM, FINAL])
         mixed = self.mix(recorder, music=False)
         self.assertEqual(mixed, Mixed(self.work / "mix.wav", 414, 30, FINAL, None))
-        voice = speech([24000, 262400], 662400)
+        voice = speech([(24000, -3.0), (262400, 3.5)], 662400)
         self.assertEqual(
             recorder.calls,
             [
+                *self.measured,
                 [*self.takes, "-filter_complex", measuring(voice), *DISCARDED],
                 self.spoken(self.takes, voice, -0.8),
                 *self.normalised(self.stems("voice"), ALONE, 6.8),
@@ -193,15 +207,15 @@ class MixTest(unittest.TestCase):
         ):
             with self.subTest(found=found):
                 measured = [Loudness(integrated, -1.7) for integrated in found]
-                recorder = Recorder([SPEECH, SUM, *measured])
+                recorder = Recorder([*TAKES, SPEECH, SUM, *measured])
                 self.assertEqual(self.mix(recorder, music=False).loudness, measured[-1])
                 runs = self.normalised(self.stems("voice"), ALONE, *levels)
-                self.assertEqual(recorder.calls[2:], runs)
+                self.assertEqual(recorder.calls[4:], runs)
 
     def test_a_mix_an_eighth_of_a_unit_off_is_not_close_yet(self) -> None:
         self.lay_out()
         value = {**document(music=False), "loudness": {"integrated_lufs": -16.125}}
-        recorder = Recorder([SPEECH, SUM, FINAL, FINAL, Loudness(-16.1, -1.5)])
+        recorder = Recorder([*TAKES, SPEECH, SUM, FINAL, FINAL, Loudness(-16.1, -1.5)])
         mixed = mix(Project.model_validate(value), self.directory, self.work, recorder)
         self.assertEqual(mixed.loudness, Loudness(-16.1, -1.5))
 
@@ -217,11 +231,11 @@ class MixTest(unittest.TestCase):
         project = Project.model_validate(value)
         river, trees = Loudness(-20.0, -3.0), Loudness(-30.0, -9.0)
         margins = (VOICE_LEVEL, UNDER, BETWEEN)
-        recorder = Recorder([SPEECH, MUSIC, trees, river, SUM, FINAL, *margins])
+        recorder = Recorder([*TAKES, SPEECH, MUSIC, trees, river, SUM, FINAL, *margins])
         mixed = mix(project, self.directory, self.work, recorder)
         self.assertEqual(mixed.margins, Margins(17.5, 14.0))
         self.assertEqual(
-            [call[1] for call in recorder.calls[4:6]],
+            [call[1] for call in recorder.calls[6:8]],
             [str(self.directory / "forest.ogg"), str(self.directory / "river.ogg")],
         )
         beds = ambience.beds(project, read(project, self.work))
@@ -231,7 +245,7 @@ class MixTest(unittest.TestCase):
             for index, level, one in zip((1, 2, 3), levels, beds, strict=True)
         ]
         self.assertEqual(
-            recorder.calls[6],
+            recorder.calls[8],
             self.looped(
                 ["forest.ogg", "river.ogg", "forest.ogg"],
                 ambience.layered(chains, 662400),
@@ -239,11 +253,11 @@ class MixTest(unittest.TestCase):
             ),
         )
         raw = self.path("stems", "effects.raw")
-        self.assertEqual([call[-1] for call in recorder.calls[7:8]], [raw])
-        self.assertEqual(recorder.calls[7][:2], ["-i", str(self.directory / "bark.wav")])
-        self.assertEqual(recorder.calls[8][-1], self.path("stems", "effects.wav"))
+        self.assertEqual([call[-1] for call in recorder.calls[9:10]], [raw])
+        self.assertEqual(recorder.calls[9][:2], ["-i", str(self.directory / "bark.wav")])
+        self.assertEqual(recorder.calls[10][-1], self.path("stems", "effects.wav"))
         everything = self.stems("voice", "music", "ambience", "effects")
-        self.assertEqual(recorder.calls[9:12], self.normalised(everything, summed(4), 6.8))
+        self.assertEqual(recorder.calls[11:14], self.normalised(everything, summed(4), 6.8))
 
     def test_the_sounds_of_the_characters_are_effects_from_the_work_directory(self) -> None:
         self.lay_out()
@@ -254,7 +268,7 @@ class MixTest(unittest.TestCase):
         first, *others = (scene["id"] for scene in value["scenes"])
         found = {first: [call], **{scene: [] for scene in others}}
         (self.work / "calls.json").write_text(json.dumps(found), encoding="utf-8")
-        recorder = Recorder([SPEECH, SUM, FINAL, FINAL])
+        recorder = Recorder([*TAKES, SPEECH, SUM, FINAL, FINAL])
         mix(Project.model_validate(value), self.directory, self.work, recorder)
         self.assertIn(
             ["-i", self.path("calls", "rex", "bark.wav"), self.path("stems", "effects.raw")],
@@ -267,7 +281,7 @@ class MixTest(unittest.TestCase):
         value = document(music=False)
         value["scenes"][1]["ambience"] = {"asset": "river"}
         source = self.directory / "river.ogg"
-        recorder = Recorder([SPEECH], broken=str(source))
+        recorder = Recorder([*TAKES, SPEECH], broken=str(source))
         with self.assertRaises(MixError) as raised:
             mix(Project.model_validate(value), self.directory, self.work, recorder)
         self.assertEqual(str(raised.exception), f"ambience {source}: {BROKEN}")
@@ -295,13 +309,14 @@ class MixTest(unittest.TestCase):
 
     def test_unmeasurable_stems_keep_their_level_and_give_no_margins(self) -> None:
         self.lay_out()
-        recorder = Recorder([SILENCE, SILENCE, SUM, FINAL, VOICE_LEVEL, SILENCE, SILENCE])
+        levels = [SILENCE] * 4
+        recorder = Recorder([*levels, SUM, FINAL, VOICE_LEVEL, SILENCE, SILENCE])
         self.assertEqual(self.mix(recorder).margins, Margins(None, None))
-        voice = speech([24000, 262400], 662400)
-        self.assertEqual(recorder.calls[1], self.spoken(self.takes, voice, 0.0))
+        voice = speech([(24000, 0.0), (262400, 0.0)], 662400)
+        self.assertEqual(recorder.calls[3], self.spoken(self.takes, voice, 0.0))
         under = bed("[1:a]", 0.0, 662400)
-        self.assertEqual(recorder.calls[3], self.looped(["music/bed.mp3"], under, "music"))
-        recorder = Recorder([SPEECH, MUSIC, SUM, FINAL, SILENCE, UNDER, BETWEEN])
+        self.assertEqual(recorder.calls[5], self.looped(["music/bed.mp3"], under, "music"))
+        recorder = Recorder([*TAKES, SPEECH, MUSIC, SUM, FINAL, SILENCE, UNDER, BETWEEN])
         self.assertEqual(self.mix(recorder).margins, Margins(None, None))
 
     def test_a_missing_take_is_named_before_ffmpeg_runs(self) -> None:
@@ -324,5 +339,5 @@ class MixTest(unittest.TestCase):
         self.lay_out()
         source = self.directory / "music" / "bed.mp3"
         with self.assertRaises(MixError) as raised:
-            self.mix(Recorder([SPEECH], broken=str(source)))
+            self.mix(Recorder([*TAKES, SPEECH], broken=str(source)))
         self.assertEqual(str(raised.exception), f"music {source}: {BROKEN}")
