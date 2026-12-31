@@ -75,7 +75,15 @@ from tests.unit.stages.qa.fakes import (
 )
 from tests.unit.stages.qa.fakes import video as stream
 from tests.unit.stages.render.fakes import Answer, FakeHyperFrames, progress
-from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, verbose, wav
+from tests.unit.stages.speech.fakes import (
+    Converter,
+    FakeEngine,
+    Reply,
+    always,
+    closed_port,
+    verbose,
+    wav,
+)
 
 CHARACTERS = ROOT / "characters"
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
@@ -833,6 +841,26 @@ class SpeakCommandTest(unittest.TestCase):
         again = self.command(self.engines(f"http://127.0.0.1:{closed_port()}"))
         self.assertEqual(again, (0, f"{manifest}: 0 synthesised, 1 from the cache\n", ""))
 
+    def test_a_recording_is_read_from_the_project_directory_without_an_engine(self) -> None:
+        (self.directory / "hi.wav").write_bytes(b"RIFF")
+        self.project.write_text(
+            VALID.replace("voice: narrator,", "recording: {file: hi.wav, by: ann},")
+            + "people: {ann: {name: Ann Miller, agreed_to: My videos.}}\n",
+            encoding="utf-8",
+        )
+        engines = self.engines(f"http://127.0.0.1:{closed_port()}")
+        manifest = self.directory / "work" / "takes.json"
+        converter = Converter(Loudness(-23.0, -9.0), (900, -900))
+        with mock.patch.object(ffmpeg, "run", converter):
+            spoken = self.command(engines)
+        said = f"{manifest}: 0 synthesised, 0 from the cache, 1 recorded\n"
+        self.assertEqual(spoken, (0, said, ""))
+        self.assertEqual(converter.calls[0][1], str(self.directory / "hi.wav"))
+        with mock.patch.object(ffmpeg, "run", Recorder([], broken="-filter_complex")):
+            broken = self.command(engines)
+        failed = f"{self.project}: line l01: recording hi.wav: {BROKEN}\n"
+        self.assertEqual(broken, (1, "", failed))
+
     def test_an_invalid_engines_file_is_reported_with_its_path(self) -> None:
         engines = self.engines("speech:8000")
         self.assertEqual(
@@ -1475,16 +1503,16 @@ class MixCommandTest(unittest.TestCase):
             return run_main(["mix", "--work", str(self.work), str(self.project)])
 
     def test_the_mix_is_reported_with_its_loudness_and_the_voice_over_the_music(self) -> None:
-        recorder = Recorder([SPEECH, MUSIC, VOICE, FINAL, VOICE, UNDER, BETWEEN])
+        recorder = Recorder([SPEECH, SPEECH, MUSIC, VOICE, FINAL, VOICE, UNDER, BETWEEN])
         reported = (
             f"{self.work / 'mix.wav'}: 90 frames at 30 fps, -16.0 LUFS, -1.5 dBTP; "
             "voice above the music: 17.5 dB while speaking, 14.0 dB between lines\n"
         )
         self.assertEqual(self.command(recorder), (0, reported, ""))
-        self.assertEqual(recorder.calls[2][1], str(self.directory / "bed.mp3"))
+        self.assertEqual(recorder.calls[3][1], str(self.directory / "bed.mp3"))
 
     def test_an_unmeasurable_margin_and_a_voice_only_mix_say_so(self) -> None:
-        recorder = Recorder([SPEECH, MUSIC, VOICE, FINAL, VOICE, SILENCE, BETWEEN])
+        recorder = Recorder([SPEECH, SPEECH, MUSIC, VOICE, FINAL, VOICE, SILENCE, BETWEEN])
         mixed = self.work / "mix.wav"
         _, stdout, _ = self.command(recorder)
         self.assertTrue(
@@ -1492,7 +1520,7 @@ class MixCommandTest(unittest.TestCase):
         )
         self.write(VALID, lines=True)
         self.assertEqual(
-            self.command(Recorder([SPEECH, VOICE, FINAL])),
+            self.command(Recorder([SPEECH, SPEECH, VOICE, FINAL])),
             (0, f"{mixed}: 90 frames at 30 fps, -16.0 LUFS, -1.5 dBTP\n", ""),
         )
 
