@@ -15,11 +15,13 @@ from animonio.stages.render.port import RenderError
 from tests.unit.pipeline.studio import (
     FFMPEG_VERSION,
     KOKORO,
+    LINES,
     WHISPER,
     Clock,
     Engine,
     Studio,
     document,
+    take,
 )
 from tests.unit.stages.fakes import FakeClips
 from tests.unit.stages.speech.fakes import FakeEngine, closed_port
@@ -271,6 +273,41 @@ class CacheTest(PipelineTest):
         self.assertTrue(self.render())
         ran = [name for name, status in studio.statuses().items() if status == "ran"]
         self.assertEqual(ran, ["validate", "mix", "mux", "verify"])
+
+    def test_a_new_recording_reruns_the_later_stages_and_asks_no_speech_engine(self) -> None:
+        studio = self.studio
+        self.render()
+        asked = len(self.engine.requests)
+        value = document()
+        value["people"] = {"ann": {"name": "Ann Miller", "agreed_to": "My videos."}}
+        value["scenes"][0]["lines"][1]["recording"] = {"file": "own.wav", "by": "ann"}
+        studio.write_project(value)
+        own = studio.source / "own.wav"
+        bye, hello = LINES["intro-2"], LINES["intro-1"]
+        warning = self.line(
+            "align",
+            "warning: line intro-2: likely bad take, word error rate 1.33 above 0.30, "
+            f"heard {hello!r}",
+        )
+        for number, (recording, warned) in enumerate(
+            ((take(bye, 700), []), (take(bye, 700, 700), []), (take(hello, 700), [warning])), 1
+        ):
+            with self.subTest(number=number):
+                own.write_bytes(recording)
+                self.assertTrue(self.render())
+                self.assertIn(
+                    self.line("speak", "0 synthesised, 1 from the cache, 1 recorded"), studio.said
+                )
+                new = self.engine.requests[asked:]
+                self.assertEqual(len(new), number)
+                self.assertFalse(any("input" in body for _, body in new))
+                self.assertEqual(studio.warned, warned)
+                statuses = studio.statuses()
+                self.assertEqual(
+                    [statuses[name] for name in ("speak", "align", "timeline", "mix")], ["ran"] * 4
+                )
+        speak_log = (studio.work / "logs" / "speak.log").read_text(encoding="utf-8")
+        self.assertIn(f"$ ffmpeg -i {own} ", speak_log)
 
     def test_a_change_of_any_other_sound_reruns_the_mix_and_of_an_effect_the_acting(self) -> None:
         studio = self.studio
