@@ -10,6 +10,7 @@ from animonio.spec.checks import (
     check,
     duplicates,
     first_use,
+    recordings,
     references,
 )
 from animonio.spec.models import Project
@@ -61,6 +62,9 @@ class ReferencesTest(unittest.TestCase):
             ["scenes[0].lines[0].speaker: character 'rex' has no voice"],
         )
         document["scenes"][0]["lines"] = [{"id": "l01", "voice": "narrator", "text": "Hi."}]
+        self.assertEqual(references(project(document)), [])
+        recorded = {"id": "l01", "speaker": "rex", "text": "Hi.", "recording": {"file": "a.wav"}}
+        document["scenes"][0]["lines"] = [recorded]
         self.assertEqual(references(project(document)), [])
 
     def test_the_music_asset_must_be_declared(self) -> None:
@@ -376,10 +380,43 @@ class AssetsTest(unittest.TestCase):
             self.assertEqual(assets(project(document), relative), [])
 
 
+class RecordingsTest(unittest.TestCase):
+    def test_a_recording_exists_and_names_a_person_who_is_declared(self) -> None:
+        document = minimal()
+        document["people"] = {"ann": {"name": "Ann Miller", "agreed_to": "My videos."}}
+        files = (
+            ("l02", {"file": "l02.wav", "by": "ann"}),
+            ("l03", {"file": "l02.wav"}),
+            ("l04", {"file": "l04.wav", "by": "bob"}),
+            ("l05", {"file": "../l05.wav", "by": "ann"}),
+        )
+        document["scenes"].append(
+            {
+                "id": "outro",
+                "lines": [{"id": name, "text": "Hi.", "recording": one} for name, one in files],
+            }
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "l02.wav").write_bytes(b"RIFF")
+            found = messages(recordings(project(document), Path(directory)))
+        at = "scenes[1].lines"
+        self.assertEqual(
+            found,
+            [
+                f"{at}[1].recording.by: line l03: nobody is named who speaks in the recording",
+                f"{at}[2].recording.by: line l04: unknown person 'bob', expected one of: ann",
+                f"{at}[2].recording.file: line l04: 'l04.wav' is not a file",
+                f"{at}[3].recording.file: line l05: '../l05.wav' leaves the project directory",
+            ],
+        )
+
+
 class CheckTest(unittest.TestCase):
-    def test_check_reports_references_then_duplicates_then_assets(self) -> None:
+    def test_check_reports_references_then_duplicates_then_assets_then_recordings(self) -> None:
         document = with_scene(background="paper")
-        document["scenes"].append({"id": "intro", "lines": [dict(LINE)]})
+        document["people"] = {"ann": {"name": "Ann Miller", "agreed_to": "My videos."}}
+        recorded = {**LINE, "recording": {"file": "a.wav", "by": "ann"}}
+        document["scenes"].append({"id": "intro", "lines": [recorded]})
         document["assets"] = {"logo": "logo.png"}
         with tempfile.TemporaryDirectory() as directory:
             found = messages(check(project(document), Path(directory)))
@@ -390,5 +427,6 @@ class CheckTest(unittest.TestCase):
                 "scenes[1].id: scene id 'intro' is already used at scenes[0].id",
                 "scenes[1].lines[0].id: line id 'l01' is already used at scenes[0].lines[0].id",
                 "assets.logo: 'logo.png' is not a file",
+                "scenes[1].lines[0].recording.file: line l01: 'a.wav' is not a file",
             ],
         )
