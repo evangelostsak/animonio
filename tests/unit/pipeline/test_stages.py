@@ -202,6 +202,32 @@ class InputsTest(StagesTest):
             },
         )
 
+    def test_speak_keys_a_recorded_line_on_its_file_and_the_ffmpeg_that_reads_it(self) -> None:
+        recording = self.studio.source / "own.wav"
+        recording.write_bytes(b"RIFF own")
+        self.addCleanup(recording.unlink)
+        scenes = document()["scenes"]
+        lines = scenes[0]["lines"]
+        lines[0] = {
+            "id": "intro-1",
+            "text": LINES["intro-1"],
+            "recording": {"file": "own.wav", "by": "ann"},
+        }
+        people = {"ann": {"name": "Ann Miller", "agreed_to": "My videos."}}
+        found: Any = self.stage("speak").inputs(self.job(scenes=scenes, people=people))
+        self.assertEqual(
+            found["lines"],
+            [
+                {"id": "intro-1", "recording": digest(recording), "ffmpeg": FFMPEG_VERSION},
+                {
+                    "id": "intro-2",
+                    "text": LINES["intro-2"],
+                    "voice": NARRATOR,
+                    "engine_model": KOKORO,
+                },
+            ],
+        )
+
     def test_align_keys_on_the_takes_the_script_and_the_transcription(self) -> None:
         self.assertEqual(
             self.stage("align").inputs(self.job()),
