@@ -1,15 +1,26 @@
+import json
 import tempfile
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from animonio.spec.engines import Engines
 from animonio.spec.models import Project, Voice
 from animonio.spec.problems import Problem, SpecError
+from animonio.stages.audio.ffmpeg import FFmpegError
+from animonio.stages.audio.loudness import Loudness
 from animonio.stages.speech import audio
 from animonio.stages.speech.client import SpeechError
-from animonio.stages.speech.speak import engine_problems, key, speak
-from tests.unit.stages.speech.fakes import FakeEngine, Reply, always, closed_port, wav
+from animonio.stages.speech.speak import Source, Spoken, engine_problems, key, speak
+from tests.unit.stages.speech.fakes import (
+    Converter,
+    FakeEngine,
+    Reply,
+    always,
+    closed_port,
+    wav,
+)
 
 KOKORO = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 LOUD = (0, 0, 900, 0, 0, 0, 0, -900, 0)
@@ -48,6 +59,14 @@ def by_voice(request: dict[str, Any]) -> Reply:
     return Reply(200, wav(LOUD, rate=1000 if request["voice"] == "af_heart" else 2000))
 
 
+def unused(arguments: Sequence[str]) -> str:
+    message = f"ffmpeg ran without a recording: {arguments}"
+    raise AssertionError(message)
+
+
+ENGINES_ONLY = Source(Path("project"), unused)
+
+
 class SpeakTest(unittest.TestCase):
     work: Path
 
@@ -58,15 +77,14 @@ class SpeakTest(unittest.TestCase):
 
     def test_every_line_is_spoken_into_a_trimmed_take_listed_in_the_manifest(self) -> None:
         with FakeEngine(by_voice) as fake:
-            spoken = speak(project(), engines(fake.url), self.work)
+            spoken = speak(project(), engines(fake.url), self.work, ENGINES_ONLY)
         self.assertEqual(
             [(body["voice"], body["model"], body["input"]) for _, body in fake.requests],
             [("af_heart", KOKORO, "Hi."), ("am_michael", KOKORO, "Bye.")],
         )
         self.assertEqual(fake.requests[1][1]["speed"], 1.1)
-        self.assertEqual(
-            (spoken.manifest, spoken.takes, spoken.synthesised), (self.work / "takes.json", 2, 2)
-        )
+        self.assertEqual(spoken, Spoken(self.work / "takes.json", 2, 2, 0))
+        self.assertEqual(spoken.report, "2 synthesised, 0 from the cache")
         trimmed = (900, 0, 0, 0, 0, -900)
         self.assertEqual(
             audio.decode((self.work / "takes" / "l01.wav").read_bytes()),
@@ -90,36 +108,107 @@ class SpeakTest(unittest.TestCase):
         cache.mkdir(parents=True)
         cached.with_suffix(".part").write_bytes(b"left by an interrupted run")
         with FakeEngine(by_voice) as fake:
-            speak(project(), engines(fake.url), self.work)
+            speak(project(), engines(fake.url), self.work, ENGINES_ONLY)
         self.assertEqual(cached.read_bytes(), wav(LOUD, rate=1000))
         self.assertEqual(sorted(path.suffix for path in cache.iterdir()), [".wav", ".wav"])
 
     def test_a_second_run_with_unchanged_lines_sends_no_request(self) -> None:
         with FakeEngine(by_voice) as fake:
-            speak(project(), engines(fake.url), self.work)
+            speak(project(), engines(fake.url), self.work, ENGINES_ONLY)
         first = (self.work / "takes.json").read_bytes()
-        spoken = speak(project(), engines(f"http://127.0.0.1:{closed_port()}"), self.work)
+        offline = engines(f"http://127.0.0.1:{closed_port()}")
+        spoken = speak(project(), offline, self.work, ENGINES_ONLY)
         self.assertEqual((spoken.takes, spoken.synthesised), (2, 0))
         self.assertEqual((self.work / "takes.json").read_bytes(), first)
 
     def test_changing_one_line_re_synthesises_only_that_line(self) -> None:
         with FakeEngine(by_voice) as fake:
-            speak(project(), engines(fake.url), self.work)
+            speak(project(), engines(fake.url), self.work, ENGINES_ONLY)
             scenes = project().model_dump()["scenes"]
             scenes[1]["lines"][0]["text"] = "See you."
-            spoken = speak(project(scenes=scenes), engines(fake.url), self.work)
+            spoken = speak(project(scenes=scenes), engines(fake.url), self.work, ENGINES_ONLY)
         self.assertEqual([body["input"] for _, body in fake.requests], ["Hi.", "Bye.", "See you."])
         self.assertEqual(spoken.synthesised, 1)
 
+    def recorded(self) -> Project:
+        """Returns the project with a recording for its first line, which needs no voice then."""
+        scenes = project().model_dump()["scenes"]
+        scenes[0]["lines"][0] |= {"voice": None, "recording": {"file": "own/hi.m4a", "by": "ann"}}
+        return project(scenes=scenes)
+
+    def test_a_recorded_line_is_trimmed_like_the_others_and_asks_no_engine(self) -> None:
+        ffmpeg = Converter(Loudness(-23.0, -9.0), LOUD)
+        with FakeEngine(by_voice) as fake:
+            source = Source(Path("project"), ffmpeg)
+            first = speak(self.recorded(), engines(fake.url), self.work, source)
+            again = speak(self.recorded(), engines(fake.url), self.work, source)
+        self.assertEqual([body["input"] for _, body in fake.requests], ["Bye."])
+        self.assertEqual(first, Spoken(self.work / "takes.json", 2, 1, 1))
+        self.assertEqual(first.report, "1 synthesised, 0 from the cache, 1 recorded")
+        self.assertEqual(again.report, "0 synthesised, 1 from the cache, 1 recorded")
+        self.assertEqual([call[1] for call in ffmpeg.calls], [str(Path("project/own/hi.m4a"))] * 4)
+        self.assertEqual(ffmpeg.calls[1][-1], str(self.work / "cache" / "recordings" / "l01.wav"))
+        trimmed = (900, 0, 0, 0, 0, -900)
+        self.assertEqual(
+            audio.decode((self.work / "takes" / "l01.wav").read_bytes()),
+            audio.Audio(48000, trimmed),
+        )
+        manifest = json.loads((self.work / "takes.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["l01"], {"take": "takes/l01.wav", "duration": 6 / 48000})
+
+    def test_a_project_of_recordings_alone_needs_no_engine_at_all(self) -> None:
+        scenes = self.recorded().model_dump()["scenes"]
+        scenes[1]["lines"][0]["recording"] = {"file": "own/bye.wav", "by": "ann"}
+        value = project(scenes=scenes)
+        source = Source(Path("project"), Converter(Loudness(-23.0, -9.0), LOUD))
+        spoken = speak(value, engines(f"http://127.0.0.1:{closed_port()}"), self.work, source)
+        self.assertEqual(spoken, Spoken(self.work / "takes.json", 2, 0, 2))
+
+    def test_the_pause_cap_shortens_a_recording_too(self) -> None:
+        held = (900, *[0] * 200, -900)
+        source = Source(Path("project"), Converter(Loudness(-23.0, -9.0), held))
+        with FakeEngine(by_voice) as fake:
+            speak(self.recorded(), engines(fake.url), self.work, source)
+        take = audio.decode((self.work / "takes" / "l01.wav").read_bytes())
+        self.assertEqual(take.samples, (900, *[0] * 96, -900))
+
+    def test_a_recording_that_cannot_be_used_is_named_with_its_line(self) -> None:
+        nowhere = engines(f"http://127.0.0.1:{closed_port()}")
+        for loudness, samples, problem in (
+            (Loudness(-70.0, -80.0), LOUD, "holds no sound that is loud enough to measure"),
+            (Loudness(-23.0, -9.0), (0, 1), "holds no sound above -40 dBFS"),
+        ):
+            with self.subTest(problem=problem):
+                source = Source(Path("project"), Converter(loudness, samples))
+                with self.assertRaises(SpeechError) as raised:
+                    speak(self.recorded(), nowhere, self.work, source)
+                self.assertEqual(str(raised.exception), f"line l01: recording own/hi.m4a {problem}")
+
+    def test_a_recording_that_ffmpeg_cannot_read_keeps_the_output_of_ffmpeg(self) -> None:
+        def broken(_: Sequence[str]) -> str:
+            message = "ffmpeg exited with status 1: Invalid data"
+            raise FFmpegError(message, "everything that it printed")
+
+        nowhere = engines(f"http://127.0.0.1:{closed_port()}")
+        with self.assertRaises(FFmpegError) as raised:
+            speak(self.recorded(), nowhere, self.work, Source(Path("project"), broken))
+        self.assertEqual(
+            str(raised.exception),
+            "line l01: recording own/hi.m4a: ffmpeg exited with status 1: Invalid data",
+        )
+        self.assertEqual(raised.exception.output, "everything that it printed")
+
     def test_the_pause_cap_and_silence_level_come_from_the_project(self) -> None:
         with FakeEngine(by_voice) as fake:
-            speak(project(speech={"max_pause": 1.0}), engines(fake.url), self.work)
+            patient = project(speech={"max_pause": 1.0})
+            speak(patient, engines(fake.url), self.work, ENGINES_ONLY)
             self.assertEqual(
                 audio.decode((self.work / "takes" / "l01.wav").read_bytes()).samples,
                 (900, 0, 0, 0, 0, -900),
             )
             with self.assertRaises(SpeechError) as raised:
-                speak(project(speech={"silence_dbfs": -30.0}), engines(fake.url), self.work)
+                loud = project(speech={"silence_dbfs": -30.0})
+                speak(loud, engines(fake.url), self.work, ENGINES_ONLY)
         self.assertTrue(str(raised.exception).endswith("the take holds no sound above -30 dBFS"))
 
     def test_a_failed_take_names_the_line_voice_and_engine_and_is_not_cached(self) -> None:
@@ -139,7 +228,7 @@ class SpeakTest(unittest.TestCase):
                     FakeEngine(always(reply)) as fake,
                     self.assertRaises(SpeechError) as raised,
                 ):
-                    speak(project(), engines(fake.url), self.work)
+                    speak(project(), engines(fake.url), self.work, ENGINES_ONLY)
                 self.assertEqual(
                     str(raised.exception), f"line l01: voice 'narrator' at {fake.url}: {problem}"
                 )
@@ -149,7 +238,7 @@ class SpeakTest(unittest.TestCase):
     def test_an_unreachable_engine_is_named_by_its_url(self) -> None:
         url = f"http://127.0.0.1:{closed_port()}"
         with self.assertRaises(SpeechError) as raised:
-            speak(project(), engines(url), self.work)
+            speak(project(), engines(url), self.work, ENGINES_ONLY)
         self.assertEqual(
             str(raised.exception),
             f"line l01: voice 'narrator' at {url}: cannot reach the engine: Connection refused",
@@ -185,6 +274,7 @@ class EngineProblemsTest(unittest.TestCase):
                     project(voices=voices, characters={}, scenes=[{"id": "a", "lines": lines}]),
                     engines(fake.url),
                     Path(work),
+                    ENGINES_ONLY,
                 )
             self.assertEqual(list(Path(work).iterdir()), [])
         self.assertEqual(
