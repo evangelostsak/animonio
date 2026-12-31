@@ -10,6 +10,8 @@ if TYPE_CHECKING:
 RATE = 48000
 FADE_SECONDS = 2
 STEREO = "aformat=channel_layouts=stereo"
+MONO = "aformat=channel_layouts=mono"
+LONGEST = 2**31 - 1
 VOICE_CHAIN = "highpass=f=80,acompressor=threshold=0.125:ratio=3:attack=5:release=50,deesser=i=0.4"
 DUCKING = "sidechaincompress=threshold=0.04:ratio=6:attack=20:release=400"
 SLICES = "asetnsamples=n=480"
@@ -29,20 +31,33 @@ def exact(length: int) -> str:
     return f"apad=whole_len={length},atrim=end_sample={length}"
 
 
-def speech(starts: Sequence[int], length: int) -> str:
-    if not starts:
+def speech(takes: Sequence[tuple[int, float]], length: int) -> str:
+    """Args:
+    takes: the sample at which each take starts, and how much louder it is played, in dB.
+    length: how long the video is, in samples.
+    """
+    if not takes:
         return f"anullsrc=r={RATE}:cl=stereo,atrim=end_sample={length}"
     placed = "".join(
-        f"[{index}:a]aresample={RATE},adelay=delays={start}S:all=1[t{index}];"
-        for index, start in enumerate(starts)
+        f"[{index}:a]aresample={RATE},volume={gain:.2f}dB,adelay=delays={start}S:all=1[t{index}];"
+        for index, (start, gain) in enumerate(takes)
     )
-    takes = "".join(f"[t{index}]" for index in range(len(starts)))
-    mixed = f"amix=inputs={len(starts)}:normalize=0:duration=longest"
-    return f"{placed}{takes}{mixed},{exact(length)},{VOICE_CHAIN},{STEREO}"
+    pads = "".join(f"[t{index}]" for index in range(len(takes)))
+    mixed = f"amix=inputs={len(takes)}:normalize=0:duration=longest"
+    return f"{placed}{pads}{mixed},{exact(length)},{VOICE_CHAIN},{STEREO}"
 
 
 def conformed(source: str) -> str:
     return f"{source}aresample={RATE},{STEREO}"
+
+
+def mono(source: str) -> str:
+    return f"{source}aresample={RATE},{MONO}"
+
+
+def repeated(sound: str) -> str:
+    # Exception: a loudness measurement needs 400 ms, and a line such as "No." is shorter.
+    return f"{sound},aloop=loop=9:size={LONGEST}"
 
 
 def bed(source: str, gain: float, length: int) -> str:

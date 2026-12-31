@@ -3,7 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from animonio.stages.audio.mix import MIX, inputs
+from animonio.stages.audio.level import inputs
+from animonio.stages.audio.mix import MIX
 from animonio.stages.captions.build import line_spans, write_captions
 from animonio.stages.compose.inputs import words
 from animonio.stages.render.video import VIDEO

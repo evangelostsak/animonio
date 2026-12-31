@@ -74,7 +74,7 @@ from animonio.stages.render.hyperframes import HyperFrames, snapshot
 from animonio.stages.render.port import RenderError
 from animonio.stages.render.video import CACHE, render
 from animonio.stages.speech.client import SpeechError
-from animonio.stages.speech.speak import speak
+from animonio.stages.speech.speak import Source, speak
 from animonio.stages.timeline.layout import TimelineError, write
 
 if TYPE_CHECKING:
@@ -803,17 +803,15 @@ def speak_lines(arguments: argparse.Namespace) -> int:
         engines = load_engines(arguments.engines)
     except SpecError as error:
         return report(arguments.engines, error)
+    source = Source(arguments.project.parent, ffmpeg.run)
     try:
-        spoken = speak(load(arguments.project), engines, arguments.work)
+        spoken = speak(load(arguments.project), engines, arguments.work, source)
     except SpecError as error:
         return report(arguments.project, error)
-    except SpeechError as error:
+    except (SpeechError, FFmpegError) as error:
         sys.stderr.write(f"{arguments.project}: {error}\n")
         return 1
-    cached = spoken.takes - spoken.synthesised
-    sys.stdout.write(
-        f"{spoken.manifest}: {spoken.synthesised} synthesised, {cached} from the cache\n"
-    )
+    sys.stdout.write(f"{spoken.manifest}: {spoken.report}\n")
     return 0
 
 

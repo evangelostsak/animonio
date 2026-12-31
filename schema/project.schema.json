@@ -299,7 +299,7 @@
             }
           ],
           "default": null,
-          "description": "Id of the voice the character speaks with; null for one without lines.",
+          "description": "Id of the voice the character speaks with; null for one without lines, or whose lines are all recordings.",
           "title": "Voice"
         },
         "outfit": {
@@ -867,6 +867,18 @@
           "description": "Id of the voice that narrates the line; set it or speaker, not both.",
           "title": "Voice"
         },
+        "recording": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Recording"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Recording of the line, which then needs no voice; null means that a speech engine speaks it."
+        },
         "hold": {
           "default": 0.0,
           "description": "Silence after the line, in seconds.",
@@ -944,6 +956,29 @@
       "title": "Music",
       "type": "object"
     },
+    "Person": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Name of the person.",
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "agreed_to": {
+          "description": "What the person agreed that the recordings are used for.",
+          "pattern": "\\S",
+          "title": "Agreed To",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "agreed_to"
+      ],
+      "title": "Person",
+      "type": "object"
+    },
     "Place": {
       "additionalProperties": false,
       "properties": {
@@ -994,6 +1029,36 @@
         }
       },
       "title": "Place",
+      "type": "object"
+    },
+    "Recording": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "Sound file, as a path relative to the project file.",
+          "pattern": "\\S",
+          "title": "File",
+          "type": "string"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Id of the person who speaks in it; a recording without one is refused.",
+          "title": "By"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "Recording",
       "type": "object"
     },
     "Scene": {
@@ -1836,6 +1901,17 @@
         }
       },
       "title": "Voices",
+      "type": "object"
+    },
+    "people": {
+      "default": {},
+      "description": "People by id, who speak in recordings.",
+      "patternProperties": {
+        "^[a-z0-9]+(-[a-z0-9]+)*$": {
+          "$ref": "#/$defs/Person"
+        }
+      },
+      "title": "People",
       "type": "object"
     },
     "speech": {

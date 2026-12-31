@@ -4,9 +4,9 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from animonio.stages.audio import ambience, effects, graph, sounds
+from animonio.stages.audio import ambience, effects, graph, level, sounds
 from animonio.stages.audio.ffmpeg import FFmpegError
-from animonio.stages.audio.loudness import Loudness, summary
+from animonio.stages.audio.level import REFERENCE, gain, inputs, measure
 from animonio.stages.audio.sounds import MixError
 from animonio.stages.speech.speak import TAKES
 from animonio.stages.timeline.layout import read
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from animonio.spec.models import Loudness as Targets
     from animonio.spec.models import Project
     from animonio.stages.audio.ffmpeg import FFmpeg
+    from animonio.stages.audio.loudness import Loudness
     from animonio.stages.timeline.layout import Layout
 
 MIX = "mix.wav"
@@ -27,12 +28,10 @@ VOICE = "voice.wav"
 MUSIC = "music.wav"
 AMBIENCE = "ambience.wav"
 EFFECTS = "effects.wav"
-REFERENCE = -23.0
 PASSES = 8
 CLOSE = 0.125
 STEM_CODEC = ("-c:a", "pcm_f32le")
 MIX_CODEC = ("-c:a", "pcm_s16le")
-DISCARDED = ("-map", "[out]", "-f", "null", "-")
 
 
 @dataclass(frozen=True)
@@ -80,18 +79,6 @@ def describe(mixed: Mixed) -> str:
         f"{text}; voice above the music: {margin(margins.speaking)} while speaking, "
         f"{margin(margins.between)} between lines"
     )
-
-
-def inputs(*paths: Path) -> list[str]:
-    return [argument for path in paths for argument in ("-i", str(path))]
-
-
-def measure(ffmpeg: FFmpeg, sources: list[str], chain: str) -> Loudness:
-    return summary(ffmpeg([*sources, "-filter_complex", graph.measuring(chain), *DISCARDED]))
-
-
-def gain(level: float, loudness: Loudness) -> float:
-    return level - loudness.integrated if loudness.measurable else 0.0
 
 
 def difference(voice: Loudness, music: Loudness) -> float | None:
@@ -153,11 +140,14 @@ class Studio:
     def voice(self) -> Path:
         takes = placed(self.work, self.laid)
         sources = inputs(*(take for take, _ in takes))
-        spoken = graph.speech([start for _, start in takes], self.length)
-        level = gain(REFERENCE, measure(self.ffmpeg, sources, spoken)) if takes else 0.0
+        spoken = graph.speech(
+            [(start, gain(REFERENCE, level.voice(self.ffmpeg, take))) for take, start in takes],
+            self.length,
+        )
+        louder = gain(REFERENCE, measure(self.ffmpeg, sources, spoken)) if takes else 0.0
         stem = self.stem(VOICE)
         stem.parent.mkdir(exist_ok=True)
-        chain = graph.voice_alone(spoken, level)
+        chain = graph.voice_alone(spoken, louder)
         self.ffmpeg([*sources, "-filter_complex", chain, "-map", "[voice]", *STEM_CODEC, str(stem)])
         return stem
 

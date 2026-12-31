@@ -128,7 +128,12 @@ class Character(Strict):
     ]
     voice: Annotated[
         Id | None,
-        Field(description="Id of the voice the character speaks with; null for one without lines."),
+        Field(
+            description=(
+                "Id of the voice the character speaks with; null for one without lines, or whose "
+                "lines are all recordings."
+            )
+        ),
     ] = None
     outfit: Annotated[
         Id | None,
@@ -560,6 +565,21 @@ Element = Annotated[
 ]
 
 
+class Person(Strict):
+    name: Annotated[Text, Field(description="Name of the person.")]
+    agreed_to: Annotated[
+        Text, Field(description="What the person agreed that the recordings are used for.")
+    ]
+
+
+class Recording(Strict):
+    file: Annotated[Text, Field(description="Sound file, as a path relative to the project file.")]
+    by: Annotated[
+        Id | None,
+        Field(description="Id of the person who speaks in it; a recording without one is refused."),
+    ] = None
+
+
 class Line(Strict):
     id: Annotated[Id, Field(description="Line id, unique in the project.")]
     text: Annotated[Text, Field(description="Words to speak.")]
@@ -571,11 +591,21 @@ class Line(Strict):
         Id | None,
         Field(description="Id of the voice that narrates the line; set it or speaker, not both."),
     ] = None
+    recording: Annotated[
+        Recording | None,
+        Field(
+            description=(
+                "Recording of the line, which then needs no voice; null means that a speech "
+                "engine speaks it."
+            )
+        ),
+    ] = None
     hold: Annotated[Seconds, Field(description="Silence after the line, in seconds.")] = 0.0
 
     @model_validator(mode="after")
     def _has_one_speaker(self) -> Self:
-        if (self.speaker is None) == (self.voice is None):
+        named = sum(one is not None for one in (self.speaker, self.voice))
+        if named > 1 or (named == 0 and self.recording is None):
             raise PydanticCustomError("speaker_or_voice", "needs exactly one of speaker or voice")
         return self
 
@@ -775,6 +805,9 @@ class Project(Strict):
     ] = 0
     voices: Annotated[
         dict[Id, Voice], Field(description="Voices by id, for lines and characters.")
+    ] = {}
+    people: Annotated[
+        dict[Id, Person], Field(description="People by id, who speak in recordings.")
     ] = {}
     speech: Annotated[Speech, Field(description="Silence trimming of every spoken take.")] = (
         Speech()

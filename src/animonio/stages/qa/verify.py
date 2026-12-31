@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from animonio.stages.audio.graph import ALONE
-from animonio.stages.audio.mix import DISCARDED, STEMS, VOICE, inputs, measure
+from animonio.stages.audio.level import DISCARDED, inputs, measure
+from animonio.stages.audio.mix import STEMS, VOICE
 from animonio.stages.compose.build import COMPOSITION, INDEX
 from animonio.stages.qa import checks
 from animonio.stages.qa.probe import probe

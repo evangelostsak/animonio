@@ -872,6 +872,25 @@ class LineTest(unittest.TestCase):
                     errors(with_line(**fields)), [(("scenes", 0, "lines", 0), "speaker_or_voice")]
                 )
 
+    def test_a_recorded_line_needs_neither_but_never_has_both(self) -> None:
+        recording = {"file": "a.wav", "by": "ann"}
+        for fields in ({"voice": None}, {}, {"voice": None, "speaker": "max"}):
+            with self.subTest(fields=fields):
+                self.assertEqual(errors(with_line(recording=recording, **fields)), [])
+        self.assertEqual(
+            errors(with_line(recording=recording, speaker="max")),
+            [(("scenes", 0, "lines", 0), "speaker_or_voice")],
+        )
+
+    def test_a_recording_names_a_file_and_a_person_has_a_name_and_an_agreement(self) -> None:
+        at = ("scenes", 0, "lines", 0, "recording")
+        self.assertEqual(errors(with_line(recording={"by": "ann"})), [((*at, "file"), "missing")])
+        document = minimal() | {"people": {"ann": {}}}
+        self.assertEqual(
+            errors(document),
+            [(("people", "ann", "name"), "missing"), (("people", "ann", "agreed_to"), "missing")],
+        )
+
     def test_hold_defaults_to_no_silence_and_cannot_be_negative(self) -> None:
         self.assertEqual(Project.model_validate(minimal()).scenes[0].lines[0].hold, 0.0)
         self.assertEqual(errors(with_line(hold=0.5)), [])

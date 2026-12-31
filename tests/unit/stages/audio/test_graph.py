@@ -11,7 +11,9 @@ from animonio.stages.audio.graph import (
     exact,
     limited,
     measuring,
+    mono,
     outside,
+    repeated,
     samples,
     selecting,
     speech,
@@ -40,11 +42,17 @@ class SamplesTest(unittest.TestCase):
 class SpeechTest(unittest.TestCase):
     def test_every_take_is_placed_at_its_start_and_runs_through_the_voice_chain(self) -> None:
         self.assertEqual(
-            speech([24000, 262400], 662400),
-            "[0:a]aresample=48000,adelay=delays=24000S:all=1[t0];"
-            "[1:a]aresample=48000,adelay=delays=262400S:all=1[t1];"
+            speech([(24000, -3.004), (262400, 1.5)], 662400),
+            "[0:a]aresample=48000,volume=-3.00dB,adelay=delays=24000S:all=1[t0];"
+            "[1:a]aresample=48000,volume=1.50dB,adelay=delays=262400S:all=1[t1];"
             "[t0][t1]amix=inputs=2:normalize=0:duration=longest,"
             f"apad=whole_len=662400,atrim=end_sample=662400,{CHAIN}",
+        )
+
+    def test_a_take_is_made_mono_and_repeated_ten_times_to_be_measured(self) -> None:
+        self.assertEqual(
+            repeated(mono("[0:a]")),
+            "[0:a]aresample=48000,aformat=channel_layouts=mono,aloop=loop=9:size=2147483647",
         )
 
     def test_a_timeline_without_lines_speaks_silence(self) -> None:

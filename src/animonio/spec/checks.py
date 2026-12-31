@@ -11,7 +11,7 @@ from animonio.stages.compose.motion import ENTERS, EXITS
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from animonio.spec.models import Project, Scene
+    from animonio.spec.models import Project, Recording, Scene
 
 
 def animations(path: str, enter: str | None, leave: str | None) -> list[Problem]:
@@ -43,7 +43,8 @@ def scene_references(project: Project, path: str, scene: Scene) -> list[Problem]
         at = f"{path}.lines[{index}]"
         problems += unknown(f"{at}.speaker", "character", line.speaker, project.characters)
         problems += unknown(f"{at}.voice", "voice", line.voice, project.voices)
-        if line.speaker in project.characters and project.characters[line.speaker].voice is None:
+        mute = line.speaker in project.characters and project.characters[line.speaker].voice is None
+        if mute and line.recording is None:
             problems.append(Problem(f"{at}.speaker", f"character {line.speaker!r} has no voice"))
     order = [line.id for line in scene.lines]
     for index, element in enumerate(scene.elements):
@@ -120,5 +121,37 @@ def assets(project: Project, directory: Path) -> list[Problem]:
     ]
 
 
+def recorded(project: Project) -> list[tuple[str, str, Recording]]:
+    """Returns where every recording stands in the project, the id of its line, and itself."""
+    return [
+        (f"scenes[{index}].lines[{number}].recording", line.id, line.recording)
+        for index, scene in enumerate(project.scenes)
+        for number, line in enumerate(scene.lines)
+        if line.recording is not None
+    ]
+
+
+def recordings(project: Project, directory: Path) -> list[Problem]:
+    root = directory.resolve()
+    problems: list[Problem] = []
+    for path, line, recording in recorded(project):
+        if recording.by is None:
+            message = f"line {line}: nobody is named who speaks in the recording"
+            problems.append(Problem(f"{path}.by", message))
+        problems += [
+            Problem(problem.location, f"line {line}: {problem.message}")
+            for problem in unknown(f"{path}.by", "person", recording.by, project.people)
+        ]
+        missing = asset_problem(root, recording.file)
+        if missing is not None:
+            problems.append(Problem(f"{path}.file", f"line {line}: {missing}"))
+    return problems
+
+
 def check(project: Project, directory: Path) -> list[Problem]:
-    return references(project) + duplicates(project) + assets(project, directory)
+    return (
+        references(project)
+        + duplicates(project)
+        + assets(project, directory)
+        + recordings(project, directory)
+    )
