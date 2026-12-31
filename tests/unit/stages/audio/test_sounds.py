@@ -96,6 +96,32 @@ class ProblemsTest(unittest.TestCase):
             ],
         )
 
+    def test_a_recording_is_checked_after_the_assets_and_named_with_its_line(self) -> None:
+        lines = [
+            {"id": "l01", "voice": "narrator", "text": "Hi."},
+            *(
+                {"id": name, "text": "Hi.", "recording": {"file": f"{name}.wav", "by": "ann"}}
+                for name in ("l02", "l03", "l04")
+            ),
+        ]
+        probe = Probe({"bed.ogg": "{}", "l02.wav": None, "l04.wav": frames(0)})
+        value = project({}, {"lines": lines}, music={"asset": "bed"})
+        self.assertEqual(
+            [str(one) for one in problems(value, DIRECTORY, probe)],
+            [
+                "assets.bed: 'sounds/bed.ogg' holds no sound",
+                (
+                    "scenes[1].lines[1].recording.file: line l02: 'l02.wav' is no readable sound: "
+                    f"{BROKEN}"
+                ),
+                "scenes[1].lines[3].recording.file: line l04: 'l04.wav' holds no sound",
+            ],
+        )
+        self.assertEqual(
+            [call[-1] for call in probe.calls[1:]],
+            [str(DIRECTORY / f"{name}.wav") for name in ("l02", "l03", "l04")],
+        )
+
     def test_a_file_that_decodes_to_nothing_holds_no_sound(self) -> None:
         self.assertEqual(
             self.found({"wind.ogg": frames(0, 0), "forest.ogg": frames(1)}),
