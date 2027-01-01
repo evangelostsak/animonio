@@ -1,0 +1,69 @@
+name: Bug report
+description: Something does not work as the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Everybody can read this issue, and deleting it later does not take it back.
+        **Do not attach private pictures, recordings, or passwords.** Show the problem with the dummies if you can.
+
+
+        A security hole does not belong here;
+        [SECURITY.md](https://github.com/evangelostsak/animonio/blob/main/SECURITY.md)
+        says how to report one in private.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Every command and every change, in order, starting from a new workspace if possible.
+      placeholder: |
+        1. uv run animonio workspace new ~/animonio-workspace
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened?
+      description: The whole error message as text, and a screenshot if something looks wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: project
+    attributes:
+      label: The part of the project file that shows it
+      description: Cut it down to the lines that are needed. Leave this empty when no project is involved.
+      render: yaml
+  - type: input
+    id: version
+    attributes:
+      label: Which version?
+      description: The output of `git rev-parse HEAD` in the folder of Animonio.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Which system?
+      description: The operating system with its version, the memory, and the graphics card if you use one.
+      placeholder: Debian 13, 16 GB, no graphics card
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: >-
+            My problem is not solved by the page
+            [Problems](https://github.com/evangelostsak/animonio/blob/main/docs/guides/start/problems.md).
+          required: true
+        - label: Nothing in this issue is private.
+          required: true
