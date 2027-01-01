@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security hole
+    url: https://github.com/evangelostsak/animonio/security/advisories
+    about: Report it in private, so that nobody can use it before there is a fix.
