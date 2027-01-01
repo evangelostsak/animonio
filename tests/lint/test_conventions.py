@@ -13,7 +13,9 @@ CONVENTIONS = ROOT / "docs" / "contributing" / "conventions.md"
 ROOT_ENTRY = re.compile(r"^\| `(?P<entry>[^`]+)` \|", re.MULTILINE)
 KEBAB = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 SNAKE = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*"
-KEBAB_DIRECTORY = re.compile(rf"^(?:\.github|\.claude|group_vars|host_vars|{KEBAB})$")
+KEBAB_DIRECTORY = re.compile(
+    rf"^(?:\.github|ISSUE_TEMPLATE|\.claude|group_vars|host_vars|{KEBAB})$"
+)
 SNAKE_DIRECTORY = re.compile(rf"^{SNAKE}$")
 FILE_RULES = {
     ".md": re.compile(rf"^(?:README|{KEBAB})\.md$"),
@@ -31,6 +33,7 @@ NAME_EXCEPTIONS = {
     "Makefile",
     "PULL_REQUEST.md",
     "README.md",
+    "SECURITY.md",
     "SOURCE.md",
     "THIRD_PARTY.md",
     ".pre-commit-config.yaml",
