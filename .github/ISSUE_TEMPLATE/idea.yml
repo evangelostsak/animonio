@@ -1,0 +1,37 @@
+name: Idea
+description: Something that you would like to do with Animonio and cannot do yet
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Everybody can read this issue, and deleting it later does not take it back.
+        **Do not attach private pictures or recordings**, and leave out what should stay a surprise in your story.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to do?
+      description: The film or the scene that you have in mind, not the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What stops you today?
+      description: What you tried, and where it ended.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How could it work?
+      description: For example the lines that you would like to write in a project file.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I found no issue about the same idea.
+          required: true
+        - label: Nothing in this issue is private.
+          required: true
