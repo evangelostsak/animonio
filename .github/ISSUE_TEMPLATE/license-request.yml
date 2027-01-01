@@ -1,0 +1,23 @@
+name: Another license
+description: Your company cannot accept the AGPL and asks for Animonio under another license
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Everybody can read this issue, so leave out everything confidential.
+
+
+        [The license in plain words](https://github.com/evangelostsak/animonio/blob/main/docs/license.md)
+        says what the AGPL allows; films that you make need no other license.
+  - type: input
+    id: company
+    attributes:
+      label: Who asks?
+    validations:
+      required: true
+  - type: textarea
+    id: purpose
+    attributes:
+      label: What do you need Animonio for?
+    validations:
+      required: true
