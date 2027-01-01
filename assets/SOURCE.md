@@ -25,6 +25,7 @@ In the first column, `*` stands for any text, folders included.
 | `tests/e2e/golden/*.png` | Frames that Animonio rendered from the examples |
 | `assets/film/forest-companions.webp` | The film that Animonio rendered from [forest-companions](../examples/forest-companions/project.yml), made smaller with FFmpeg |
 | `assets/logo/*.svg` | Written as SVG code after `animonio-logo.png` in the same folder |
+| `website/docs/assets/animonio-icon.svg` | The mark of the logo without its letters, out of `assets/logo/animonio-logo.svg` |
 | `tests/image/stages/reference-take.wav` | Spoken by the voice `am_michael` of [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), whose license is Apache-2.0 |
 
 ## Made with an Image Generator 🖼️
