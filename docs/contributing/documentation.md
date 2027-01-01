@@ -48,3 +48,13 @@ The text of a link tells the reader where it leads and MUST NOT be an address or
 | An email address or a phone number | the address or number alone | `mailto:name@example.com` |
 
 `here` is a link text only inside a sentence that needs it, and never after "See".
+
+## Website 🌐
+
+`make website` builds the documentation website from `docs/` with [Zensical](https://zensical.org/) into `build/website/site/docs/`.
+To look at it, run `python3 -m http.server --directory build/website/site` and open `http://localhost:8000/docs/`.
+
+- The menu in [zensical.toml](../../website/zensical.toml) names every page below `docs/`, except those in `agents/`, `architecture/`, and `contributing/`, which are for people who change Animonio and stay on GitHub. A new page MUST be added to it, or `make test-integration` fails.
+- A page is written for GitHub and is not changed for the website: [pages.py](../../src/animonio/maintenance/website/pages.py) points every link that leaves the website to GitHub, in a copy below `build/`.
+- A link to a page or a headline that does not exist stops the build, and `make test-integration` builds the website too.
+- The website MUST NOT load anything from another server. `website/theme/` holds the parts of the theme that differ for it.

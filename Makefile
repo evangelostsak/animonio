@@ -253,6 +253,13 @@ schema: ## Write the JSON Schema of the project file format to schema/project.sc
 	$(call require_tool,animonio)
 	$(RUN) animonio schema --output schema/project.schema.json
 
+.PHONY: website
+website: ## Build the documentation website from docs/ into build/website/site/ and fail on every link that leads nowhere
+	$(call require_tool,zensical)
+	rm -rf build/website
+	$(RUN) python -m animonio.maintenance.website
+	NO_COLOR=1 $(RUN) zensical build --strict --config-file build/website/zensical.toml
+
 .PHONY: test
 test: test-lint test-unit test-integration ## Run the hermetic suites: lint, unit, integration
 

@@ -1,0 +1,21 @@
+body[data-md-color-scheme] {
+  --md-primary-fg-color: #6a49b8;
+  --md-accent-fg-color: #8767d1;
+  --md-typeset-a-color: #6a49b8;
+}
+
+body[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #b7a1ee;
+  --md-accent-fg-color: #9d80e0;
+  --md-typeset-a-color: #b7a1ee;
+}
+
+.repository {
+  font-size: 0.7rem;
+}
+
+.page-source {
+  float: right;
+  margin: 0 0 1rem 1rem;
+  font-size: 0.7rem;
+}
