@@ -50,6 +50,7 @@ An entry marked as reserved MAY be added by the change that needs it; any other 
 | `src/` | Python sources | present |
 | `tests/` | Test suites | present |
 | `uv.lock` | Locked dependencies | present |
+| `website/` | What the [documentation website](documentation.md#website-) has of its own: the menu, the colours, and the parts that differ from the theme; its pages come from `docs/` | present |
 | `workflows/` | ComfyUI workflows in API format, each next to the declaration of its inputs and outputs, with a `README.md` | present |
 | `workspace.yml` | Makes the repository a [workspace](../guides/workspaces.md) of its own, so that `WORKSPACE=.` names the public dummies and the forest | present |
 | `CHANGELOG.md` | Release notes | reserved |
