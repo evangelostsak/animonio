@@ -1,0 +1,100 @@
+[project]
+site_name = "Animonio"
+site_description = "How to make animated films with Animonio on your own computer."
+site_url = "https://animonio.com/docs/"
+docs_dir = "docs"
+site_dir = "site/docs"
+# Exception: theme/partials/source.html must stay, because with a repo_url the theme's own one asks api.github.com for the stars of the repository on every visit.
+repo_url = "https://github.com/evangelostsak/animonio"
+edit_uri = "blob/main/docs/"
+extra_css = ["assets/colours.css"]
+nav = [
+  "README.md",
+  { "Start" = [
+    "guides/start/README.md",
+    "guides/start/computer.md",
+    "guides/start/quick-start.md",
+    "guides/start/problems.md",
+    "guides/start/updates.md",
+  ] },
+  { "Guides" = [
+    "guides/README.md",
+    "guides/workspaces.md",
+    "guides/writing-projects.md",
+    "guides/choosing-voices.md",
+    "guides/recording-voices.md",
+    "guides/modelling-characters.md",
+    "guides/modelling-companions.md",
+    "guides/building-environments.md",
+    "guides/writing-actions.md",
+    "guides/writing-situations.md",
+  ] },
+  { "Reference" = [
+    "reference/README.md",
+    "commands.md",
+    "reference/project-format.md",
+    "reference/character-format.md",
+    "reference/speech.md",
+    "reference/timeline.md",
+    "reference/captions.md",
+    "reference/lipsync.md",
+    "reference/composition.md",
+    "reference/video.md",
+    "reference/mix.md",
+    "reference/verify.md",
+    "reference/render.md",
+  ] },
+  { "On a Server" = [
+    "deployment/README.md",
+    "deployment/local.md",
+    "deployment/first-deploy.md",
+    "deployment/workspace.md",
+    "deployment/inventory.md",
+  ] },
+  "license.md",
+]
+
+[project.theme]
+custom_dir = "theme"
+favicon = "assets/animonio-icon.svg"
+font = false
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.path",
+  "navigation.top",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Use light colours"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Use dark colours"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Use the colours of the system"
+
+[project.markdown_extensions]
+tables = {}
+pymdownx.highlight = {}
+pymdownx.superfences = {}
+
+[project.markdown_extensions.toc]
+permalink = true
+# Exception: GitHub turns the space before the emoji of a headline into a dash and drops the emoji, and links between pages follow it.
+slugify = { object = "pymdownx.slugs.slugify", kwds = { case = "lower" } }
