@@ -12,8 +12,9 @@ Each of these licenses allows changing the file, passing it on, and using it com
 
 ## Used but Not Included 🧰
 
-The work on Animonio also relies on this project, of which the repository holds no file.
+The work on Animonio also relies on these projects, of which the repository holds no file.
 
 | Project | Used for | License |
 |---|---|---|
 | [kevinveenbirkenbach/skills](https://github.com/kevinveenbirkenbach/skills) by Kevin Veen-Birkenbach | The agent skills that [AGENTS.md](AGENTS.md#skills-) asks for; whoever works with an agent installs them into folders that git ignores | [MIT](https://github.com/kevinveenbirkenbach/skills/blob/master/LICENSE); the skills by others that it installs keep their own licenses |
+| [Zensical](https://github.com/zensical/zensical) | The theme, the search, and the scripts of the documentation website that `make website` builds | [MIT](https://github.com/zensical/zensical/blob/master/LICENSE.md) |
