@@ -19,6 +19,8 @@ TOOLS_BEHIND_MAKE = re.compile(
 )
 REPORTS = "build/test-reports/"
 GATE_RESULT = re.compile(r"contains\(needs\.\*\.result, '(?P<result>\w+)'\)")
+SAFE_TRIGGERS = {"pull_request", "push", "schedule", "workflow_dispatch"}
+FORMS = ROOT / ".github" / "ISSUE_TEMPLATE"
 
 
 @cache
@@ -70,6 +72,14 @@ class WorkflowTest(unittest.TestCase):
                 )
             },
         )
+
+    def test_no_workflow_hands_a_secret_to_the_code_of_a_fork(self) -> None:
+        for path in workflow_files():
+            with self.subTest(workflow=relative(path)):
+                # Exception: YAML 1.1 reads the bare key on as a boolean, so PyYAML keys it by True.
+                triggers = set(load_workflow(path)[True])
+                self.assertLessEqual(triggers, SAFE_TRIGGERS)
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bsecrets\b")
 
     def test_neither_a_workflow_nor_the_image_updater_merges(self) -> None:
         updater = sorted((ROOT / "src/animonio/maintenance/images").glob("*.py"))
@@ -145,3 +155,20 @@ class WorkflowTest(unittest.TestCase):
                             persist = step["with"]["persist-credentials"]
                             self.assertIsInstance(persist, bool)
                             self.assertFalse(persist)
+
+
+class IssueFormTest(unittest.TestCase):
+    def test_every_form_is_complete_and_warns_that_everybody_can_read_it(self) -> None:
+        forms = sorted(path for path in FORMS.glob("*.yml") if path.name != "config.yml")
+        self.assertTrue(forms)
+        for path in forms:
+            with self.subTest(form=path.name):
+                form = load_workflow(path)
+                self.assertLessEqual({"name", "description", "body"}, form.keys())
+                first, *fields = form["body"]
+                self.assertEqual(first["type"], "markdown")
+                self.assertIn("Everybody can read this issue", first["attributes"]["value"])
+                names = [field["id"] for field in fields]
+                self.assertEqual(len(names), len(set(names)))
+                self.assertTrue(all(field["attributes"]["label"] for field in fields))
+                self.assertTrue(any(field.get("validations") for field in fields))
