@@ -80,6 +80,7 @@ A variable is written after the target, such as `make render PROJECT=speaking-du
 | `test-external` | | Test what the repository takes from other places |
 | `test-performance` | | Run performance tests on this computer |
 | `schema` | | Write the JSON Schema of the project file |
+| `website` | | Build the documentation website |
 | `lock` | | Resolve the Python packages again |
 | `build` | | Build the `app` and `controller` images |
 | `build-comfyui` | | Build the `comfyui` image for a processor |
