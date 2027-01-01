@@ -270,7 +270,7 @@ test-lint: ## Run repository rule tests
 
 .PHONY: test-e2e
 test-e2e: export ANIMONIO_APP_IMAGE = $(APP_IMAGE)
-test-e2e: ## Build the wheel and render every example inside the app image against a speaches container (needs make build)
+test-e2e: ## Build the wheel, render every example inside the app image, and follow the quick start (needs make build)
 	$(call require_image,$(APP_IMAGE))
 	$(call require_cache)
 	$(call run_suite,e2e)
