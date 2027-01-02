@@ -3,16 +3,14 @@
 This page leads from a fresh Debian or Ubuntu computer to your first film.
 [Your computer](computer.md) says what it needs and how long everything takes.
 
-## Before the First Command ⚠️
+## What Starts on Your Computer 📦
 
-`make up` starts a **privileged container**.
-A normal container is shut off from your computer.
-This one is not: what runs in it can reach every file and every device, like an administrator.
-It needs that because a second Docker runs inside of it, with the same setup that a server gets.
+`make up` starts one container that holds everything Animonio runs.
+It has a Docker of its own inside, with the same setup that a server gets.
 
-- Run it only on a computer of your own, and only with a copy of Animonio that you trust.
 - It opens no port, so nobody on your network can reach it.
-- `make down` stops it.
+- `make down` stops it, and `make down PURGE=true` also removes what it downloaded.
+- It is a [privileged container](../../deployment/local.md#how-it-runs-): like Docker itself, it runs with administrator rights, so use a copy of Animonio that you trust.
 
 ## 1. Install the Tools 🧰
 
