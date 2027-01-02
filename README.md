@@ -54,8 +54,8 @@ Whatever characters do on their own follows a seed, so a second render moves exa
 You need Linux with Docker, GNU make, and [uv](https://docs.astral.sh/uv/), a processor with 4 cores, 8 GB of memory, and 30 GB of free disk.
 A graphics card is only needed to [draw characters from a description](docs/reference/character-format.md#generated-characters-).
 
-`make up` starts a [privileged container](docs/deployment/local.md#how-it-runs-), which has full access to your computer.
-It runs the same setup there that a server would get.
+`make up` starts one container that holds everything Animonio runs, with the same setup that a server would get.
+It opens no port, and like Docker itself, it runs with [administrator rights](docs/deployment/local.md#how-it-runs-).
 
 ```bash
 git clone https://github.com/evangelostsak/animonio.git ~/animonio
